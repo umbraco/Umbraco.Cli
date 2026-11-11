@@ -25,4 +25,7 @@ internal sealed class SpectrePrompter : IPrompter
 
     public Task<string> AskAsync(string question, string defaultValue, CancellationToken cancellationToken)
         => new TextPrompt<string>(Markup.Escape(question)).DefaultValue(defaultValue).ShowAsync(_console, cancellationToken);
+
+    public Task<string> AskSecretAsync(string question, CancellationToken cancellationToken)
+        => new TextPrompt<string>(Markup.Escape(question)).Secret().ShowAsync(_console, cancellationToken);
 }

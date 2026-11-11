@@ -10,4 +10,9 @@ internal interface IPrompter
     Task<IReadOnlyList<string>> SelectManyAsync(string title, IReadOnlyList<string> choices, CancellationToken cancellationToken);
 
     Task<string> AskAsync(string question, string defaultValue, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Asks for a secret without echoing it.
+    /// </summary>
+    Task<string> AskSecretAsync(string question, CancellationToken cancellationToken);
 }

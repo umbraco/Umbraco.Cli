@@ -5,7 +5,7 @@ A cross-platform command-line tool for Umbraco products and services in developm
 ```
 umbraco cloud init
 umbraco cloud deployments upload|deploy|show
-umbraco cloud secrets pull
+umbraco cloud secrets init|pull
 umbraco deploy init
 umbraco deploy schema deploy|show
 ```
@@ -48,23 +48,23 @@ umbraco cloud init --name MySite --version lts --add forms -- --development-data
 - Options after `--` are passed to `dotnet new umbraco`; the Umbraco.Templates version is installed in the CLI's own template store, so your installed templates don't change.
 - A new `umbraco-cloud.json` gets placeholder Umbraco ID values, so locally the backoffice login works but Umbraco ID login doesn't (Umbraco Cloud environments get their own values through environment variables). The CLI never writes secrets for Umbraco Cloud: Umbraco Cloud provisions them (see [ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md)). An existing `umbraco-cloud.json` is left unchanged.
 - It restores and builds the project afterwards (`--no-build` to skip the build).
-- When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps explain how to set them. A failed pull only gives a warning.
+- When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
 - Then optionally run `umbraco deploy init` to configure the environments to transfer content between, and run the project locally once before publishing it, so Umbraco installs and Umbraco Deploy writes the schema (`umbraco/Deploy/Revision`) that is deployed.
 
 ## Local development values
 
-Umbraco Cloud provisions the secrets of a Cloud project; they are pulled down for local development, never generated locally ([ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md), [ADR 0010](docs/adr/0010-local-development-values-are-pulled-from-umbraco-cloud.md)). Set the project ID and CI/CD API key (Umbraco Cloud Portal: **Configuration > CI/CD Flow**), then pull them:
+Umbraco Cloud provisions the secrets of a Cloud project; they are pulled down for local development, never generated locally ([ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md), [ADR 0010](docs/adr/0010-local-development-values-are-pulled-from-umbraco-cloud.md)). Pulling them needs the project ID and CI/CD API key from the Umbraco Cloud Portal (**Configuration > CI/CD Flow**), which can't be pulled themselves. Save them once per repository, which then pulls the rest:
 
 ```sh
-export UMBRACO_CLOUD_PROJECT_ID=<project-id>
-export UMBRACO_CLOUD_API_KEY=<ci-cd-api-key>
-umbraco cloud secrets pull
+umbraco cloud secrets init --project-id <project-id>
 ```
 
-- The values are written to `.env.umbraco` at the root of the repository, which is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. Only their names are printed.
-- When the CLI runs in the repository, it reads environment variables it needs from `.env.umbraco` too; variables set in the environment take precedence (as in CI/CD pipelines).
-- When a command needs a value that can be pulled, its error says so. Run the command again to update the values.
-- The Umbraco Cloud endpoint for these values isn't available yet, so `umbraco cloud secrets pull` currently fails with a 404.
+- It asks for the CI/CD API key without echoing it, or reads it from `UMBRACO_CLOUD_API_KEY` (secrets are never options, see [ADR 0009](docs/adr/0009-secrets-are-only-read-from-environment-variables.md)). Without `--project-id`, the project ID is read from `UMBRACO_CLOUD_PROJECT_ID` or asked for; `--non-interactive` never asks.
+- It checks them with Umbraco Cloud, saves them in `.env.umbraco` at the root of the repository, then pulls the local development values into the same file (`--no-pull` to skip that). A failed pull only gives a warning.
+- `.env.umbraco` is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. Only the names of the values are printed, never the values or the API key.
+- When the CLI runs in the repository, it reads environment variables it needs from `.env.umbraco` too; variables set in the environment take precedence (as in CI/CD pipelines). So each repository uses its own project and key, without setting them when switching between projects.
+- Run `umbraco cloud secrets pull` to update the values. It replaces the pulled values and keeps the saved project ID and API key. When a command needs a value that can be pulled, its error says so.
+- The Umbraco Cloud endpoint for these values isn't available yet, so pulling currently fails with a 404 (`umbraco cloud secrets init` still saves the project ID and API key).
 
 ## Umbraco Cloud deployments
 

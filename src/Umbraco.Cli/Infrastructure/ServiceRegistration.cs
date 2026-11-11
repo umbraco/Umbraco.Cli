@@ -74,6 +74,7 @@ internal static class ServiceRegistration
 
         // umbraco cloud secrets
         services.AddTransient<LocalSecretsPuller>();
+        services.AddTransient<SecretsInitCommandHandler>();
         services.AddTransient<SecretsPullCommandHandler>();
 
         // Umbraco Deploy (secrets are only generated for Umbraco Deploy On-Premises; Umbraco Cloud provisions its own)

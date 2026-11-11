@@ -258,9 +258,9 @@ internal sealed class CloudInitCommandHandler
         int step = 1;
         if (result.Secrets == "not-configured")
         {
-            text.AppendLine($"  {step++}. Set the {CloudCredentialsResolver.ProjectIdVariable} and {CloudCredentialsResolver.ApiKeyVariable} environment variables to the project's ID and CI/CD API key");
-            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), then pull the local development values from Umbraco Cloud:");
-            text.AppendLine("       umbraco cloud secrets pull");
+            text.AppendLine($"  {step++}. Save the project's ID and CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
+            text.AppendLine("     and pull the local development values from Umbraco Cloud:");
+            text.AppendLine("       umbraco cloud secrets init");
         }
         else if (result.Secrets == "failed")
         {

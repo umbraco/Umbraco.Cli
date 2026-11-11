@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace Umbraco.Cli.Infrastructure;
 
 /// <summary>
-/// The <c>.env.umbraco</c> file at the root of a repository: environment variables for local development, such as the values pulled from
-/// Umbraco Cloud with <c>umbraco cloud secrets pull</c>, kept out of git (see ADR 0010).
+/// The <c>.env.umbraco</c> file at the root of a repository: environment variables for local development, such as the Umbraco Cloud project ID and
+/// CI/CD API key saved with <c>umbraco cloud secrets init</c> and the values pulled with <c>umbraco cloud secrets pull</c>, kept out of git (see ADR 0010).
 /// </summary>
 /// <remarks>
 /// Lines are <c>NAME=value</c>, without quotes or escapes; blank lines and lines starting with <c>#</c> are ignored.
@@ -65,8 +65,8 @@ internal static partial class LocalEnvironmentFile
     public static void Write(string path, IReadOnlyDictionary<string, string> values)
     {
         var text = new StringBuilder();
-        text.Append("# Environment variables for local development, written by 'umbraco cloud secrets pull'.\n");
-        text.Append("# They contain secrets: never commit this file (it's in .gitignore). Run the command again to update them.\n");
+        text.Append("# Environment variables for local development, written by 'umbraco cloud secrets init' and 'umbraco cloud secrets pull'.\n");
+        text.Append("# They contain secrets: never commit this file (it's in .gitignore). Run 'umbraco cloud secrets pull' again to update them.\n");
         foreach ((string name, string value) in values.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             text.Append(name).Append('=').Append(value).Append('\n');
