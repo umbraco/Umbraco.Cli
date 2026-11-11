@@ -27,9 +27,11 @@ internal static class ServiceRegistration
     public static void AddCliServices(IServiceCollection services, GlobalSettings settings, IEnvironment environment, TextWriter stdout, TextWriter stderr)
     {
         // Environment variables fall back to the values pulled from Umbraco Cloud into the repository's .env.umbraco
-        environment = new LocalFileEnvironment(environment);
+        var localFileEnvironment = new LocalFileEnvironment(environment);
+        environment = localFileEnvironment;
         services.AddSingleton(settings);
         services.AddSingleton(environment);
+        services.AddSingleton(localFileEnvironment);
         services.AddSingleton(TimeProvider.System);
 
         // Output and progress

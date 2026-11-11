@@ -27,7 +27,15 @@ internal sealed class LocalFileEnvironment : IEnvironment
     public bool IsErrorRedirected => _inner.IsErrorRedirected;
 
     public string? GetVariable(string name)
-        => _inner.GetVariable(name) is { Length: > 0 } value
-            ? value
-            : _fileValues.Value.TryGetValue(name, out string? fileValue) ? fileValue : null;
+        => GetProcessVariable(name) ?? GetFileVariable(name);
+
+    /// <summary>
+    /// Gets a variable set in the process environment only, without the fallback to the file.
+    /// </summary>
+    public string? GetProcessVariable(string name) => _inner.GetVariable(name) is { Length: > 0 } value ? value : null;
+
+    /// <summary>
+    /// Gets a variable from the file only.
+    /// </summary>
+    public string? GetFileVariable(string name) => _fileValues.Value.TryGetValue(name, out string? value) && value.Length > 0 ? value : null;
 }

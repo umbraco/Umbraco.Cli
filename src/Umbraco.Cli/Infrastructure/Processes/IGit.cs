@@ -26,4 +26,10 @@ internal interface IGit
     /// Checks whether git ignores a path (relative to <paramref name="directory" />, which must be in a git work tree).
     /// </summary>
     Task<bool> IsIgnoredAsync(string directory, string relativePath, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Checks whether git tracks a path (relative to <paramref name="directory" />, which must be in a git work tree). A tracked file is
+    /// committed even when a <c>.gitignore</c> rule matches it, and <see cref="IsIgnoredAsync" /> doesn't report it as ignored.
+    /// </summary>
+    Task<bool> IsTrackedAsync(string directory, string relativePath, CancellationToken cancellationToken);
 }

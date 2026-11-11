@@ -19,6 +19,26 @@ public class LocalEnvironmentFileTests
     [TearDown]
     public void TearDown() => Directory.Delete(_directory, recursive: true);
 
+    [TestCase(".env*")]
+    [TestCase("/.env.*")]
+    [TestCase("**/.env.umbraco")]
+    public void AddToGitignore_AnIgnoringRuleIsListed_LeavesItAlone(string rule)
+    {
+        File.WriteAllText(Path.Combine(_directory, ".gitignore"), $"bin/\n{rule}\n");
+
+        Assert.That(LocalEnvironmentFile.AddToGitignore(_directory), Is.False);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Is.EqualTo($"bin/\n{rule}\n"));
+    }
+
+    [Test]
+    public void AddToGitignore_GitSaysItIsNotIgnored_AddsTheRuleEvenWhenListed()
+    {
+        File.WriteAllText(Path.Combine(_directory, ".gitignore"), "/.env.umbraco\n!.env.umbraco\n");
+
+        Assert.That(LocalEnvironmentFile.AddToGitignore(_directory, notIgnoredByGit: true), Is.True);
+        Assert.That(File.ReadAllLines(Path.Combine(_directory, ".gitignore"))[^1], Is.EqualTo("/.env.umbraco"));
+    }
+
     [Test]
     public void WriteAndRead_RoundTripsTheValues()
     {

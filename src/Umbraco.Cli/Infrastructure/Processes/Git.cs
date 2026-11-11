@@ -71,4 +71,16 @@ internal sealed class Git : IGit
             _ => throw new CliException($"Could not check whether git ignores '{relativePath}': {result.StandardError.Trim()}"),
         };
     }
+
+    public async Task<bool> IsTrackedAsync(string directory, string relativePath, CancellationToken cancellationToken)
+    {
+        // Exit code 0: tracked, 1: not tracked (--error-unmatch), anything else: an error
+        ProcessResult result = await _processRunner.RunAsync("git", ["ls-files", "--error-unmatch", "--", relativePath], directory, cancellationToken);
+        return result.ExitCode switch
+        {
+            0 => true,
+            1 => false,
+            _ => throw new CliException($"Could not check whether git tracks '{relativePath}': {result.StandardError.Trim()}"),
+        };
+    }
 }

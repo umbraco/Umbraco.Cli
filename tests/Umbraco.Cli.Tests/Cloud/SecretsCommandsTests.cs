@@ -238,6 +238,119 @@ public class SecretsCommandsTests
     }
 
     [Test]
+    public async Task Init_RunAgainInteractively_AsksForTheKeyAgainWithTheSavedProjectIdAsDefault()
+    {
+        _environment.Variables.Clear();
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        WriteSavedFile("project-1", "old-key");
+        _prompter.Setup(x => x.AskAsync("Umbraco Cloud project ID:", "project-1", It.IsAny<CancellationToken>())).ReturnsAsync("project-1");
+        _prompter.Setup(x => x.AskSecretAsync("CI/CD API key:", It.IsAny<CancellationToken>())).ReturnsAsync("new-key");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "secrets", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("new-key"));
+        Assert.That(ReadSavedFile()[CloudCredentialsResolver.ApiKeyVariable], Is.EqualTo("new-key"));
+    }
+
+    [Test]
+    public async Task Init_NonInteractive_ReusesTheSavedProjectIdAndKey()
+    {
+        _environment.Variables.Clear();
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        WriteSavedFile("project-1", "saved-key");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "secrets", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("saved-key"));
+    }
+
+    [Test]
+    public async Task Init_NonInteractive_FindsTheProjectIdInUmbracoCloudJson()
+    {
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        File.WriteAllText(Path.Combine(_directory, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "project-from-json" } } }""");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "secrets", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(ReadSavedFile()[CloudCredentialsResolver.ProjectIdVariable], Is.EqualTo("project-from-json"));
+    }
+
+    [Test]
+    public async Task Init_AnotherProject_DropsThePulledValuesOfTheOldOne()
+    {
+        File.WriteAllText(
+            Path.Combine(_directory, LocalEnvironmentFile.FileName),
+            $"{CloudCredentialsResolver.ProjectIdVariable}=project-old\n{CloudCredentialsResolver.ApiKeyVariable}=old-key\nUMBRACO_DEPLOY_API_SECRET=old-s3cr3t\n");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "secrets", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(ReadSavedFile(), Is.EquivalentTo(new Dictionary<string, string>
+        {
+            [CloudCredentialsResolver.ProjectIdVariable] = "project-1",
+            [CloudCredentialsResolver.ApiKeyVariable] = "key-1",
+        }));
+    }
+
+    [Test]
+    public async Task Pull_FileSavedForAnotherProject_FailsWithoutChangingIt()
+    {
+        WriteSavedFile("project-other", "other-key");
+        string before = File.ReadAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName));
+
+        CliResult result = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("project-other").And.Contain("umbraco cloud secrets init"));
+        Assert.That(_handler.Requests, Is.Empty);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.EqualTo(before));
+    }
+
+    [Test]
+    public async Task InitAndPull_FileTrackedByGit_RefuseToWriteSecretsIntoIt()
+    {
+        File.WriteAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName), "COMMITTED=1\n");
+        _git.Setup(x => x.IsTrackedAsync(_directory, LocalEnvironmentFile.FileName, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult init = await RunAsync("cloud", "secrets", "init");
+        CliResult pull = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(init.ExitCode, Is.EqualTo(ExitCodes.Error), init.ToString());
+        Assert.That(init.Stderr, Does.Contain("committed to git").And.Contain("git rm --cached .env.umbraco"));
+        Assert.That(pull.ExitCode, Is.EqualTo(ExitCodes.Error), pull.ToString());
+        Assert.That(File.ReadAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.EqualTo("COMMITTED=1\n"));
+    }
+
+    [Test]
+    public async Task Pull_OutsideAGitRepositoryFromASubdirectory_UsesTheFileAbove()
+    {
+        _environment.Variables.Clear();
+        WriteSavedFile("project-1", "key-1");
+        string subdirectory = Path.Combine(_directory, "src");
+        Directory.CreateDirectory(subdirectory);
+        _environment.CurrentDirectory = subdirectory;
+        _handler.Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(Path.Combine(subdirectory, LocalEnvironmentFile.FileName)), Is.False);
+        Assert.That(ReadSavedFile()[CloudCredentialsResolver.ApiKeyVariable], Is.EqualTo("key-1"));
+        Assert.That(ReadSavedFile()["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t-value"));
+    }
+
+    [Test]
     public async Task Init_NonInteractiveWithoutTheKey_ExplainsWhereToGetIt()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
@@ -273,6 +386,13 @@ public class SecretsCommandsTests
         Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName)).Keys, Is.EquivalentTo(new[] { CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable }));
         Assert.That(result.Stderr, Does.Contain("Couldn't pull the local development values").And.Contain("umbraco cloud secrets pull"));
     }
+
+    private void WriteSavedFile(string projectId, string apiKey)
+        => File.WriteAllText(
+            Path.Combine(_directory, LocalEnvironmentFile.FileName),
+            $"{CloudCredentialsResolver.ProjectIdVariable}={projectId}\n{CloudCredentialsResolver.ApiKeyVariable}={apiKey}\n");
+
+    private IReadOnlyDictionary<string, string> ReadSavedFile() => LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName));
 
     private Task<CliResult> RunAsync(params string[] args)
         => CliRunner.RunAsync(

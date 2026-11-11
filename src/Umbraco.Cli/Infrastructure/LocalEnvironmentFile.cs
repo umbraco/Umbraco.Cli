@@ -25,6 +25,11 @@ internal static partial class LocalEnvironmentFile
     private const string GitignoreRule = "/" + FileName;
 
     /// <summary>
+    /// The common <c>.gitignore</c> rules that already ignore the file, recognised where git can't be asked.
+    /// </summary>
+    private static readonly string[] IgnoringRules = [GitignoreRule, FileName, "**/" + FileName, ".env*", "/.env*", ".env.*", "/.env.*", "**/.env*", "**/.env.*"];
+
+    /// <summary>
     /// Finds the file in <paramref name="directory" /> or the directories above it, up to the root of the git repository (the directory containing <c>.git</c>).
     /// </summary>
     public static string? Find(string directory)
@@ -47,15 +52,18 @@ internal static partial class LocalEnvironmentFile
     }
 
     /// <summary>
-    /// Adds the file to the <c>.gitignore</c> in <paramref name="directory" /> (creating it), unless it already lists the file. Used where git can't be
-    /// asked whether the file is ignored: outside a git repository (so it's ignored once the directory is a repository) and for a new <c>.gitignore</c>.
+    /// Adds the file to the <c>.gitignore</c> in <paramref name="directory" /> (creating it), unless a rule in it already ignores the file. Used where git
+    /// can't be asked whether the file is ignored (outside a git repository, so it's ignored once the directory is a repository, and for a new <c>.gitignore</c>),
+    /// and where git says it isn't.
     /// </summary>
+    /// <param name="directory">The directory of the file.</param>
+    /// <param name="notIgnoredByGit">Whether git said the file isn't ignored: the rule is then added even when one is listed (a later rule may undo it).</param>
     /// <returns>Whether the rule was added.</returns>
-    public static bool AddToGitignore(string directory)
+    public static bool AddToGitignore(string directory, bool notIgnoredByGit = false)
     {
         string gitignore = Path.Combine(directory, ".gitignore");
         string existing = File.Exists(gitignore) ? File.ReadAllText(gitignore) : string.Empty;
-        if (existing.Split('\n').Select(line => line.Trim()).Any(line => line is GitignoreRule or FileName))
+        if (notIgnoredByGit is false && existing.Split('\n').Select(line => line.Trim()).Any(line => IgnoringRules.Contains(line, StringComparer.Ordinal)))
         {
             return false;
         }

@@ -59,11 +59,12 @@ Umbraco Cloud provisions the secrets of a Cloud project; they are pulled down fo
 umbraco cloud secrets init --project-id <project-id>
 ```
 
-- It asks for the CI/CD API key without echoing it, or reads it from `UMBRACO_CLOUD_API_KEY` (secrets are never options, see [ADR 0009](docs/adr/0009-secrets-are-only-read-from-environment-variables.md)). Without `--project-id`, the project ID is read from `UMBRACO_CLOUD_PROJECT_ID` or asked for; `--non-interactive` never asks.
+- It asks for the CI/CD API key without echoing it, or reads it from `UMBRACO_CLOUD_API_KEY` (secrets are never options, see [ADR 0009](docs/adr/0009-secrets-are-only-read-from-environment-variables.md)). Without `--project-id`, the project ID is read from `UMBRACO_CLOUD_PROJECT_ID` or asked for, with the saved one (or `Deploy:Project:Id` in the project's `umbraco-cloud.json`) as the default.
+- Run it again to enter a new API key (after it's regenerated in the Portal) or to switch the repository to another project; switching drops the values pulled for the old project. With `--non-interactive` it never asks, and uses the saved project ID and key (or the project ID from `umbraco-cloud.json`).
 - It checks them with Umbraco Cloud, saves them in `.env.umbraco` at the root of the repository, then pulls the local development values into the same file (`--no-pull` to skip that). A failed pull only gives a warning.
-- `.env.umbraco` is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. Outside a git repository, it's written to the current directory and added to the `.gitignore` there, so it's ignored once you run `git init`. Only the names of the values are printed, never the values or the API key.
+- `.env.umbraco` is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. When git already tracks it, the CLI refuses to write secrets into it until it's removed from git. Outside a git repository, it's written to the current directory (or the `.env.umbraco` the CLI already uses above it) and added to the `.gitignore` next to it, so it's ignored once you run `git init`. Only the names of the values are printed, never the values or the API key.
 - When the CLI runs in the repository, it reads environment variables it needs from `.env.umbraco` too; variables set in the environment take precedence (as in CI/CD pipelines). So each repository uses its own project and key, without setting them when switching between projects.
-- Run `umbraco cloud secrets pull` to update the values. It replaces the pulled values and keeps the saved project ID and API key. When a command needs a value that can be pulled, its error says so.
+- Run `umbraco cloud secrets pull` to update the values. It replaces the pulled values and keeps the saved project ID and API key. It refuses to pull another project's values into a file saved for one project. When a command needs a value that can be pulled, its error says so.
 - The Umbraco Cloud endpoint for these values isn't available yet, so pulling currently fails with a 404 (`umbraco cloud secrets init` still saves the project ID and API key).
 
 ## Umbraco Cloud deployments

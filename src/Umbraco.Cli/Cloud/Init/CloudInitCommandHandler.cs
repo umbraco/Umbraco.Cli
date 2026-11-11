@@ -204,17 +204,8 @@ internal sealed class CloudInitCommandHandler
             return "not-configured";
         }
 
-        try
-        {
-            _reporter.Info("Pulling the local development values from Umbraco Cloud.");
-            await _secretsPuller.PullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
-            return "pulled";
-        }
-        catch (Exception exception) when (exception is CliException or HttpRequestException || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false))
-        {
-            _reporter.Warning($"Couldn't pull the local development values from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud secrets pull' to try again.");
-            return "failed";
-        }
+        (string secrets, _) = await _secretsPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
+        return secrets;
     }
 
     private static string FormatPhase(LifecyclePhase phase) => phase == LifecyclePhase.EndOfLife ? "end-of-life" : phase.ToString().ToLowerInvariant();
