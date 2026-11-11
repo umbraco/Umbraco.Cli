@@ -24,7 +24,11 @@ internal sealed class SpectrePrompter : IPrompter
             .ShowAsync(_console, cancellationToken);
 
     public Task<string> AskAsync(string question, string defaultValue, CancellationToken cancellationToken)
-        => new TextPrompt<string>(Markup.Escape(question)).DefaultValue(defaultValue).ShowAsync(_console, cancellationToken);
+    {
+        // Without a default, an empty answer is asked again instead of showing an empty "()" default
+        var prompt = new TextPrompt<string>(Markup.Escape(question));
+        return (defaultValue.Length == 0 ? prompt : prompt.DefaultValue(defaultValue)).ShowAsync(_console, cancellationToken);
+    }
 
     public Task<string> AskSecretAsync(string question, CancellationToken cancellationToken)
         => new TextPrompt<string>(Markup.Escape(question)).Secret().ShowAsync(_console, cancellationToken);

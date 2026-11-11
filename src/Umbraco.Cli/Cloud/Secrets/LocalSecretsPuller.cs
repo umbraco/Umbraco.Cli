@@ -6,15 +6,16 @@ namespace Umbraco.Cli.Cloud.Secrets;
 
 /// <summary>
 /// Pulls the configuration values and secrets for local development from Umbraco Cloud into the <see cref="LocalEnvironmentFile" />
-/// at the root of the repository, making sure git ignores it (see ADR 0010). The project ID and CI/CD API key the pull needs are saved
-/// in the same file by <c>umbraco cloud secrets init</c>, and a pull keeps them.
+/// at the root of the repository, making sure git ignores it (see ADR 0010). The project ID and CI/CD API key the pull needs (and the API URL,
+/// when it's overridden) are saved in the same file by <c>umbraco cloud secrets init</c>, and a pull keeps them.
 /// </summary>
 internal sealed class LocalSecretsPuller
 {
     /// <summary>
-    /// The variables the pull needs, which are never pulled: they come from the Umbraco Cloud Portal.
+    /// The variables the pull needs, which are never pulled: the project ID and CI/CD API key come from the Umbraco Cloud Portal,
+    /// and the API URL is only set to test against a non-production Umbraco Cloud.
     /// </summary>
-    private static readonly string[] CredentialVariables = [CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable];
+    private static readonly string[] SavedVariables = [CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable, ServiceRegistration.ApiUrlVariable];
 
     private readonly ICloudApiClient _cloudApiClient;
     private readonly IGit _git;
@@ -31,14 +32,14 @@ internal sealed class LocalSecretsPuller
     public async Task<SecretsPullResult> PullAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<string, string> pulled = LocalEnvironmentFile.Normalize(await _cloudApiClient.GetLocalDevelopmentValuesAsync(credentials, cancellationToken));
-        Dictionary<string, string> values = pulled.Where(pair => CredentialVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal);
+        Dictionary<string, string> values = pulled.Where(pair => SavedVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal);
 
         LocalFile file = await PrepareAsync(directory, cancellationToken);
 
-        // Keep the saved credentials: the pulled values replace the rest of the file
+        // Keep the saved variables: the pulled values replace the rest of the file
         IReadOnlyDictionary<string, string> existing = ReadExisting(file.Path);
         var written = new Dictionary<string, string>(values, StringComparer.Ordinal);
-        foreach (string name in CredentialVariables)
+        foreach (string name in SavedVariables)
         {
             if (existing.TryGetValue(name, out string? value))
             {
@@ -58,12 +59,13 @@ internal sealed class LocalSecretsPuller
     }
 
     /// <summary>
-    /// Saves the project ID and CI/CD API key in the file, keeping the values already in it.
+    /// Saves the project ID and CI/CD API key (and the API URL, when it's overridden) in the file, keeping the values already in it.
     /// </summary>
     /// <param name="credentials">The project and CI/CD API key.</param>
+    /// <param name="apiUrl">The overridden API URL (<c>UMBRACO_CLOUD_API_URL</c>), or <c>null</c> for the default.</param>
     /// <param name="directory">A directory in the repository (the file is written at the root of its git work tree, or in this directory without git).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public async Task<LocalFile> SaveCredentialsAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
+    public async Task<LocalFile> SaveCredentialsAsync(CloudCredentials credentials, string? apiUrl, string directory, CancellationToken cancellationToken)
     {
         LocalFile file = await PrepareAsync(directory, cancellationToken);
 
@@ -72,6 +74,11 @@ internal sealed class LocalSecretsPuller
             [CloudCredentialsResolver.ProjectIdVariable] = credentials.ProjectId,
             [CloudCredentialsResolver.ApiKeyVariable] = credentials.ApiKey,
         };
+        if (string.IsNullOrWhiteSpace(apiUrl) is false)
+        {
+            written[ServiceRegistration.ApiUrlVariable] = apiUrl.Trim();
+        }
+
         LocalEnvironmentFile.Write(file.Path, written);
 
         return file;

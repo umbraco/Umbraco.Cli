@@ -43,7 +43,9 @@ internal sealed class SecretsInitCommandHandler
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
         await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, cancellationToken);
 
-        LocalSecretsPuller.LocalFile file = await _puller.SaveCredentialsAsync(credentials, _environment.CurrentDirectory, cancellationToken);
+        // A non-production API (for testing Umbraco Cloud itself) is saved too, so the repository keeps using it
+        string? apiUrl = _environment.GetVariable(ServiceRegistration.ApiUrlVariable) is { } url && string.IsNullOrWhiteSpace(url) is false ? url.Trim() : null;
+        LocalSecretsPuller.LocalFile file = await _puller.SaveCredentialsAsync(credentials, apiUrl, _environment.CurrentDirectory, cancellationToken);
         if (file.InGitRepository is false)
         {
             _reporter.Warning($"'{_environment.CurrentDirectory}' isn't in a git repository, so {LocalEnvironmentFile.FileName} couldn't be added to a .gitignore; never commit it.");
@@ -55,6 +57,7 @@ internal sealed class SecretsInitCommandHandler
         {
             File = file.Path,
             ProjectId = credentials.ProjectId,
+            ApiUrl = apiUrl,
             Secrets = secrets,
             Names = names,
             GitignoreUpdated = file.GitignoreUpdated,
@@ -108,7 +111,9 @@ internal sealed class SecretsInitCommandHandler
     private static string FormatText(SecretsInitResult result)
     {
         var text = new StringBuilder();
-        text.AppendLine($"Saved the project ID ({result.ProjectId}) and CI/CD API key to {result.File}.");
+        text.AppendLine(result.ApiUrl is null
+            ? $"Saved the project ID ({result.ProjectId}) and CI/CD API key to {result.File}."
+            : $"Saved the project ID ({result.ProjectId}), CI/CD API key and API URL ({result.ApiUrl}) to {result.File}.");
         if (result.GitignoreUpdated)
         {
             text.AppendLine($"  Added /{LocalEnvironmentFile.FileName} to .gitignore, so it isn't committed.");

@@ -9,6 +9,9 @@ internal interface IPrompter
 
     Task<IReadOnlyList<string>> SelectManyAsync(string title, IReadOnlyList<string> choices, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Asks for a value; with an empty <paramref name="defaultValue" />, an answer is required.
+    /// </summary>
     Task<string> AskAsync(string question, string defaultValue, CancellationToken cancellationToken);
 
     /// <summary>

@@ -10,6 +10,11 @@ internal sealed record SecretsInitResult
     public required string ProjectId { get; init; }
 
     /// <summary>
+    /// Gets the overridden API URL (<c>UMBRACO_CLOUD_API_URL</c>) that was saved, or <c>null</c> for the default.
+    /// </summary>
+    public string? ApiUrl { get; init; }
+
+    /// <summary>
     /// Gets <c>pulled</c>, <c>failed</c> or <c>skipped</c> (<c>--no-pull</c>): whether the local development values were pulled after saving the credentials.
     /// </summary>
     public required string Secrets { get; init; }

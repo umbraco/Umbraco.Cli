@@ -211,6 +211,24 @@ public class SecretsCommandsTests
     }
 
     [Test]
+    public async Task Init_WithAnApiUrl_SavesItAndPullKeepsIt()
+    {
+        _environment.Variables[ServiceRegistration.ApiUrlVariable] = "https://api.dev.test";
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values).Respond(HttpStatusCode.OK, Values);
+
+        CliResult init = await RunAsync("cloud", "secrets", "init");
+        _environment.Variables.Clear();
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        CliResult pull = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(init.ExitCode, Is.EqualTo(ExitCodes.Success), init.ToString());
+        Assert.That(pull.ExitCode, Is.EqualTo(ExitCodes.Success), pull.ToString());
+        Assert.That(init.Stdout, Does.Contain("API URL (https://api.dev.test)"));
+        Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))[ServiceRegistration.ApiUrlVariable], Is.EqualTo("https://api.dev.test"));
+        Assert.That(_handler.Requests.Select(request => request.Uri.Host), Is.All.EqualTo("api.dev.test"));
+    }
+
+    [Test]
     public async Task Init_NonInteractiveWithoutTheKey_ExplainsWhereToGetIt()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
