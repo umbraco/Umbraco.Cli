@@ -58,7 +58,7 @@ public class SecretsCommandsTests
         IReadOnlyDictionary<string, string> written = LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName));
         Assert.That(written["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t-value"));
         Assert.That(written["Umbraco__CMS__Identity__ClientSecret"], Is.EqualTo("other-s3cr3t"));
-        Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Is.EqualTo("bin/\n\n# Local development values pulled from Umbraco Cloud (umbraco cloud secrets pull)\n/.env.umbraco\n"));
+        Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Is.EqualTo("bin/\n\n# Local development values for Umbraco Cloud (umbraco cloud secrets init and pull)\n/.env.umbraco\n"));
         Assert.That(result.Stdout, Does.Contain("UMBRACO_DEPLOY_API_SECRET").And.Contain("Added /.env.umbraco to .gitignore"));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
         Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-1/local-development/values"));
@@ -81,7 +81,7 @@ public class SecretsCommandsTests
     }
 
     [Test]
-    public async Task Pull_OutsideAGitRepository_WarnsToNeverCommitIt()
+    public async Task Pull_OutsideAGitRepository_IgnoresTheFileForWhenItIsOne()
     {
         _handler.Respond(HttpStatusCode.OK, Values);
         _git.Setup(x => x.GetRepositoryRootAsync(_directory, It.IsAny<CancellationToken>())).ReturnsAsync((string?)null);
@@ -90,7 +90,16 @@ public class SecretsCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.True);
-        Assert.That(result.Stderr, Does.Contain("isn't in a git repository").And.Contain("never commit"));
+        Assert.That(File.ReadAllLines(Path.Combine(_directory, ".gitignore")), Does.Contain("/.env.umbraco"));
+        Assert.That(result.Stdout, Does.Contain("Added /.env.umbraco to .gitignore"));
+        Assert.That(result.Stderr, Does.Not.Contain("warning"));
+
+        // A second pull finds the rule without asking git
+        _handler.Respond(HttpStatusCode.OK, Values);
+        CliResult again = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(again.Stdout, Does.Not.Contain("Added /.env.umbraco to .gitignore"));
+        Assert.That(File.ReadAllLines(Path.Combine(_directory, ".gitignore")).Count(line => line == "/.env.umbraco"), Is.EqualTo(1));
     }
 
     [Test]

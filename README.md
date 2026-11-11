@@ -41,7 +41,7 @@ With `--name`, it first creates a new Umbraco project laid out like a new Cloud 
 umbraco cloud init --name MySite --version lts --add forms -- --development-database-type SQLite
 ```
 
-- `.gitignore`: the .NET one (`dotnet new gitignore`) at the repository root and the template's Umbraco-specific one (with the Umbraco Deploy trigger files) in the project; `--exclude-gitignore` creates neither.
+- `.gitignore`: the .NET one (`dotnet new gitignore`) at the repository root, which also ignores `.env.umbraco` (see below), and the template's Umbraco-specific one (with the Umbraco Deploy trigger files) in the project; `--exclude-gitignore` creates neither.
 - `--development-mode`: `ide` (default: Production runtime mode, with models as source code, suited to deploying published output) or `backoffice` (as a new Cloud project).
 - `--version`: `latest` (default), `lts`, `rc`, `beta`, `next`, a major (`17`), a major.minor (`17.2`) or an exact version. It warns about versions that only receive security fixes and refuses end-of-life versions (unless `--allow-end-of-life`).
 - `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
@@ -61,7 +61,7 @@ umbraco cloud secrets init --project-id <project-id>
 
 - It asks for the CI/CD API key without echoing it, or reads it from `UMBRACO_CLOUD_API_KEY` (secrets are never options, see [ADR 0009](docs/adr/0009-secrets-are-only-read-from-environment-variables.md)). Without `--project-id`, the project ID is read from `UMBRACO_CLOUD_PROJECT_ID` or asked for; `--non-interactive` never asks.
 - It checks them with Umbraco Cloud, saves them in `.env.umbraco` at the root of the repository, then pulls the local development values into the same file (`--no-pull` to skip that). A failed pull only gives a warning.
-- `.env.umbraco` is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. Only the names of the values are printed, never the values or the API key.
+- `.env.umbraco` is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. Outside a git repository, it's written to the current directory and added to the `.gitignore` there, so it's ignored once you run `git init`. Only the names of the values are printed, never the values or the API key.
 - When the CLI runs in the repository, it reads environment variables it needs from `.env.umbraco` too; variables set in the environment take precedence (as in CI/CD pipelines). So each repository uses its own project and key, without setting them when switching between projects.
 - Run `umbraco cloud secrets pull` to update the values. It replaces the pulled values and keeps the saved project ID and API key. When a command needs a value that can be pulled, its error says so.
 - The Umbraco Cloud endpoint for these values isn't available yet, so pulling currently fails with a 404 (`umbraco cloud secrets init` still saves the project ID and API key).

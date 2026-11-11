@@ -17,7 +17,7 @@ The project ID and CI/CD API key themselves can't be pulled: they come from the 
 
 ## Consequences
 
-- The values are on disk in plain text, like user secrets; the file must never be committed, which the CLI enforces only through `.gitignore`.
+- The values are on disk in plain text, like user secrets; the file must never be committed, which the CLI enforces only through `.gitignore`. Outside a git repository, the file is added to the `.gitignore` next to it, so it's still ignored after `git init`, and `umbraco cloud init` adds it to the root `.gitignore` of a new project.
 - The Umbraco site doesn't read `.env.umbraco` by itself. How a locally running site gets the values (a dotenv configuration provider, `launchSettings.json`, or user secrets as well) is still open.
 - The CI/CD API key is on disk in plain text too. It can deploy to every environment of the project, so it's checked with Umbraco Cloud before it's saved, and the file stays out of git.
 - Until the endpoint exists, `umbraco cloud secrets pull` fails with a 404, and `umbraco cloud init` and `umbraco cloud secrets init` only warn.

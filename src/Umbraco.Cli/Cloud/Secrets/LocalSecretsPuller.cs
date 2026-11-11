@@ -89,32 +89,21 @@ internal sealed class LocalSecretsPuller
 
     /// <summary>
     /// Finds where the file goes, and makes sure git ignores it before anything is written, so the secrets can't be committed by accident.
+    /// Outside a git repository, the file is added to the <c>.gitignore</c> next to it, so it's ignored once the directory is a repository.
     /// </summary>
     private async Task<LocalFile> PrepareAsync(string directory, CancellationToken cancellationToken)
     {
         string? repositoryRoot = await _git.GetRepositoryRootAsync(directory, cancellationToken);
         string root = repositoryRoot ?? Path.GetFullPath(directory);
-        bool gitignoreUpdated = repositoryRoot is not null && await EnsureIgnoredAsync(repositoryRoot, cancellationToken);
+        bool gitignoreUpdated = repositoryRoot is null
+            ? LocalEnvironmentFile.AddToGitignore(root)
+            : await _git.IsIgnoredAsync(repositoryRoot, LocalEnvironmentFile.FileName, cancellationToken) is false && LocalEnvironmentFile.AddToGitignore(repositoryRoot);
 
         return new LocalFile(Path.Combine(root, LocalEnvironmentFile.FileName), gitignoreUpdated, repositoryRoot is not null);
     }
 
-    private async Task<bool> EnsureIgnoredAsync(string repositoryRoot, CancellationToken cancellationToken)
-    {
-        if (await _git.IsIgnoredAsync(repositoryRoot, LocalEnvironmentFile.FileName, cancellationToken))
-        {
-            return false;
-        }
-
-        string gitignore = Path.Combine(repositoryRoot, ".gitignore");
-        string existing = File.Exists(gitignore) ? File.ReadAllText(gitignore) : string.Empty;
-        string separator = existing.Length == 0 ? string.Empty : existing.EndsWith('\n') ? "\n" : "\n\n";
-        File.AppendAllText(gitignore, $"{separator}# Local development values pulled from Umbraco Cloud (umbraco cloud secrets pull)\n/{LocalEnvironmentFile.FileName}\n");
-        return true;
-    }
-
     /// <param name="Path">The full path of the file.</param>
-    /// <param name="GitignoreUpdated">Whether the file was added to the repository's <c>.gitignore</c>.</param>
-    /// <param name="InGitRepository">Whether the directory is in a git repository (else git can't be told to ignore the file).</param>
+    /// <param name="GitignoreUpdated">Whether the file was added to the <c>.gitignore</c>.</param>
+    /// <param name="InGitRepository">Whether the directory is in a git repository.</param>
     internal sealed record LocalFile(string Path, bool GitignoreUpdated, bool InGitRepository);
 }

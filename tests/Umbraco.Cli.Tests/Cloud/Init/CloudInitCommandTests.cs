@@ -104,6 +104,7 @@ public class CloudInitCommandTests
         Assert.That(newProject, Does.Contain("--minimal-gitignore").And.Not.Contain("--exclude-gitignore"));
         Assert.That(_commands.Any(command => command is ["new", "gitignore", ..]), Is.True);
         Assert.That(File.ReadAllText(Path.Combine(project, ".gitignore")), Does.Contain("/umbraco/Deploy/deploy*"));
+        Assert.That(File.ReadAllLines(Path.Combine(_directory, ".gitignore")), Does.Contain("/.env.umbraco"));
         Assert.That(File.ReadAllText(Path.Combine(_directory, "MySite.slnx")), Does.Contain("<File Path=\".gitignore\" />"));
         Assert.That(File.Exists(Path.Combine(_directory, ".dockerignore")), Is.False);
         Assert.That(newProject[^2..], Is.EqualTo(new[] { "--development-database-type", "SQLite" }));

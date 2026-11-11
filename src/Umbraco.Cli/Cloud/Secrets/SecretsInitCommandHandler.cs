@@ -46,10 +46,6 @@ internal sealed class SecretsInitCommandHandler
         // A non-production API (for testing Umbraco Cloud itself) is saved too, so the repository keeps using it
         string? apiUrl = _environment.GetVariable(ServiceRegistration.ApiUrlVariable) is { } url && string.IsNullOrWhiteSpace(url) is false ? url.Trim() : null;
         LocalSecretsPuller.LocalFile file = await _puller.SaveCredentialsAsync(credentials, apiUrl, _environment.CurrentDirectory, cancellationToken);
-        if (file.InGitRepository is false)
-        {
-            _reporter.Warning($"'{_environment.CurrentDirectory}' isn't in a git repository, so {LocalEnvironmentFile.FileName} couldn't be added to a .gitignore; never commit it.");
-        }
 
         (string secrets, IReadOnlyList<string> names) = noPull ? ("skipped", []) : await PullAsync(credentials, cancellationToken);
 

@@ -20,6 +20,11 @@ internal static partial class LocalEnvironmentFile
     public const string PullHint = "For local development of an Umbraco Cloud project, run 'umbraco cloud secrets pull' to fetch it from Umbraco Cloud.";
 
     /// <summary>
+    /// The <c>.gitignore</c> rule for the file next to it.
+    /// </summary>
+    private const string GitignoreRule = "/" + FileName;
+
+    /// <summary>
     /// Finds the file in <paramref name="directory" /> or the directories above it, up to the root of the git repository (the directory containing <c>.git</c>).
     /// </summary>
     public static string? Find(string directory)
@@ -39,6 +44,25 @@ internal static partial class LocalEnvironmentFile
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Adds the file to the <c>.gitignore</c> in <paramref name="directory" /> (creating it), unless it already lists the file. Used where git can't be
+    /// asked whether the file is ignored: outside a git repository (so it's ignored once the directory is a repository) and for a new <c>.gitignore</c>.
+    /// </summary>
+    /// <returns>Whether the rule was added.</returns>
+    public static bool AddToGitignore(string directory)
+    {
+        string gitignore = Path.Combine(directory, ".gitignore");
+        string existing = File.Exists(gitignore) ? File.ReadAllText(gitignore) : string.Empty;
+        if (existing.Split('\n').Select(line => line.Trim()).Any(line => line is GitignoreRule or FileName))
+        {
+            return false;
+        }
+
+        string separator = existing.Length == 0 ? string.Empty : existing.EndsWith('\n') ? "\n" : "\n\n";
+        File.AppendAllText(gitignore, $"{separator}# Local development values for Umbraco Cloud (umbraco cloud secrets init and pull)\n{GitignoreRule}\n");
+        return true;
     }
 
     public static IReadOnlyDictionary<string, string> Read(string path)
