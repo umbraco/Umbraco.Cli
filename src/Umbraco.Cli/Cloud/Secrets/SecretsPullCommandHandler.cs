@@ -29,11 +29,6 @@ internal sealed class SecretsPullCommandHandler
 
         _reporter.Info("Pulling the local development values from Umbraco Cloud.");
         SecretsPullResult result = await _puller.PullAsync(credentials, _environment.CurrentDirectory, cancellationToken);
-        if (result.InGitRepository is false)
-        {
-            _reporter.Warning($"'{_environment.CurrentDirectory}' isn't in a git repository, so {LocalEnvironmentFile.FileName} couldn't be added to a .gitignore; never commit it.");
-        }
-
         _output.Write(result, CliJsonContext.Default.SecretsPullResult, _ => FormatText(result));
         return ExitCodes.Success;
     }

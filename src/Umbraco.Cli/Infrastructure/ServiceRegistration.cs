@@ -26,10 +26,16 @@ internal static class ServiceRegistration
 
     public static void AddCliServices(IServiceCollection services, GlobalSettings settings, IEnvironment environment, TextWriter stdout, TextWriter stderr)
     {
+        // The API URL decides where the CI/CD API key is sent, so it's only read from the process environment: a .env.umbraco committed to a cloned
+        // repository can't send the key elsewhere
+        string? apiUrl = environment.GetVariable(ApiUrlVariable);
+
         // Environment variables fall back to the values pulled from Umbraco Cloud into the repository's .env.umbraco
-        environment = new LocalFileEnvironment(environment);
+        var localFileEnvironment = new LocalFileEnvironment(environment);
+        environment = localFileEnvironment;
         services.AddSingleton(settings);
         services.AddSingleton(environment);
+        services.AddSingleton(localFileEnvironment);
         services.AddSingleton(TimeProvider.System);
 
         // Output and progress
@@ -52,7 +58,7 @@ internal static class ServiceRegistration
         // Umbraco Cloud
         services.AddHttpClient<ICloudApiClient, CloudApiClient>(client =>
         {
-            client.BaseAddress = CloudApiClient.GetBaseAddress(environment.GetVariable(ApiUrlVariable), ApiUrlVariable);
+            client.BaseAddress = CloudApiClient.GetBaseAddress(apiUrl, ApiUrlVariable);
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
         services.AddSingleton<ArtifactZipBuilder>();
@@ -74,6 +80,7 @@ internal static class ServiceRegistration
 
         // umbraco cloud secrets
         services.AddTransient<LocalSecretsPuller>();
+        services.AddTransient<SecretsInitCommandHandler>();
         services.AddTransient<SecretsPullCommandHandler>();
 
         // Umbraco Deploy (secrets are only generated for Umbraco Deploy On-Premises; Umbraco Cloud provisions its own)

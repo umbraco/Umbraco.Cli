@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace Umbraco.Cli.Infrastructure;
 
 /// <summary>
-/// The <c>.env.umbraco</c> file at the root of a repository: environment variables for local development, such as the values pulled from
-/// Umbraco Cloud with <c>umbraco cloud secrets pull</c>, kept out of git (see ADR 0010).
+/// The <c>.env.umbraco</c> file at the root of a repository: environment variables for local development, such as the Umbraco Cloud project ID and
+/// CI/CD API key saved with <c>umbraco cloud secrets init</c> and the values pulled with <c>umbraco cloud secrets pull</c>, kept out of git (see ADR 0010).
 /// </summary>
 /// <remarks>
 /// Lines are <c>NAME=value</c>, without quotes or escapes; blank lines and lines starting with <c>#</c> are ignored.
@@ -18,6 +18,16 @@ internal static partial class LocalEnvironmentFile
     /// Tells the user how to get the values that can be pulled from Umbraco Cloud.
     /// </summary>
     public const string PullHint = "For local development of an Umbraco Cloud project, run 'umbraco cloud secrets pull' to fetch it from Umbraco Cloud.";
+
+    /// <summary>
+    /// The <c>.gitignore</c> rule for the file next to it.
+    /// </summary>
+    private const string GitignoreRule = "/" + FileName;
+
+    /// <summary>
+    /// The common <c>.gitignore</c> rules that already ignore the file, recognised where git can't be asked.
+    /// </summary>
+    private static readonly string[] IgnoringRules = [GitignoreRule, FileName, "**/" + FileName, ".env*", "/.env*", ".env.*", "/.env.*", "**/.env*", "**/.env.*"];
 
     /// <summary>
     /// Finds the file in <paramref name="directory" /> or the directories above it, up to the root of the git repository (the directory containing <c>.git</c>).
@@ -39,6 +49,28 @@ internal static partial class LocalEnvironmentFile
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Adds the file to the <c>.gitignore</c> in <paramref name="directory" /> (creating it), unless a rule in it already ignores the file. Used where git
+    /// can't be asked whether the file is ignored (outside a git repository, so it's ignored once the directory is a repository, and for a new <c>.gitignore</c>),
+    /// and where git says it isn't.
+    /// </summary>
+    /// <param name="directory">The directory of the file.</param>
+    /// <param name="notIgnoredByGit">Whether git said the file isn't ignored: the rule is then added even when one is listed (a later rule may undo it).</param>
+    /// <returns>Whether the rule was added.</returns>
+    public static bool AddToGitignore(string directory, bool notIgnoredByGit = false)
+    {
+        string gitignore = Path.Combine(directory, ".gitignore");
+        string existing = File.Exists(gitignore) ? File.ReadAllText(gitignore) : string.Empty;
+        if (notIgnoredByGit is false && existing.Split('\n').Select(line => line.Trim()).Any(line => IgnoringRules.Contains(line, StringComparer.Ordinal)))
+        {
+            return false;
+        }
+
+        string separator = existing.Length == 0 ? string.Empty : existing.EndsWith('\n') ? "\n" : "\n\n";
+        File.AppendAllText(gitignore, $"{separator}# Local development values for Umbraco Cloud (umbraco cloud secrets init and pull)\n{GitignoreRule}\n");
+        return true;
     }
 
     public static IReadOnlyDictionary<string, string> Read(string path)
@@ -65,8 +97,8 @@ internal static partial class LocalEnvironmentFile
     public static void Write(string path, IReadOnlyDictionary<string, string> values)
     {
         var text = new StringBuilder();
-        text.Append("# Environment variables for local development, written by 'umbraco cloud secrets pull'.\n");
-        text.Append("# They contain secrets: never commit this file (it's in .gitignore). Run the command again to update them.\n");
+        text.Append("# Environment variables for local development, written by 'umbraco cloud secrets init' and 'umbraco cloud secrets pull'.\n");
+        text.Append("# They contain secrets: never commit this file (it's in .gitignore). Run 'umbraco cloud secrets pull' again to update them.\n");
         foreach ((string name, string value) in values.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             text.Append(name).Append('=').Append(value).Append('\n');

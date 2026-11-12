@@ -204,17 +204,8 @@ internal sealed class CloudInitCommandHandler
             return "not-configured";
         }
 
-        try
-        {
-            _reporter.Info("Pulling the local development values from Umbraco Cloud.");
-            await _secretsPuller.PullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
-            return "pulled";
-        }
-        catch (Exception exception) when (exception is CliException or HttpRequestException || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false))
-        {
-            _reporter.Warning($"Couldn't pull the local development values from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud secrets pull' to try again.");
-            return "failed";
-        }
+        (string secrets, _) = await _secretsPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
+        return secrets;
     }
 
     private static string FormatPhase(LifecyclePhase phase) => phase == LifecyclePhase.EndOfLife ? "end-of-life" : phase.ToString().ToLowerInvariant();
@@ -258,9 +249,9 @@ internal sealed class CloudInitCommandHandler
         int step = 1;
         if (result.Secrets == "not-configured")
         {
-            text.AppendLine($"  {step++}. Set the {CloudCredentialsResolver.ProjectIdVariable} and {CloudCredentialsResolver.ApiKeyVariable} environment variables to the project's ID and CI/CD API key");
-            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), then pull the local development values from Umbraco Cloud:");
-            text.AppendLine("       umbraco cloud secrets pull");
+            text.AppendLine($"  {step++}. Save the project's ID and CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
+            text.AppendLine("     and pull the local development values from Umbraco Cloud:");
+            text.AppendLine("       umbraco cloud secrets init");
         }
         else if (result.Secrets == "failed")
         {

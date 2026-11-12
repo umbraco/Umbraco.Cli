@@ -104,6 +104,7 @@ public class CloudInitCommandTests
         Assert.That(newProject, Does.Contain("--minimal-gitignore").And.Not.Contain("--exclude-gitignore"));
         Assert.That(_commands.Any(command => command is ["new", "gitignore", ..]), Is.True);
         Assert.That(File.ReadAllText(Path.Combine(project, ".gitignore")), Does.Contain("/umbraco/Deploy/deploy*"));
+        Assert.That(File.ReadAllLines(Path.Combine(_directory, ".gitignore")), Does.Contain("/.env.umbraco"));
         Assert.That(File.ReadAllText(Path.Combine(_directory, "MySite.slnx")), Does.Contain("<File Path=\".gitignore\" />"));
         Assert.That(File.Exists(Path.Combine(_directory, ".dockerignore")), Is.False);
         Assert.That(newProject[^2..], Is.EqualTo(new[] { "--development-database-type", "SQLite" }));
@@ -408,13 +409,13 @@ public class CloudInitCommandTests
     }
 
     [Test]
-    public async Task Secrets_NotConfigured_GuidesToSetTheVariablesAndPull()
+    public async Task Secrets_NotConfigured_GuidesToSaveTheCredentialsAndPull()
     {
         CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain($"1. Set the {CloudCredentialsResolver.ProjectIdVariable} and {CloudCredentialsResolver.ApiKeyVariable} environment variables"));
-        Assert.That(result.Stdout, Does.Contain("umbraco cloud secrets pull").And.Contain("4. Deploy"));
+        Assert.That(result.Stdout, Does.Contain("1. Save the project's ID and CI/CD API key"));
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud secrets init").And.Contain("4. Deploy"));
         Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.False);
     }
 
