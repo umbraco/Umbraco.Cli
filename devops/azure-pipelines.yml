@@ -156,31 +156,36 @@ stages:
                     MYGET_FEED_URI: $(MyGet_Prereleases_FeedUri)
                     MYGET_API_KEY: $(MyGet_Prereleases_ApiKey)
 
-  - stage: Release
-    dependsOn: Prerelease
-    condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
-    jobs:
-      - deployment:
-        displayName: Push to release NuGet feed
-        pool:
-          vmImage: ubuntu-latest
-        # Requires an approval before pushing to NuGet
-        environment: $(ReleaseEnvironmentName)
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                # Download
-                - download: current
-                  displayName: Download NuGet packages
-                  artifact: nupkg
+  # Stage: Release to nuget.org, only for release tags (so other builds don't need the NuGet variable group or environment)
+  - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/tags/release-') }}:
+      - stage: Release
+        dependsOn: Prerelease
+        condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
+        variables:
+          # Access to nuget.org (Nuget_UmbracoCli_ApiKey), only loaded by this stage
+          - group: NuGet
+        jobs:
+          - deployment:
+            displayName: Push to release NuGet feed
+            pool:
+              vmImage: ubuntu-latest
+            # Requires an approval before pushing to NuGet
+            environment: $(ReleaseEnvironmentName)
+            strategy:
+              runOnce:
+                deploy:
+                  steps:
+                    # Download
+                    - download: current
+                      displayName: Download NuGet packages
+                      artifact: nupkg
 
-                # Push
-                - script: dotnet nuget push "$(Pipeline.Workspace)/nupkg/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
-                  displayName: Release to NuGet
-                  env:
-                    # A secret pipeline variable, with a NuGet API key scoped to the Umbraco.Cli package
-                    NUGET_API_KEY: $(Nuget_UmbracoCli_ApiKey)
+                    # Push
+                    - script: dotnet nuget push "$(Pipeline.Workspace)/nupkg/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+                      displayName: Release to NuGet
+                      env:
+                        # A secret in the NuGet variable group, with a NuGet API key scoped to the Umbraco.Cli package
+                        NUGET_API_KEY: $(Nuget_UmbracoCli_ApiKey)
 
   # Stage: Track dependencies with Software Bill of Materials
   - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/tags/release-') }}:
