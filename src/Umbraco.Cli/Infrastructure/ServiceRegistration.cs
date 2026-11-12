@@ -26,6 +26,10 @@ internal static class ServiceRegistration
 
     public static void AddCliServices(IServiceCollection services, GlobalSettings settings, IEnvironment environment, TextWriter stdout, TextWriter stderr)
     {
+        // The API URL decides where the CI/CD API key is sent, so it's only read from the process environment: a .env.umbraco committed to a cloned
+        // repository can't send the key elsewhere
+        string? apiUrl = environment.GetVariable(ApiUrlVariable);
+
         // Environment variables fall back to the values pulled from Umbraco Cloud into the repository's .env.umbraco
         var localFileEnvironment = new LocalFileEnvironment(environment);
         environment = localFileEnvironment;
@@ -54,7 +58,7 @@ internal static class ServiceRegistration
         // Umbraco Cloud
         services.AddHttpClient<ICloudApiClient, CloudApiClient>(client =>
         {
-            client.BaseAddress = CloudApiClient.GetBaseAddress(environment.GetVariable(ApiUrlVariable), ApiUrlVariable);
+            client.BaseAddress = CloudApiClient.GetBaseAddress(apiUrl, ApiUrlVariable);
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
         services.AddSingleton<ArtifactZipBuilder>();

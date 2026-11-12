@@ -47,15 +47,12 @@ internal sealed class SecretsInitCommandHandler
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
         await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, cancellationToken);
 
-        // A non-production API (for testing Umbraco Cloud itself) is saved too, so the repository keeps using it
-        string? apiUrl = _environment.GetVariable(ServiceRegistration.ApiUrlVariable) is { } url && string.IsNullOrWhiteSpace(url) is false ? url.Trim() : null;
-        LocalSecretsPuller.SaveResult saved = await _puller.SaveAndPullAsync(credentials, apiUrl, _environment.CurrentDirectory, pull: noPull is false, cancellationToken);
+        LocalSecretsPuller.SaveResult saved = await _puller.SaveAndPullAsync(credentials, _environment.CurrentDirectory, pull: noPull is false, cancellationToken);
 
         var result = new SecretsInitResult
         {
             File = saved.File.Path,
             ProjectId = credentials.ProjectId,
-            ApiUrl = apiUrl,
             Secrets = saved.Secrets,
             Names = saved.Names,
             GitignoreUpdated = saved.GitignoreUpdated,
@@ -115,9 +112,7 @@ internal sealed class SecretsInitCommandHandler
     private static string FormatText(SecretsInitResult result)
     {
         var text = new StringBuilder();
-        text.AppendLine(result.ApiUrl is null
-            ? $"Saved the project ID ({result.ProjectId}) and CI/CD API key to {result.File}."
-            : $"Saved the project ID ({result.ProjectId}), CI/CD API key and API URL ({result.ApiUrl}) to {result.File}.");
+        text.AppendLine($"Saved the project ID ({result.ProjectId}) and CI/CD API key to {result.File}.");
         if (result.GitignoreUpdated)
         {
             text.AppendLine($"  Added /{LocalEnvironmentFile.FileName} to .gitignore, so it isn't committed.");

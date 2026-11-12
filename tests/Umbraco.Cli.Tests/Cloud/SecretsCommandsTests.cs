@@ -220,21 +220,33 @@ public class SecretsCommandsTests
     }
 
     [Test]
-    public async Task Init_WithAnApiUrl_SavesItAndPullKeepsIt()
+    public async Task Init_WithAnApiUrl_UsesItWithoutSavingIt()
     {
         _environment.Variables[ServiceRegistration.ApiUrlVariable] = "https://api.dev.test";
-        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values).Respond(HttpStatusCode.OK, Values);
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
-        CliResult init = await RunAsync("cloud", "secrets", "init");
+        CliResult result = await RunAsync("cloud", "secrets", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Select(request => request.Uri.Host), Is.All.EqualTo("api.dev.test"));
+        Assert.That(ReadSavedFile().ContainsKey(ServiceRegistration.ApiUrlVariable), Is.False);
+    }
+
+    [Test]
+    public async Task Pull_AnApiUrlInTheFile_IsIgnoredSoTheKeyIsNotSentThereAndIsRemoved()
+    {
         _environment.Variables.Clear();
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
-        CliResult pull = await RunAsync("cloud", "secrets", "pull");
+        File.WriteAllText(
+            Path.Combine(_directory, LocalEnvironmentFile.FileName),
+            $"{CloudCredentialsResolver.ProjectIdVariable}=project-1\n{CloudCredentialsResolver.ApiKeyVariable}=key-1\n{ServiceRegistration.ApiUrlVariable}=https://not-umbraco.test\n");
+        _handler.Respond(HttpStatusCode.OK, Values);
 
-        Assert.That(init.ExitCode, Is.EqualTo(ExitCodes.Success), init.ToString());
-        Assert.That(pull.ExitCode, Is.EqualTo(ExitCodes.Success), pull.ToString());
-        Assert.That(init.Stdout, Does.Contain("API URL (https://api.dev.test)"));
-        Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))[ServiceRegistration.ApiUrlVariable], Is.EqualTo("https://api.dev.test"));
-        Assert.That(_handler.Requests.Select(request => request.Uri.Host), Is.All.EqualTo("api.dev.test"));
+        CliResult result = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.Host, Is.EqualTo("api.cloud.umbraco.com"));
+        Assert.That(ReadSavedFile().ContainsKey(ServiceRegistration.ApiUrlVariable), Is.False);
     }
 
     [Test]

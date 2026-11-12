@@ -7,16 +7,21 @@ namespace Umbraco.Cli.Cloud.Secrets;
 
 /// <summary>
 /// Pulls the configuration values and secrets for local development from Umbraco Cloud into the <see cref="LocalEnvironmentFile" />
-/// at the root of the repository, making sure git ignores it (see ADR 0010). The project ID and CI/CD API key the pull needs (and the API URL,
-/// when it's overridden) are saved in the same file by <c>umbraco cloud secrets init</c>, and a pull keeps them.
+/// at the root of the repository, making sure git ignores it (see ADR 0010). The project ID and CI/CD API key the pull needs are saved in the
+/// same file by <c>umbraco cloud secrets init</c>, and a pull keeps them.
 /// </summary>
 internal sealed class LocalSecretsPuller
 {
     /// <summary>
-    /// The variables the pull needs, which are never pulled: the project ID and CI/CD API key come from the Umbraco Cloud Portal,
-    /// and the API URL is only set to test against a non-production Umbraco Cloud.
+    /// The variables the pull needs, which are saved in the file but never pulled: they come from the Umbraco Cloud Portal.
     /// </summary>
-    private static readonly string[] SavedVariables = [CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable, ServiceRegistration.ApiUrlVariable];
+    private static readonly string[] SavedVariables = [CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable];
+
+    /// <summary>
+    /// The variables that are never written to the file: the saved ones, and the API URL, which decides where the CI/CD API key is sent,
+    /// so it's only read from the process environment.
+    /// </summary>
+    private static readonly string[] NotPulledVariables = [.. SavedVariables, ServiceRegistration.ApiUrlVariable];
 
     private readonly ICloudApiClient _cloudApiClient;
     private readonly IGit _git;
@@ -72,16 +77,15 @@ internal sealed class LocalSecretsPuller
     }
 
     /// <summary>
-    /// Saves the project ID and CI/CD API key (and the API URL, when it's overridden) in the file, then pulls the values into it unless
-    /// <paramref name="pull" /> is <c>false</c>. The values already in the file are kept, unless it was saved for another project.
+    /// Saves the project ID and CI/CD API key in the file, then pulls the values into it unless <paramref name="pull" /> is <c>false</c>.
+    /// The values already in the file are kept, unless it was saved for another project.
     /// </summary>
     /// <param name="credentials">The project and CI/CD API key.</param>
-    /// <param name="apiUrl">The overridden API URL (<c>UMBRACO_CLOUD_API_URL</c>), or <c>null</c> for the default.</param>
     /// <param name="directory">A directory in the repository.</param>
     /// <param name="pull">Whether to pull the values after saving the credentials.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <exception cref="CliException">The file is tracked by git.</exception>
-    public async Task<SaveResult> SaveAndPullAsync(CloudCredentials credentials, string? apiUrl, string directory, bool pull, CancellationToken cancellationToken)
+    public async Task<SaveResult> SaveAndPullAsync(CloudCredentials credentials, string directory, bool pull, CancellationToken cancellationToken)
     {
         LocalFile file = await LocateAsync(directory, cancellationToken);
         bool gitignoreUpdated = await EnsureIgnoredAsync(file, cancellationToken);
@@ -89,13 +93,11 @@ internal sealed class LocalSecretsPuller
         // The pulled values of another project don't belong to this one
         IReadOnlyDictionary<string, string> existing = ReadExisting(file.Path);
         bool otherProject = existing.TryGetValue(CloudCredentialsResolver.ProjectIdVariable, out string? savedProjectId) && savedProjectId != credentials.ProjectId;
-        var written = (otherProject ? existing.Where(pair => SavedVariables.Contains(pair.Key, StringComparer.Ordinal)) : existing).ToDictionary(StringComparer.Ordinal);
+        var written = existing
+            .Where(pair => otherProject ? SavedVariables.Contains(pair.Key, StringComparer.Ordinal) : pair.Key != ServiceRegistration.ApiUrlVariable)
+            .ToDictionary(StringComparer.Ordinal);
         written[CloudCredentialsResolver.ProjectIdVariable] = credentials.ProjectId;
         written[CloudCredentialsResolver.ApiKeyVariable] = credentials.ApiKey;
-        if (string.IsNullOrWhiteSpace(apiUrl) is false)
-        {
-            written[ServiceRegistration.ApiUrlVariable] = apiUrl.Trim();
-        }
 
         LocalEnvironmentFile.Write(file.Path, written);
 
@@ -125,7 +127,7 @@ internal sealed class LocalSecretsPuller
     private async Task<IReadOnlyDictionary<string, string>> FetchAsync(CloudCredentials credentials, CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<string, string> pulled = LocalEnvironmentFile.Normalize(await _cloudApiClient.GetLocalDevelopmentValuesAsync(credentials, cancellationToken));
-        return pulled.Where(pair => SavedVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal);
+        return pulled.Where(pair => NotPulledVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal);
     }
 
     /// <summary>
