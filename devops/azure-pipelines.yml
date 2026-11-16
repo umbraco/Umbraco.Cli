@@ -17,6 +17,14 @@ pr:
       - v*/dev
       - release/*
 
+resources:
+  repositories:
+    # The Umbraco Cloud API, whose public OpenAPI document the CLI's Cloud API client is generated from (see ADR 0011)
+    - repository: UmbracoCloudProject
+      type: git
+      name: Cloud Team/Umbraco.Cloud.Project
+      ref: refs/heads/main
+
 variables:
   # Build
   - name: buildConfiguration
@@ -125,6 +133,39 @@ stages:
             displayName: Publish NuGet packages
             artifact: nupkg
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
+
+      # The copy of the Umbraco Cloud OpenAPI document must match the API: warn, without failing the build, when the client needs regenerating
+      - job: CloudApi
+        displayName: Check the Umbraco Cloud API client
+        # Pull requests from forks can't check out the Umbraco Cloud repository
+        condition: ne(variables['System.PullRequest.IsFork'], 'True')
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            path: cli
+          - checkout: UmbracoCloudProject
+            path: cloud-project
+            fetchDepth: 1
+
+          - task: UseDotNet@2
+            displayName: Use .NET SDK version from global.json
+            inputs:
+              useGlobalJson: true
+              workingDirectory: $(Agent.BuildDirectory)/cli
+
+          - script: |
+              dotnet msbuild src/Umbraco.Cli -t:GenerateCloudApiClient -p:CloudApiDocument="$(Agent.BuildDirectory)/cloud-project/src/Deployment/Umbraco.Cloud.Project.Deployment.Client/swagger-public.json" || exit 1
+              changes=$(git status --porcelain -- src/Umbraco.Cli/Cloud/Api)
+              if [ -n "$changes" ]; then
+                echo "$changes"
+                git --no-pager diff --stat -- src/Umbraco.Cli/Cloud/Api
+                echo "##vso[task.logissue type=warning]The Umbraco Cloud OpenAPI document has changed: regenerate the Cloud API client (see CONTRIBUTING.md)."
+                exit 1
+              fi
+            displayName: Compare with the Umbraco Cloud OpenAPI document
+            workingDirectory: $(Agent.BuildDirectory)/cli
+            continueOnError: true
 
   - stage: Prerelease
     displayName: Pre-release
