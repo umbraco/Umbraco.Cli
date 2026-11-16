@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace Umbraco.Cli.Cloud.Api;
 
 /// <summary>
-/// A Deployment, as returned when starting it and when getting its status.
+/// A Deployment, as returned when starting it and when getting its status (mapped from the generated model, see <see cref="CloudApiMapping" />), and as written with <c>--output json</c>.
 /// </summary>
 /// <remarks>
 /// Response types use settable properties: the source-generated serializer sets missing init-only properties to <c>null</c> instead of keeping their defaults.

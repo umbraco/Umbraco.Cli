@@ -14,6 +14,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Microsoft.Kiota.Abstractions" />
+    <PackageReference Include="Microsoft.Kiota.Http.HttpClientLibrary" />
+    <PackageReference Include="Microsoft.Kiota.Serialization.Json" />
+    <PackageReference Include="Microsoft.Kiota.Serialization.Multipart" />
     <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="Spectre.Console" />
     <PackageReference Include="System.CommandLine" />
@@ -32,6 +36,23 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="" Visible="false" />
   </ItemGroup>
+
+  <!--
+    The Umbraco Cloud API client: requests and models generated with Kiota from a copy of the public OpenAPI document (see ADR 0011).
+    Regenerate it with 'dotnet msbuild src/Umbraco.Cli -t:GenerateCloudApiClient', after copying a new document with -p:CloudApiDocument=<path>.
+  -->
+  <PropertyGroup>
+    <CloudApiDocumentFile>Cloud/Api/umbraco-cloud-api.json</CloudApiDocumentFile>
+    <CloudApiGeneratedDirectory>Cloud/Api/Generated</CloudApiGeneratedDirectory>
+    <!-- Kiota's serializers depend on Microsoft.IO.RecyclableMemoryStream, whose EventSource logging isn't trim-safe; the CLI doesn't need EventSource -->
+    <EventSourceSupport>false</EventSourceSupport>
+  </PropertyGroup>
+
+  <Target Name="GenerateCloudApiClient">
+    <Copy SourceFiles="$(CloudApiDocument)" DestinationFiles="$(CloudApiDocumentFile)" Condition="'$(CloudApiDocument)' != ''" />
+    <Exec Command="dotnet tool restore" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+    <Exec Command="dotnet kiota generate --language CSharp --openapi $(CloudApiDocumentFile) --output $(CloudApiGeneratedDirectory) --class-name UmbracoCloudApi --namespace-name Umbraco.Cli.Cloud.Api.Generated --type-access-modifier Internal --exclude-backward-compatible --clean-output --include-path &quot;/v2/**&quot; --serializer Microsoft.Kiota.Serialization.Json.JsonSerializationWriterFactory --serializer Microsoft.Kiota.Serialization.Multipart.MultipartSerializationWriterFactory --deserializer Microsoft.Kiota.Serialization.Json.JsonParseNodeFactory --structured-mime-types application/json --structured-mime-types &quot;multipart/form-data;q=0.1&quot; --log-level Warning" IgnoreStandardErrorWarningFormat="true" WorkingDirectory="$(MSBuildThisFileDirectory)" />
+  </Target>
 
   <!-- The Product catalogue and the Cloud scaffold files used by umbraco cloud init -->
   <ItemGroup>

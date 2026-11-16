@@ -14,6 +14,13 @@
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.12" />
     <PackageVersion Include="System.CommandLine" Version="2.0.12" />
   </ItemGroup>
+  <!-- Kiota, for the generated Umbraco Cloud API client (see ADR 0011) -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Kiota.Abstractions" Version="2.1.2" />
+    <PackageVersion Include="Microsoft.Kiota.Http.HttpClientLibrary" Version="2.1.2" />
+    <PackageVersion Include="Microsoft.Kiota.Serialization.Json" Version="2.1.2" />
+    <PackageVersion Include="Microsoft.Kiota.Serialization.Multipart" Version="2.1.2" />
+  </ItemGroup>
   <!-- NuGet packages (NuGet.Versioning only: NuGet.Protocol isn't trim-safe, see ADR 0005) -->
   <ItemGroup>
     <PackageVersion Include="NuGet.Versioning" Version="7.9.0" />

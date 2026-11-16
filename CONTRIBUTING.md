@@ -59,6 +59,16 @@ dotnet tool update --global Umbraco.Cli --add-source artifacts --prerelease
 - Results go to stdout (as text, or JSON with `-o json`), and progress, warnings and errors go to stderr. Use the exit codes in `ExitCodes`.
 - Commands must work non-interactively in CI/CD pipelines: never require a prompt when input is redirected or `--non-interactive` is given.
 
+### The Umbraco Cloud API client
+
+The requests to the Umbraco Cloud API and their models are generated with Kiota from a copy of the API's public OpenAPI document ([ADR 0011](docs/adr/0011-generate-the-umbraco-cloud-api-client-with-kiota.md)). Don't edit the generated code in `src/Umbraco.Cli/Cloud/Api/Generated`: regenerate it. When the API changes (the build pipeline warns when the document in Umbraco.Cloud.Project no longer matches the copy), copy the new document and regenerate the client with:
+
+```sh
+dotnet msbuild src/Umbraco.Cli -t:GenerateCloudApiClient -p:CloudApiDocument=<path to Umbraco.Cloud.Project>/src/Deployment/Umbraco.Cloud.Project.Deployment.Client/swagger-public.json
+```
+
+Without `CloudApiDocument`, it regenerates the client from the copy in `src/Umbraco.Cli/Cloud/Api/umbraco-cloud-api.json`. Kiota is a local tool in [dotnet-tools.json](dotnet-tools.json), restored by the target. Then fix the compile errors in `CloudApiMapping` and `CloudApiClient`, which map the generated models to the CLI's own records (its `--output json` contract), and commit the document, the generated code and the changes together.
+
 ### Secrets
 
 - Never generate a secret for Umbraco Cloud or write one to a file that is committed: Umbraco Cloud provisions its secrets ([ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md)).

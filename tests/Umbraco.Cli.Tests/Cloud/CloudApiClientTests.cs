@@ -13,7 +13,7 @@ namespace Umbraco.Cli.Tests.Cloud;
 [TestFixture]
 public class CloudApiClientTests
 {
-    private static readonly CloudCredentials Credentials = new("project-1", "secret-key");
+    private static readonly CloudCredentials Credentials = new("00000000-0000-0000-0000-000000000001", "secret-key");
 
     private FakeHttpMessageHandler _handler = null!;
     private FakeTimeProvider _timeProvider = null!;
@@ -43,7 +43,7 @@ public class CloudApiClientTests
             Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
             RecordedRequest request = _handler.Requests.Single();
             Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
-            Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v2/projects/project-1/deployments/artifacts"));
+            Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts"));
             Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
             Assert.That(request.ContentType, Is.EqualTo("multipart/form-data"));
             Assert.That(request.BodyText, Does.Contain("name=file").And.Contain("zip-content").And.Contain("name=description").And.Contain("My site").And.Contain("name=version").And.Contain("1.2.3"));
@@ -58,14 +58,14 @@ public class CloudApiClientTests
     [Test]
     public async Task StartDeploymentAsync_PostsCamelCaseBody()
     {
-        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "deploymentState": "Pending" }""");
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
 
         DeploymentResponse deployment = await CreateClient().StartDeploymentAsync(
             Credentials,
             new StartDeploymentRequest { ArtifactId = "a-1", TargetEnvironmentAlias = "stage", CommitMessage = "Ship it", SkipVersionCheck = true },
             CancellationToken.None);
 
-        Assert.That(deployment.DeploymentId, Is.EqualTo("d-1"));
+        Assert.That(deployment.DeploymentId, Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
         JsonNode body = JsonNode.Parse(_handler.Requests.Single().BodyText)!;
         Assert.That(body["artifactId"]!.GetValue<string>(), Is.EqualTo("a-1"));
         Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("stage"));
@@ -111,10 +111,10 @@ public class CloudApiClientTests
     {
         _handler
             .Respond(HttpStatusCode.TooManyRequests, configure: response => response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(1)))
-            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "Completed" }""");
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
 
         DeploymentResponse deployment = await TimeAdvancer.RunAsync(
-            CreateClient().GetDeploymentAsync(Credentials, "d-1", null, CancellationToken.None),
+            CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None),
             _timeProvider,
             TimeSpan.FromSeconds(1),
             maxSteps: 70);
@@ -127,7 +127,7 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.Unauthorized);
 
-        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetDeploymentAsync(Credentials, "d-1", null, CancellationToken.None))!;
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None))!;
 
         Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed));
         Assert.That(exception.Hint, Does.Contain("UMBRACO_CLOUD_API_KEY"));
@@ -138,7 +138,7 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Invalid target environment." }""");
 
-        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetDeploymentAsync(Credentials, "d-1", null, CancellationToken.None))!;
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None))!;
 
         Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud responded 400 Bad Request (Invalid target environment)."));
     }
@@ -146,11 +146,11 @@ public class CloudApiClientTests
     [Test]
     public async Task GetDeploymentAsync_PassesLastModifiedUtc()
     {
-        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "InProgress" }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "InProgress" }""");
 
-        await CreateClient().GetDeploymentAsync(Credentials, "d-1", new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero), CancellationToken.None);
+        await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero), CancellationToken.None);
 
-        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?lastModifiedUtc=2026-09-30T12%3A00%3A00.0000000Z"));
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?lastModifiedUtc=2026-09-30T12%3A00%3A00.0000000%2B00%3A00"));
     }
 
     [Test]
@@ -160,10 +160,10 @@ public class CloudApiClientTests
             .Respond(HttpStatusCode.ServiceUnavailable)
             .Throw(new HttpRequestException("Connection reset"))
             .Respond(HttpStatusCode.TooManyRequests, configure: response => response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(3)))
-            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "Completed" }""");
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
 
         DeploymentResponse deployment = await TimeAdvancer.RunAsync(
-            CreateClient().GetDeploymentAsync(Credentials, "d-1", null, CancellationToken.None),
+            CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None),
             _timeProvider,
             TimeSpan.FromSeconds(1));
 
@@ -180,7 +180,7 @@ public class CloudApiClientTests
         }
 
         CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => TimeAdvancer.RunAsync(
-            CreateClient().GetDeploymentAsync(Credentials, "d-1", null, CancellationToken.None),
+            CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None),
             _timeProvider,
             TimeSpan.FromSeconds(5)))!;
 
@@ -193,11 +193,70 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.OK, "{}");
 
-        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d-1", null, CancellationToken.None);
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
 
         Assert.That(deployment.DeploymentStatusMessages, Is.Empty);
         Assert.That(deployment.DeploymentState, Is.Empty);
         Assert.That(deployment.DeploymentId, Is.Empty);
+    }
+
+    [Test]
+    public async Task GetDeploymentAsync_MapsTheGeneratedModel()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "deploymentId": "d0000000-0000-0000-0000-000000000001",
+              "projectId": "00000000-0000-0000-0000-000000000001",
+              "environmentAlias": "live",
+              "deploymentState": "InProgress",
+              "deploymentStatusMessages": [ { "message": "Building", "timestampUtc": "2026-09-30T12:00:00Z" } ],
+              "createdUtc": "2026-09-30T11:59:00Z",
+              "modifiedUtc": "2026-09-30T12:00:00Z",
+              "cloudRepositoryUpdated": true
+            }
+            """);
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.DeploymentId, Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
+        Assert.That(deployment.ProjectId, Is.EqualTo("00000000-0000-0000-0000-000000000001"));
+        Assert.That(deployment.EnvironmentAlias, Is.EqualTo("live"));
+        Assert.That(deployment.DeploymentState, Is.EqualTo("InProgress"));
+        Assert.That(deployment.DeploymentStatusMessages.Single().Message, Is.EqualTo("Building"));
+        Assert.That(deployment.DeploymentStatusMessages.Single().TimestampUtc, Is.EqualTo(new DateTimeOffset(2026, 9, 30, 12, 0, 0, TimeSpan.Zero)));
+        Assert.That(deployment.CreatedUtc, Is.EqualTo(new DateTimeOffset(2026, 9, 30, 11, 59, 0, TimeSpan.Zero)));
+        Assert.That(deployment.CompletedUtc, Is.Null);
+        Assert.That(deployment.CloudRepositoryUpdated, Is.True);
+    }
+
+    [Test]
+    public async Task GetDeploymentAsync_UnknownState_IsEmptySoTheWaitContinues()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "SomethingNew" }""");
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.DeploymentState, Is.Empty);
+        Assert.That(deployment.IsTerminal, Is.False);
+    }
+
+    [Test]
+    public void InvalidProjectId_IsAUsageErrorWithoutSendingTheKey()
+    {
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetLatestDeploymentIdAsync(new CloudCredentials("my-project", "secret-key"), null, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Contain("'my-project' isn't a valid project ID"));
+        Assert.That(exception.Hint, Does.Contain("CI/CD Flow"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public void InvalidDeploymentId_IsAUsageErrorWithoutSendingTheKey()
+    {
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetDeploymentAsync(Credentials, "latest", null, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Contain("'latest' isn't a valid deployment ID"));
+        Assert.That(_handler.Requests, Is.Empty);
     }
 
     [Test]
@@ -210,7 +269,7 @@ public class CloudApiClientTests
         Assert.That(values, Is.EquivalentTo(new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
         RecordedRequest request = _handler.Requests.Single();
         Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
-        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-1/local-development/values"));
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/local-development/values"));
         Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
     }
 

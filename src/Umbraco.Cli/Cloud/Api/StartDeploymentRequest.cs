@@ -1,7 +1,7 @@
 namespace Umbraco.Cli.Cloud.Api;
 
 /// <summary>
-/// The body of <c>POST /v2/projects/{projectId}/deployments</c>.
+/// The options of a Deployment to start, sent as the body of <c>POST /v2/projects/{projectId}/deployments</c> (see <see cref="CloudApiMapping" />).
 /// </summary>
 internal sealed record StartDeploymentRequest
 {
