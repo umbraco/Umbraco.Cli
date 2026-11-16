@@ -61,7 +61,7 @@ dotnet tool update --global Umbraco.Cli --add-source artifacts --prerelease
 
 ### The Umbraco Cloud API client
 
-The requests to the Umbraco Cloud API and their models are generated with Kiota from a copy of the API's public OpenAPI document ([ADR 0011](docs/adr/0011-generate-the-umbraco-cloud-api-client-with-kiota.md)). Don't edit the generated code in `src/Umbraco.Cli/Cloud/Api/Generated`: regenerate it. When the API changes (the build pipeline warns when the document in Umbraco.Cloud.Project no longer matches the copy), copy the new document and regenerate the client with:
+The requests to the Umbraco Cloud API and their models are generated with Kiota from a copy of the API's public OpenAPI document ([ADR 0011](docs/adr/0011-generate-the-umbraco-cloud-api-client-with-kiota.md)). Don't edit the generated code in `src/Umbraco.Cli/Cloud/Api/Generated`: regenerate it (the build fails when it doesn't match the copy of the document). When the API changes, copy the new document and regenerate the client with:
 
 ```sh
 dotnet msbuild src/Umbraco.Cli -t:GenerateCloudApiClient -p:CloudApiDocument=<path to Umbraco.Cloud.Project>/src/Deployment/Umbraco.Cloud.Project.Deployment.Client/swagger-public.json
