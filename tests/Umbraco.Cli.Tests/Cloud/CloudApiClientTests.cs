@@ -260,6 +260,77 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task GetDeploymentAsync_NullsAndUnknownProperties_AreIgnored()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "deploymentId": "d0000000-0000-0000-0000-000000000001",
+              "deploymentState": "Queued",
+              "deploymentStatusMessages": null,
+              "completedUtc": null,
+              "cloudRepositoryUpdated": null,
+              "addedLater": { "values": [ 1, 2 ] }
+            }
+            """);
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.DeploymentState, Is.EqualTo("Queued"));
+        Assert.That(deployment.DeploymentStatusMessages, Is.Empty);
+        Assert.That(deployment.CompletedUtc, Is.Null);
+        Assert.That(deployment.CloudRepositoryUpdated, Is.False);
+    }
+
+    [Test]
+    public async Task GetDeploymentAsync_ReadsStatesCaseInsensitively()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "inProgress" }""");
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.DeploymentState, Is.EqualTo("InProgress"));
+    }
+
+    [Test]
+    public async Task GetDeploymentAsync_WritesIdsInLowerCase()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "D0000000-0000-0000-0000-00000000000A", "projectId": "00000000-0000-0000-0000-00000000000B" }""");
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-00000000000a", null, CancellationToken.None);
+
+        Assert.That(deployment.DeploymentId, Is.EqualTo("d0000000-0000-0000-0000-00000000000a"));
+        Assert.That(deployment.ProjectId, Is.EqualTo("00000000-0000-0000-0000-00000000000b"));
+    }
+
+    [Test]
+    public async Task Requests_SendTheApiKeyAndAcceptJson()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [] }""");
+
+        await CreateClient().GetLatestDeploymentIdAsync(Credentials, null, CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
+        Assert.That(request.Headers["Accept"], Is.EqualTo("application/json"));
+    }
+
+    [Test]
+    public async Task BaseAddressWithAPath_KeepsThePath()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001" }""");
+        var client = new CloudApiClient(
+            new HttpClient(_handler, disposeHandler: false) { BaseAddress = CloudApiClient.GetBaseAddress("https://api.test/cloud", "VARIABLE") },
+            _timeProvider,
+            Mock.Of<IReporter>());
+
+        await client.GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(
+            _handler.Requests.Single().Uri.ToString(),
+            Is.EqualTo("https://api.test/cloud/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000001"));
+    }
+
+    [Test]
     public async Task GetLocalDevelopmentValuesAsync_GetsTheValuesWithApiKeyHeader()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "values": { "UMBRACO_DEPLOY_API_SECRET": "s3cr3t" } }""");

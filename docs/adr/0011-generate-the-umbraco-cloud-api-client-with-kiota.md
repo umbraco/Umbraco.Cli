@@ -20,5 +20,6 @@ The generated models are mapped to the CLI's own records (`DeploymentResponse`, 
 
 - The CLI depends on Microsoft.Kiota.Abstractions, Http.HttpClientLibrary, Serialization.Json and Serialization.Multipart. Their serializers depend on Microsoft.IO.RecyclableMemoryStream, whose EventSource logging isn't trim-safe, so the CLI sets `EventSourceSupport` to `false`: EventSource-based tracing (such as `dotnet-trace` events from the runtime) isn't available for the CLI.
 - Regenerating the client after an API change gives compile errors in `CloudApiMapping` (or in `CloudApiClient`) where the CLI must be updated.
+- Kiota matches JSON property names by their exact case, where the hand-written client ignored case. The API writes camelCase names (as in its OpenAPI document), so this only matters if it stops doing so. Enum values, such as deployment states, are still matched ignoring case.
 - A deployment state added to the API after the client was generated reads as an empty state, so the CLI keeps waiting for a known final state, as it would for an unknown state before.
 - Until the check on the Umbraco Cloud side exists, an API change isn't detected automatically: the CLI keeps working against the endpoints it was generated for, but new endpoints and fields only reach it when the copy is updated.
