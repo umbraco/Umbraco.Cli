@@ -4,12 +4,24 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.Kiota.Abstractions;
+using Microsoft.Kiota.Abstractions.Authentication;
+using Microsoft.Kiota.Abstractions.Serialization;
+using Microsoft.Kiota.Http.HttpClientLibrary;
+using Microsoft.Kiota.Serialization.Json;
+using Umbraco.Cli.Cloud.Api.Generated;
+using Umbraco.Cli.Cloud.Api.Generated.Models;
+using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
 namespace Umbraco.Cli.Cloud.Api;
 
 /// <inheritdoc />
+/// <remarks>
+/// The requests and models are generated with Kiota from the Umbraco Cloud OpenAPI document (in <c>Generated</c>), but this client sends the requests itself,
+/// so it decides what's retried, how long requests may take, how an upload is streamed and what the errors say (see ADR 0011).
+/// </remarks>
 internal sealed class CloudApiClient : ICloudApiClient
 {
     public const string ApiKeyHeaderName = "Umbraco-Cloud-Api-Key";
@@ -48,15 +60,26 @@ internal sealed class CloudApiClient : ICloudApiClient
 
     private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(60);
 
+    private static readonly JsonParseNodeFactory ParseNodeFactory = new();
+
     private readonly HttpClient _httpClient;
     private readonly TimeProvider _timeProvider;
     private readonly IReporter _reporter;
+    private readonly HttpClientRequestAdapter _requestAdapter;
+    private readonly UmbracoCloudApi _api;
 
     public CloudApiClient(HttpClient httpClient, TimeProvider timeProvider, IReporter reporter)
     {
         _httpClient = httpClient;
         _timeProvider = timeProvider;
         _reporter = reporter;
+
+        // The adapter only builds the requests (the API key is added per request, as the credentials are passed to each call)
+        _requestAdapter = new HttpClientRequestAdapter(new AnonymousAuthenticationProvider(), httpClient: httpClient)
+        {
+            BaseUrl = httpClient.BaseAddress?.ToString().TrimEnd('/'),
+        };
+        _api = new UmbracoCloudApi(_requestAdapter);
     }
 
     /// <summary>
@@ -72,6 +95,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
+        // Kiota buffers a multipart body in memory, so the generated request only provides the URL: the zip file is streamed, reporting the upload progress
         using var content = new MultipartFormDataContent();
         var file = new ProgressStreamContent(zipPath, progress);
         file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
@@ -87,18 +111,23 @@ internal sealed class CloudApiClient : ICloudApiClient
             content.Add(new StringContent(version), "version");
         }
 
-        using HttpRequestMessage request = CreateRequest(HttpMethod.Post, credentials, "deployments/artifacts");
+        // The generated POST request would serialize the multipart body, so the request for the same URL is made a POST without a body instead
+        RequestInformation requestInformation = Project(credentials).Deployments.Artifacts.ToGetRequestInformation();
+        requestInformation.HttpMethod = Method.POST;
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        request.Content?.Dispose();
         request.Content = content;
 
         // The upload itself has no timeout (it can take long on slow connections), so only cancellation stops it
         using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
-        return await ReadAsync(response, CloudJsonContext.Default.ArtifactResponse, cancellationToken);
+        ProjectDeploymentArtifactModel artifact = await ReadAsync(response, ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToArtifact(artifact);
     }
 
     public async Task<DeploymentResponse> StartDeploymentAsync(CloudCredentials credentials, StartDeploymentRequest request, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage message = CreateRequest(HttpMethod.Post, credentials, "deployments");
-        message.Content = JsonContent.Create(request, CloudJsonContext.Default.StartDeploymentRequest);
+        RequestInformation requestInformation = Project(credentials).Deployments.ToPostRequestInformation(CloudApiMapping.ToBody(request));
+        using HttpRequestMessage message = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
 
         using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
         HttpResponseMessage response;
@@ -119,23 +148,22 @@ internal sealed class CloudApiClient : ICloudApiClient
         using HttpResponseMessage ownedResponse = response;
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
-            ProblemDetailsResponse? problem = await TryReadProblemAsync(response, cancellationToken);
+            ProblemDetails? problem = await TryReadProblemAsync(response, cancellationToken);
             throw new CloudApiException(
                 response.StatusCode,
                 $"The deployment could not be started, because another deployment is in progress{FormatProblem(problem)}.",
                 "Wait for the running deployment to finish, then try again.");
         }
 
-        return await ReadAsync(response, CloudJsonContext.Default.DeploymentResponse, cancellationToken);
+        DeploymentResponseV2 deployment = await ReadAsync(response, DeploymentResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToDeployment(deployment);
     }
 
     public async Task<DeploymentResponse> GetDeploymentAsync(CloudCredentials credentials, string deploymentId, DateTimeOffset? lastModifiedUtc, CancellationToken cancellationToken)
     {
-        string path = $"deployments/{Uri.EscapeDataString(deploymentId)}";
-        if (lastModifiedUtc is not null)
-        {
-            path += "?lastModifiedUtc=" + Uri.EscapeDataString(lastModifiedUtc.Value.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
-        }
+        Guid id = ParseId(deploymentId, "deployment ID", "Use the ID of a deployment of the project, as shown when it was started.");
+        RequestInformation requestInformation = Project(credentials).Deployments[id].ToGetRequestInformation(configuration =>
+            configuration.QueryParameters.LastModifiedUtc = lastModifiedUtc?.ToUniversalTime());
 
         for (int attempt = 1; ; attempt++)
         {
@@ -143,12 +171,13 @@ internal sealed class CloudApiClient : ICloudApiClient
             string failure;
             try
             {
-                using HttpRequestMessage request = CreateRequest(HttpMethod.Get, credentials, path);
+                using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
                 using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
                 using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
                 if (IsTransient(response.StatusCode) is false || attempt == MaxPollAttempts)
                 {
-                    return await ReadAsync(response, CloudJsonContext.Default.DeploymentResponse, cancellationToken);
+                    DeploymentResponseV2 deployment = await ReadAsync(response, DeploymentResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+                    return CloudApiMapping.ToDeployment(deployment);
                 }
 
                 retryAfter = GetRetryAfter(response);
@@ -175,22 +204,29 @@ internal sealed class CloudApiClient : ICloudApiClient
     public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
         // Deployments are listed newest first
-        string path = "deployments?skip=0&take=1";
-        if (string.IsNullOrEmpty(environmentAlias) is false)
+        RequestInformation requestInformation = Project(credentials).Deployments.ToGetRequestInformation(configuration =>
         {
-            path += "&targetEnvironmentAlias=" + Uri.EscapeDataString(environmentAlias);
-        }
+            configuration.QueryParameters.Skip = 0;
+            configuration.QueryParameters.Take = 1;
+            configuration.QueryParameters.TargetEnvironmentAlias = string.IsNullOrEmpty(environmentAlias) ? null : environmentAlias;
+        });
 
-        using HttpRequestMessage request = CreateRequest(HttpMethod.Get, credentials, path);
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
         using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
         using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
-        DeploymentListResponse deployments = await ReadAsync(response, CloudJsonContext.Default.DeploymentListResponse, cancellationToken);
-        return deployments.Data.FirstOrDefault()?.Id is { Length: > 0 } id ? id : null;
+        ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse deployments = await ReadAsync(
+            response,
+            ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+        return deployments.Data?.FirstOrDefault()?.Id?.ToString();
     }
 
     public async Task<IReadOnlyDictionary<string, string>> GetLocalDevelopmentValuesAsync(CloudCredentials credentials, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = CreateRequest(HttpMethod.Get, credentials, LocalDevelopmentValuesPath);
+        // Not in the OpenAPI document yet (see ADR 0010), so this request is written by hand
+        Guid projectId = ParseProjectId(credentials);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"v2/projects/{projectId}/{LocalDevelopmentValuesPath}");
+        request.Headers.Add(ApiKeyHeaderName, credentials.ApiKey);
         using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
         using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -202,8 +238,9 @@ internal sealed class CloudApiClient : ICloudApiClient
                 "Check the project ID; the endpoint for local development values may not be available yet.");
         }
 
-        LocalDevelopmentValuesResponse values = await ReadAsync(response, CloudJsonContext.Default.LocalDevelopmentValuesResponse, cancellationToken);
-        return values.Values;
+        await ThrowIfFailedAsync(response, cancellationToken);
+        LocalDevelopmentValuesResponse? values = await response.Content.ReadFromJsonAsync(CloudJsonContext.Default.LocalDevelopmentValuesResponse, cancellationToken);
+        return values?.Values ?? throw EmptyResponse(response);
     }
 
     /// <summary>
@@ -220,28 +257,46 @@ internal sealed class CloudApiClient : ICloudApiClient
     private static bool IsTransient(Exception exception, CancellationToken cancellationToken)
         => exception is HttpRequestException || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false);
 
-    private static string FormatProblem(ProblemDetailsResponse? problem)
+    private static Guid ParseProjectId(CloudCredentials credentials)
+        => ParseId(
+            credentials.ProjectId,
+            "project ID",
+            $"Use the project ID from the Umbraco Cloud Portal (Configuration > CI/CD Flow), with --project-id or {CloudCredentialsResolver.ProjectIdVariable}.");
+
+    private static Guid ParseId(string value, string name, string hint)
+        => Guid.TryParse(value, out Guid id) ? id : throw new UsageException($"'{value}' isn't a valid {name}: Umbraco Cloud IDs are GUIDs.", hint);
+
+    private static string FormatProblem(ProblemDetails? problem)
     {
         string? text = problem?.Detail ?? problem?.Title;
         return string.IsNullOrWhiteSpace(text) ? string.Empty : $" ({text.Trim().TrimEnd('.')})";
     }
 
-    private static async Task<ProblemDetailsResponse?> TryReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task<ProblemDetails?> TryReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         try
         {
-            return await response.Content.ReadFromJsonAsync(CloudJsonContext.Default.ProblemDetailsResponse, cancellationToken);
+            return await ReadModelAsync(response, ProblemDetails.CreateFromDiscriminatorValue, cancellationToken);
         }
         catch (JsonException)
-        {
-            return null;
-        }
-        catch (NotSupportedException)
         {
             // Not a JSON response
             return null;
         }
     }
+
+    private static async Task<T?> ReadModelAsync<T>(HttpResponseMessage response, ParsableFactory<T> factory, CancellationToken cancellationToken)
+        where T : IParsable
+    {
+        await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        IParseNode node = await ParseNodeFactory.GetRootParseNodeAsync("application/json", stream, cancellationToken);
+        return node.GetObjectValue(factory);
+    }
+
+    private static CliException EmptyResponse(HttpResponseMessage response)
+        => new($"Umbraco Cloud returned an empty response ({(int)response.StatusCode}).");
+
+    private WithProjectItemRequestBuilder Project(CloudCredentials credentials) => _api.V2.Projects[ParseProjectId(credentials)];
 
     private TimeSpan? GetRetryAfter(HttpResponseMessage response)
     {
@@ -267,33 +322,43 @@ internal sealed class CloudApiClient : ICloudApiClient
         return timeout;
     }
 
-    private HttpRequestMessage CreateRequest(HttpMethod method, CloudCredentials credentials, string relativePath)
+    /// <summary>
+    /// Creates the HTTP request for a generated request (a new one for each attempt, as a request can only be sent once), with the API key.
+    /// </summary>
+    private async Task<HttpRequestMessage> CreateRequestAsync(RequestInformation requestInformation, CloudCredentials credentials, CancellationToken cancellationToken)
     {
-        var request = new HttpRequestMessage(method, $"v2/projects/{Uri.EscapeDataString(credentials.ProjectId)}/{relativePath}");
+        HttpRequestMessage request = await _requestAdapter.ConvertToNativeRequestAsync<HttpRequestMessage>(requestInformation, cancellationToken)
+            ?? throw new InvalidOperationException("The request adapter didn't create an HTTP request.");
         request.Headers.Add(ApiKeyHeaderName, credentials.ApiKey);
         return request;
     }
 
-    private async Task<T> ReadAsync<T>(HttpResponseMessage response, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken)
+    private async Task<T> ReadAsync<T>(HttpResponseMessage response, ParsableFactory<T> factory, CancellationToken cancellationToken)
+        where T : IParsable
+    {
+        await ThrowIfFailedAsync(response, cancellationToken);
+        return await ReadModelAsync(response, factory, cancellationToken) ?? throw EmptyResponse(response);
+    }
+
+    private async Task ThrowIfFailedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         _reporter.Verbose($"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath} responded {(int)response.StatusCode} {response.ReasonPhrase}");
 
-        if (response.IsSuccessStatusCode is false)
+        if (response.IsSuccessStatusCode)
         {
-            ProblemDetailsResponse? problem = await TryReadProblemAsync(response, cancellationToken);
-            throw response.StatusCode switch
-            {
-                HttpStatusCode.Unauthorized => new CloudApiException(
-                    response.StatusCode,
-                    "Umbraco Cloud rejected the credentials (401 Unauthorized).",
-                    "Check the project ID (--project-id or UMBRACO_CLOUD_PROJECT_ID) and the CI/CD API key (UMBRACO_CLOUD_API_KEY)."),
-                _ => new CloudApiException(
-                    response.StatusCode,
-                    $"Umbraco Cloud responded {(int)response.StatusCode} {response.ReasonPhrase}{FormatProblem(problem)}."),
-            };
+            return;
         }
 
-        T? result = await response.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
-        return result ?? throw new CliException($"Umbraco Cloud returned an empty response ({(int)response.StatusCode}).");
+        ProblemDetails? problem = await TryReadProblemAsync(response, cancellationToken);
+        throw response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => new CloudApiException(
+                response.StatusCode,
+                "Umbraco Cloud rejected the credentials (401 Unauthorized).",
+                "Check the project ID (--project-id or UMBRACO_CLOUD_PROJECT_ID) and the CI/CD API key (UMBRACO_CLOUD_API_KEY)."),
+            _ => new CloudApiException(
+                response.StatusCode,
+                $"Umbraco Cloud responded {(int)response.StatusCode} {response.ReasonPhrase}{FormatProblem(problem)}."),
+        };
     }
 }

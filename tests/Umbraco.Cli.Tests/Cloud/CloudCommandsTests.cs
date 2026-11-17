@@ -26,7 +26,7 @@ public class CloudCommandsTests
         _directory = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_directory);
         _environment = new FakeEnvironment(_directory);
-        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
         _handler = new FakeHttpMessageHandler();
         _git = new Mock<IGit>();
@@ -60,12 +60,12 @@ public class CloudCommandsTests
         await File.WriteAllTextAsync(zip, "zip");
         _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3 }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--project-id", "project-2");
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--project-id", "00000000-0000-0000-0000-000000000002");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B)."));
         RecordedRequest request = _handler.Requests.Single();
-        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-2/deployments/artifacts"));
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000002/deployments/artifacts"));
         Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
     }
 
@@ -142,13 +142,13 @@ public class CloudCommandsTests
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         string publish = Directory.CreateDirectory(Path.Combine(_directory, "publish")).FullName;
         await File.WriteAllTextAsync(Path.Combine(publish, "Umbraco.Core.dll"), "dll");
-        await File.WriteAllTextAsync(Path.Combine(publish, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "project-from-file" } } }""");
+        await File.WriteAllTextAsync(Path.Combine(publish, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000005" } } }""");
         _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 100 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--path", publish);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-from-file/deployments/artifacts"));
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000005/deployments/artifacts"));
     }
 
     [Test]
@@ -158,21 +158,21 @@ public class CloudCommandsTests
         string project = Directory.CreateDirectory(Path.Combine(_directory, "repo", "src", "Site")).FullName;
         await File.WriteAllTextAsync(Path.Combine(_directory, "repo", ".umbraco"), DotUmbracoFile.Create("src/Site", "Site.csproj"));
         await File.WriteAllTextAsync(Path.Combine(project, "Site.csproj"), "<Project />");
-        await File.WriteAllTextAsync(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "project-from-source" } } }""");
+        await File.WriteAllTextAsync(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000009" } } }""");
         _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/umbraco-cloud.json"]);
         _handler
             .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 100 }""")
             .Respond(HttpStatusCode.OK, """{ "artifactId": "a-2", "fileSize": 100 }""");
 
-        CliResult fromOption = await RunAsync("cloud", "deployments", "upload", "--path", Path.Combine(_directory, "repo"), "--project-id", "project-option");
+        CliResult fromOption = await RunAsync("cloud", "deployments", "upload", "--path", Path.Combine(_directory, "repo"), "--project-id", "00000000-0000-0000-0000-000000000011");
         CliResult fromFile = await RunAsync("cloud", "deployments", "upload", "--path", Path.Combine(_directory, "repo"));
 
         Assert.That(fromOption.ExitCode, Is.EqualTo(ExitCodes.Success), fromOption.ToString());
         Assert.That(fromFile.ExitCode, Is.EqualTo(ExitCodes.Success), fromFile.ToString());
         Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[]
         {
-            "/v2/projects/project-option/deployments/artifacts",
-            "/v2/projects/project-from-source/deployments/artifacts",
+            "/v2/projects/00000000-0000-0000-0000-000000000011/deployments/artifacts",
+            "/v2/projects/00000000-0000-0000-0000-000000000009/deployments/artifacts",
         }));
     }
 
@@ -195,27 +195,27 @@ public class CloudCommandsTests
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         string file = Path.Combine(_directory, "umbraco-cloud.json");
-        await File.WriteAllTextAsync(file, """{ "Deploy": { "Project": { "Id": "project-from-config" } } }""");
-        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "deploymentState": "Completed" }""");
+        await File.WriteAllTextAsync(file, """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000004" } } }""");
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "live", "--config", file, "--no-wait");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-from-config/deployments"));
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000004/deployments"));
     }
 
     [Test]
     public async Task Show_ConfigFolder_UsesTheProjectIdFromItsUmbracoCloudJson()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
-        await File.WriteAllTextAsync(Path.Combine(_directory, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "project-from-folder" } } }""");
-        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "Completed" }""");
+        await File.WriteAllTextAsync(Path.Combine(_directory, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000006" } } }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "show", "d-1", "--config", _directory);
-        CliResult missing = await RunAsync("cloud", "deployments", "show", "d-1", "--config", Path.Combine(_directory, "missing.json"));
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001", "--config", _directory);
+        CliResult missing = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001", "--config", Path.Combine(_directory, "missing.json"));
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-from-folder/deployments/d-1"));
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000006/deployments/d0000000-0000-0000-0000-000000000001"));
         Assert.That(missing.ExitCode, Is.EqualTo(ExitCodes.Usage), missing.ToString());
     }
 
@@ -224,10 +224,10 @@ public class CloudCommandsTests
     {
         _git.Setup(x => x.GetHeadSubjectAsync(_directory, It.IsAny<CancellationToken>())).ReturnsAsync("Add the header");
         _handler
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "environmentAlias": "stage", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "stage", "deploymentState": "Pending" }""")
             .Respond(HttpStatusCode.OK, """
                 {
-                  "deploymentId": "d-1",
+                  "deploymentId": "d0000000-0000-0000-0000-000000000001",
                   "environmentAlias": "stage",
                   "deploymentState": "Completed",
                   "createdUtc": "2026-09-30T12:00:00Z",
@@ -239,31 +239,31 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "--no-build-and-restore");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d-1 to stage: Completed in 6m 12s."));
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001 to stage: Completed in 6m 12s."));
         Assert.That(result.Stderr, Does.Contain("Done"));
         JsonNode body = JsonNode.Parse(_handler.Requests[0].BodyText)!;
         Assert.That(body["commitMessage"]!.GetValue<string>(), Is.EqualTo("Add the header"));
         Assert.That(body["noBuildAndRestore"]!.GetValue<bool>(), Is.True);
-        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-1/deployments/d-1"));
+        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000001"));
     }
 
     [Test]
     public async Task Deploy_Failed_ReturnsDeploymentFailedExitCode()
     {
         _handler
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "deploymentState": "Queued" }""")
-            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "Failed" }""");
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Queued" }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Failed" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "-m", "Try", "--verbose");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.DeploymentFailed), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("error: Deployment d-1 failed."));
+        Assert.That(result.Stderr, Does.Contain("error: Deployment d0000000-0000-0000-0000-000000000001 failed."));
     }
 
     [Test]
     public async Task Deploy_NoWait_ReturnsAfterStarting()
     {
-        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "deploymentState": "Pending" }""");
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "--no-wait", "-o", "json");
 
@@ -280,7 +280,7 @@ public class CloudCommandsTests
         await File.WriteAllTextAsync(zip, "zip");
         _handler
             .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "deploymentState": "Pending" }""");
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "--environment", "dev", "--no-wait", "-o", "json");
 
@@ -298,12 +298,12 @@ public class CloudCommandsTests
         await File.WriteAllTextAsync(zip, "zip");
         _handler
             .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d-1", "environmentAlias": "dev", "deploymentState": "Pending" }""");
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "dev", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "--environment", "dev", "--no-wait");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d-1 of artifact a-9 to dev: Pending."));
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001 of artifact a-9 to dev: Pending."));
     }
 
     [TestCase("--artifact-id", "a-1", "--file", "x.zip")]
@@ -342,7 +342,7 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"Zipped '{repository}' for a Git deployment"));
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-from-repository/deployments/artifacts"));
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000008/deployments/artifacts"));
     }
 
     [Test]
@@ -364,12 +364,12 @@ public class CloudCommandsTests
         string publish = Directory.CreateDirectory(Path.Combine(repository, "publish")).FullName;
         File.Copy(Path.Combine(repository, "src", "Site", "umbraco-cloud.json"), Path.Combine(publish, "umbraco-cloud.json"));
         _environment.CurrentDirectory = repository;
-        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "Completed" }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "show", "d-1");
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/project-from-repository/deployments/d-1"));
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000008/deployments/d0000000-0000-0000-0000-000000000001"));
     }
 
     [Test]
@@ -379,35 +379,35 @@ public class CloudCommandsTests
         string repository = CreateRepository(dotUmbraco: false);
         string other = Directory.CreateDirectory(Path.Combine(repository, "src", "Other")).FullName;
         await File.WriteAllTextAsync(Path.Combine(other, "Other.csproj"), "<Project />");
-        await File.WriteAllTextAsync(Path.Combine(other, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "other-project" } } }""");
+        await File.WriteAllTextAsync(Path.Combine(other, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000013" } } }""");
         _environment.CurrentDirectory = repository;
 
-        CliResult result = await RunAsync("cloud", "deployments", "show", "d-1");
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Several Umbraco projects"));
         Assert.That(_handler.Requests, Is.Empty);
     }
 
-    [TestCase(null, "/v2/projects/project-1/deployments?skip=0&take=1")]
-    [TestCase("live", "/v2/projects/project-1/deployments?skip=0&take=1&targetEnvironmentAlias=live")]
+    [TestCase(null, "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=1")]
+    [TestCase("live", "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=1&targetEnvironmentAlias=live")]
     public async Task Show_NoDeploymentId_ShowsTheLatestDeployment(string? environment, string listPath)
     {
         _handler
-            .Respond(HttpStatusCode.OK, """{ "projectId": "project-1", "data": [{ "id": "d-9", "state": "Completed" }], "totalItems": 3 }""")
-            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d-9", "deploymentState": "Completed" }""");
+            .Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [{ "id": "d0000000-0000-0000-0000-000000000009", "state": "Completed" }], "totalItems": 3 }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000009", "deploymentState": "Completed" }""");
 
         CliResult result = await RunAsync(["cloud", "deployments", "show", .. environment is null ? Array.Empty<string>() : ["-e", environment]]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d-9: Completed."));
-        Assert.That(_handler.Requests.Select(request => request.Uri.PathAndQuery), Is.EqualTo(new[] { listPath, "/v2/projects/project-1/deployments/d-9" }));
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000009: Completed."));
+        Assert.That(_handler.Requests.Select(request => request.Uri.PathAndQuery), Is.EqualTo(new[] { listPath, "/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000009" }));
     }
 
     [Test]
     public async Task Show_NoDeploymentIdWithoutDeployments_Fails()
     {
-        _handler.Respond(HttpStatusCode.OK, """{ "projectId": "project-1", "data": [], "totalItems": 0 }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [], "totalItems": 0 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "show");
 
@@ -418,7 +418,7 @@ public class CloudCommandsTests
     [Test]
     public async Task Show_DeploymentIdWithEnvironment_ReturnsUsageExitCode()
     {
-        CliResult result = await RunAsync("cloud", "deployments", "show", "d-1", "-e", "live");
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001", "-e", "live");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(_handler.Requests, Is.Empty);
@@ -436,12 +436,12 @@ public class CloudCommandsTests
     [Test]
     public async Task Show_WritesDeploymentState()
     {
-        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d-1", "deploymentState": "InProgress" }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "InProgress" }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "show", "d-1");
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d-1: InProgress."));
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001: InProgress."));
     }
 
     [Test]
@@ -449,14 +449,14 @@ public class CloudCommandsTests
     {
         _handler.Respond(HttpStatusCode.Unauthorized);
 
-        CliResult result = await RunAsync("cloud", "deployments", "show", "d-1");
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
         Assert.That(result.Stderr, Does.Not.Contain("key-1"));
     }
 
     /// <summary>
-    /// Creates a git repository with an Umbraco project in <c>src/Site</c> (project ID <c>project-from-repository</c>), and a <c>.umbraco</c> file for a Git deployment.
+    /// Creates a git repository with an Umbraco project in <c>src/Site</c> (project ID <c>00000000-0000-0000-0000-000000000008</c>), and a <c>.umbraco</c> file for a Git deployment.
     /// </summary>
     private string CreateRepository(bool dotUmbraco)
     {
@@ -464,7 +464,7 @@ public class CloudCommandsTests
         Directory.CreateDirectory(Path.Combine(repository, ".git"));
         string project = Directory.CreateDirectory(Path.Combine(repository, "src", "Site")).FullName;
         File.WriteAllText(Path.Combine(project, "Site.csproj"), "<Project />");
-        File.WriteAllText(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "project-from-repository" } } }""");
+        File.WriteAllText(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000008" } } }""");
         if (dotUmbraco)
         {
             File.WriteAllText(Path.Combine(repository, ".umbraco"), DotUmbracoFile.Create("src/Site", "Site.csproj"));
