@@ -1,3 +1,6 @@
+using NuGet.Versioning;
+using Umbraco.Cli.Releases;
+
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
@@ -5,6 +8,36 @@ namespace Umbraco.Cli.Cloud.Init;
 /// </summary>
 internal sealed record CloudInitResult
 {
+    /// <summary>
+    /// Builds the result of either command from what the shared <see cref="CloudReadiness" /> steps did.
+    /// </summary>
+    public static CloudInitResult Create(
+        bool created,
+        string deploymentType,
+        string repositoryRoot,
+        string projectPath,
+        NuGetVersion cmsVersion,
+        UmbracoMajor major,
+        DateTimeOffset now,
+        CloudSettingsOutcome settings,
+        CloudFinishOutcome finish,
+        IEnumerable<string> filesWritten)
+        => new()
+        {
+            Created = created,
+            DeploymentType = deploymentType,
+            RepositoryRoot = repositoryRoot,
+            ProjectPath = projectPath,
+            CmsVersion = cmsVersion.ToNormalizedString(),
+            ReleaseType = major.ReleaseType == Releases.ReleaseType.Lts ? "LTS" : "STS",
+            LifecyclePhase = CloudInitText.FormatPhase(major.GetPhase(now)),
+            Packages = settings.Packages,
+            FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            Identity = settings.Identity,
+            Built = finish.Built,
+            Secrets = finish.Secrets,
+        };
+
     public required bool Created { get; init; }
 
     /// <summary>

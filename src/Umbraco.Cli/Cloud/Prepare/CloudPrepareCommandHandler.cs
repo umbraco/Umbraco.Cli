@@ -73,21 +73,7 @@ internal sealed class CloudPrepareCommandHandler
         }
 
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, repositoryRoot, settings.NoBuild, cancellationToken);
-        var result = new CloudInitResult
-        {
-            Created = false,
-            DeploymentType = settings.DeploymentType,
-            RepositoryRoot = repositoryRoot,
-            ProjectPath = projectPath,
-            CmsVersion = cmsVersion.ToNormalizedString(),
-            ReleaseType = major.ReleaseType == ReleaseType.Lts ? "LTS" : "STS",
-            LifecyclePhase = CloudInitText.FormatPhase(major.GetPhase(_timeProvider.GetUtcNow())),
-            Packages = settingsOutcome.Packages,
-            FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            Identity = settingsOutcome.Identity,
-            Built = finish.Built,
-            Secrets = finish.Secrets,
-        };
+        var result = CloudInitResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
 
         _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result));
         return ExitCodes.Success;
