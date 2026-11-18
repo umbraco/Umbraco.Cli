@@ -76,6 +76,7 @@ internal static class ServiceRegistration
 
         // umbraco cloud init
         services.AddTransient<UmbracoProjectCreator>();
+        services.AddTransient<CloudReadiness>();
         services.AddTransient<CloudInitCommandHandler>();
 
         // umbraco cloud secrets

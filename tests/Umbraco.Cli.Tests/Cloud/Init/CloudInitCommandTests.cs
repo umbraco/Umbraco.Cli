@@ -16,57 +16,8 @@ using Umbraco.Cli.Tests.TestHelpers;
 namespace Umbraco.Cli.Tests.Cloud.Init;
 
 [TestFixture]
-public class CloudInitCommandTests
+internal class CloudInitCommandTests : CloudProjectCommandTestBase
 {
-    private static readonly DateTimeOffset Now = new(2026, 9, 30, 12, 0, 0, TimeSpan.Zero);
-
-    private string _directory = null!;
-    private FakeEnvironment _environment = null!;
-    private Mock<IDotnetCli> _dotnet = null!;
-    private Mock<IPrompter> _prompter = null!;
-    private List<string[]> _commands = null!;
-    private FakeNuGetClient _nuGet = null!;
-    private Mock<ICloudApiClient> _cloudApi = null!;
-    private Mock<IGit> _git = null!;
-
-    [SetUp]
-    public void SetUp()
-    {
-        _directory = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(_directory);
-        _environment = new FakeEnvironment(_directory) { CacheDirectory = Path.Combine(_directory, ".cache") };
-        _commands = [];
-        _prompter = new Mock<IPrompter>(MockBehavior.Strict);
-        _cloudApi = new Mock<ICloudApiClient>(MockBehavior.Strict);
-        _git = new Mock<IGit>();
-        _dotnet = new Mock<IDotnetCli>();
-        _dotnet.Setup(x => x.GetSdkVersionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("10.0.401");
-        _dotnet
-            .Setup(x => x.RunAsync(It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<string>, string, CancellationToken>((arguments, _, _) => Simulate(arguments))
-            .ReturnsAsync(new ProcessResult(0, string.Empty, string.Empty));
-
-        _nuGet = new FakeNuGetClient()
-            .Add("Umbraco.Cms", "17.0.0", new DateTimeOffset(2025, 11, 27, 0, 0, 0, TimeSpan.Zero))
-            .Add("Umbraco.Cms", "18.0.0", new DateTimeOffset(2026, 6, 25, 0, 0, 0, TimeSpan.Zero))
-            .Add("Umbraco.Templates", "17.7.0")
-            .Add("Umbraco.Templates", "18.2.0")
-            .Add("Umbraco.Templates", "18.3.0-rc")
-            .Add("Umbraco.Cloud.Cms", "17.2.3", dependencies: "Umbraco.Cms.Core [17.0.0, 18.0.0)")
-            .Add("Umbraco.Cloud.Cms", "18.0.3", dependencies: "Umbraco.Cms.Core [18.0.0, 19.0.0)")
-            .Add("Umbraco.Cloud.StorageProviders.AzureBlob", "17.1.0")
-            .Add("Umbraco.Cloud.StorageProviders.AzureBlob", "18.0.0")
-            .Add("Umbraco.Deploy.Cloud", "17.3.1")
-            .Add("Umbraco.Deploy.Cloud", "18.1.1")
-            .Add("Umbraco.Forms", "17.5.2")
-            .Add("Umbraco.Forms", "18.1.3")
-            .Add("Umbraco.Forms.Deploy", "17.0.1")
-            .Add("Umbraco.Forms.Deploy", "18.0.1");
-    }
-
-    [TearDown]
-    public void TearDown() => Directory.Delete(_directory, recursive: true);
-
     [Test]
     public async Task New_CreatesTheCloudScaffoldAndAddsPackages()
     {
@@ -453,56 +404,4 @@ public class CloudInitCommandTests
         Assert.That(result.Stderr, Does.Contain("Couldn't pull the local development values").And.Contain("umbraco cloud secrets pull"));
         Assert.That(result.Stdout, Does.Contain("1. Pull the local development values from Umbraco Cloud"));
     }
-
-    private string CreateExistingProject(params (string Id, string Version)[] packages)
-    {
-        string project = Path.Combine(_directory, "Site.csproj");
-        File.WriteAllText(project, "<Project />");
-        File.WriteAllText(Path.Combine(_directory, "appsettings.json"), "{}");
-        _dotnet
-            .Setup(x => x.ListPackagesAsync(project, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DeployPackageDetectorTests.PackageList(
-                topLevel: packages,
-                transitive: packages.Where(package => package.Id == "Umbraco.Cms").Select(package => ("Umbraco.Cms.Core", package.Version)).ToArray()));
-        return project;
-    }
-
-    /// <summary>
-    /// Simulates the files the real dotnet commands create.
-    /// </summary>
-    private void Simulate(IReadOnlyList<string> arguments)
-    {
-        _commands.Add([.. arguments]);
-        if (arguments is ["new", "umbraco", "-n", string name, "-o", string output, ..])
-        {
-            Directory.CreateDirectory(output);
-            File.WriteAllText(Path.Combine(output, $"{name}.csproj"), "<Project />");
-            File.WriteAllText(Path.Combine(output, "Directory.Packages.props"), "<Project />");
-            File.WriteAllText(Path.Combine(output, "appsettings.json"), "{\n  \"Umbraco\": {}\n}");
-        }
-        else if (arguments is ["new", "gitignore", "-o", string gitignoreRoot])
-        {
-            File.WriteAllText(Path.Combine(gitignoreRoot, ".gitignore"), "[Bb]in/\n");
-        }
-        else if (arguments is ["new", "sln", "-n", string solution, "-o", string root, ..])
-        {
-            File.WriteAllText(Path.Combine(root, $"{solution}.slnx"), "<Solution>\n</Solution>\n");
-        }
-    }
-
-    private Task<CliResult> RunAsync(params string[] args) => RunAsync(new FakeTimeProvider(Now), args);
-
-    private Task<CliResult> RunAsync(TimeProvider timeProvider, params string[] args)
-        => CliRunner.RunAsync(
-            _environment,
-            services =>
-            {
-                services.AddSingleton(_dotnet.Object);
-                services.AddSingleton(_prompter.Object);
-                services.AddSingleton<INuGetClient>(_nuGet);
-                services.AddSingleton(_cloudApi.Object);
-                services.AddSingleton(_git.Object);
-                services.AddSingleton(timeProvider);
-            },
-            args);
 }
