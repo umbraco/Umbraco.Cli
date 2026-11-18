@@ -54,6 +54,16 @@
     <Exec Command="dotnet kiota generate --language CSharp --openapi $(CloudApiDocumentFile) --output $(CloudApiGeneratedDirectory) --class-name UmbracoCloudApi --namespace-name Umbraco.Cli.Cloud.Api.Generated --type-access-modifier Internal --exclude-backward-compatible --clean-output --include-path &quot;/v2/**&quot; --serializer Microsoft.Kiota.Serialization.Json.JsonSerializationWriterFactory --serializer Microsoft.Kiota.Serialization.Multipart.MultipartSerializationWriterFactory --deserializer Microsoft.Kiota.Serialization.Json.JsonParseNodeFactory --structured-mime-types application/json --structured-mime-types &quot;multipart/form-data;q=0.1&quot; --log-level Warning" IgnoreStandardErrorWarningFormat="true" WorkingDirectory="$(MSBuildThisFileDirectory)" />
   </Target>
 
+  <!--
+    A pull request build pushed to the pre-release feed gets its own package version, computed in devops/azure-pipelines.yml.
+    It's set after Nerdbank.GitVersioning, which would otherwise overwrite a PackageVersion given on the command line.
+  -->
+  <Target Name="UsePullRequestPackageVersion" AfterTargets="GetBuildVersion" Condition="'$(PullRequestPackageVersion)' != ''">
+    <PropertyGroup>
+      <PackageVersion>$(PullRequestPackageVersion)</PackageVersion>
+    </PropertyGroup>
+  </Target>
+
   <!-- The Product catalogue used by umbraco cloud init and umbraco cloud prepare, and the Cloud scaffold files used by umbraco cloud init -->
   <ItemGroup>
     <EmbeddedResource Include="Cloud\Init\catalog.json" LogicalName="catalog.json" />
