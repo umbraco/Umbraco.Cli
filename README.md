@@ -4,6 +4,7 @@ A cross-platform command-line tool for Umbraco products and services in developm
 
 ```
 umbraco cloud init
+umbraco cloud prepare
 umbraco cloud deployments upload|deploy|show
 umbraco cloud secrets init|pull
 umbraco deploy init
@@ -50,6 +51,23 @@ umbraco cloud init --name MySite --version lts --add forms -- --development-data
 - It restores and builds the project afterwards (`--no-build` to skip the build).
 - When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
 - Then optionally run `umbraco deploy init` to configure the environments to transfer content between, and run the project locally once before publishing it, so Umbraco installs and Umbraco Deploy writes the schema (`umbraco/Deploy/Revision`) that is deployed.
+
+## Preparing an existing Umbraco project for Umbraco Cloud
+
+`umbraco cloud prepare` adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) to an existing Umbraco project, with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Run it in the project's directory (or use `--project`); Umbraco 17 and later are supported.
+
+```sh
+umbraco cloud prepare --add forms
+```
+
+- `--project`: the project file, or a directory containing it (default: the current directory).
+- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from.
+- `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
+- Running it again only adds what's missing; when nothing is, it says the project is already prepared. An existing `umbraco-cloud.json` is left unchanged.
+- It restores and builds the project afterwards (`--no-build` to skip the build).
+- When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
+
+To create a new Umbraco project instead, use `umbraco cloud init --name <name>`.
 
 ## Local development values
 

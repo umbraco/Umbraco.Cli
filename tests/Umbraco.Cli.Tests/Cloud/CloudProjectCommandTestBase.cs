@@ -66,11 +66,23 @@ internal abstract class CloudProjectCommandTestBase
     [TearDown]
     public void TearDown() => Directory.Delete(_directory, recursive: true);
 
-    protected string CreateExistingProject(params (string Id, string Version)[] packages)
+    protected string CreateExistingProject(params (string Id, string Version)[] packages) => CreateExistingProject(null, packages);
+
+    /// <summary>
+    /// Creates (or re-sets up) an existing Umbraco project that references the packages, in a subdirectory of the temporary directory when given; an existing <c>appsettings.json</c> is kept.
+    /// </summary>
+    protected string CreateExistingProject(string? subdirectory, params (string Id, string Version)[] packages)
     {
-        string project = Path.Combine(_directory, "Site.csproj");
+        string directory = subdirectory is null ? _directory : Path.Combine(_directory, subdirectory);
+        Directory.CreateDirectory(directory);
+        string project = Path.Combine(directory, "Site.csproj");
         File.WriteAllText(project, "<Project />");
-        File.WriteAllText(Path.Combine(_directory, "appsettings.json"), "{}");
+        string appSettings = Path.Combine(directory, "appsettings.json");
+        if (File.Exists(appSettings) is false)
+        {
+            File.WriteAllText(appSettings, "{}");
+        }
+
         _dotnet
             .Setup(x => x.ListPackagesAsync(project, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DeployPackageDetectorTests.PackageList(

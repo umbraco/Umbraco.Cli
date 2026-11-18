@@ -4,6 +4,7 @@ using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Secrets;
 using Umbraco.Cli.Deploy;
 using Umbraco.Cli.Deploy.Configuration;
@@ -78,6 +79,7 @@ internal static class ServiceRegistration
         services.AddTransient<UmbracoProjectCreator>();
         services.AddTransient<CloudReadiness>();
         services.AddTransient<CloudInitCommandHandler>();
+        services.AddTransient<CloudPrepareCommandHandler>();
 
         // umbraco cloud secrets
         services.AddTransient<LocalSecretsPuller>();

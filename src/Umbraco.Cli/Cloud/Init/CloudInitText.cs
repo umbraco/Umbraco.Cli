@@ -14,9 +14,12 @@ internal static class CloudInitText
     public static string Format(CloudInitResult result)
     {
         var text = new StringBuilder();
+        bool alreadyPrepared = result.Created is false && result.FilesWritten.Count == 0 && result.Packages.All(package => package.Action != "added");
         text.AppendLine(result.Created
             ? $"Created the Umbraco project {result.ProjectPath} (Umbraco {result.CmsVersion}) for Umbraco Cloud."
-            : $"Prepared {result.ProjectPath} (Umbraco {result.CmsVersion}) for Umbraco Cloud.");
+            : alreadyPrepared
+                ? $"{result.ProjectPath} (Umbraco {result.CmsVersion}) is already prepared for Umbraco Cloud."
+                : $"Prepared {result.ProjectPath} (Umbraco {result.CmsVersion}) for Umbraco Cloud.");
 
         foreach (CloudInitPackage package in result.Packages)
         {
