@@ -41,5 +41,10 @@ ADRs 0003, 0008 and 0010 mention `umbraco cloud init` as it was when they were d
 - Options for `dotnet new umbraco` must come after `--`. A misplaced option is refused instead of forwarded.
 - The text output of both commands is unchanged apart from the "already prepared" first line of `prepare`; tidying it is planned separately.
 - Attached short option values (`-ojson`) and response files (`@file`) are not supported by any command.
-- **Accepted residual:** a value given to one of the CLI's own options in `=` or `:` form before `--` (for example `-o=Secret` or `--deployment-type=Secret`) can still be repeated by the parser's own error for an invalid value. It is a value for a CLI option, not a forwarded token, so it doesn't reach `dotnet`, and the parser doesn't offer a way to hide it. The same goes for any token that the parser rejects on `prepare`.
+- **Accepted residual:** only `ForwardedTemplateOptions`' own error is guaranteed not to repeat a value. Other errors still can:
+  - the parser's error for an invalid value given to one of the CLI's own options, in the space, `=` or `:` form (for example `-o hunter2` and `--deployment-type hunter2` print "Argument 'hunter2' not recognized");
+  - the options' own validation messages that repeat the value (`--add`, `--version`, an invalid `--name`);
+  - the parser's errors for any token placed before the `init` token (for example `umbraco --x hunter2 cloud init`), and for any token that `prepare` rejects.
+
+  None of these values is forwarded to `dotnet`: they are values for the CLI's own options, or tokens the parser rejected. The parser doesn't offer a way to hide them.
 - The messages that name the command say `prepare` in the CMS version check for existing projects, and `init` in the `--version` check for new ones.
