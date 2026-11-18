@@ -13,7 +13,7 @@ internal static class CloudPrepareCommand
         var project = new Option<string>("--project") { Description = "The Umbraco project to prepare: its project file, or a directory containing it (default: the current directory)." };
         var deploymentType = new Option<string>("--deployment-type")
         {
-            Description = "How the project is deployed to Umbraco Cloud: artifact (published output, the default) or git (source code, with the .umbraco file and README.md of a Cloud repository).",
+            Description = "How the project is deployed to Umbraco Cloud: artifact (published output, the default) or git (source code, with the .umbraco file).",
             DefaultValueFactory = _ => "artifact",
             HelpName = "artifact|git",
         }.AcceptOnlyFromAmong("artifact", "git");

@@ -1,21 +1,16 @@
 using NuGet.Versioning;
-using Umbraco.Cli.Deploy.ProjectDetection;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
-using Umbraco.Cli.Infrastructure.Processes;
 using Umbraco.Cli.Releases;
 
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// <c>umbraco cloud init</c>: prepares an Umbraco project for Umbraco Cloud, creating it first when asked.
+/// <c>umbraco cloud init</c>: creates a new Umbraco project, laid out like the Cloud scaffold, and makes it ready for Umbraco Cloud.
 /// </summary>
 internal sealed class CloudInitCommandHandler
 {
-    private const string CoreCmsPackageId = "Umbraco.Cms.Core";
-
     private readonly IEnvironment _environment;
-    private readonly IDotnetCli _dotnetCli;
     private readonly CloudReadiness _readiness;
     private readonly UmbracoReleases _releases;
     private readonly UmbracoProjectCreator _creator;
@@ -26,7 +21,6 @@ internal sealed class CloudInitCommandHandler
 
     public CloudInitCommandHandler(
         IEnvironment environment,
-        IDotnetCli dotnetCli,
         UmbracoReleases releases,
         CloudReadiness readiness,
         UmbracoProjectCreator creator,
@@ -36,7 +30,6 @@ internal sealed class CloudInitCommandHandler
         IReporter reporter)
     {
         _environment = environment;
-        _dotnetCli = dotnetCli;
         _releases = releases;
         _readiness = readiness;
         _creator = creator;
@@ -52,76 +45,32 @@ internal sealed class CloudInitCommandHandler
         ProductCatalog catalog = ProductCatalog.LoadEmbedded();
         CloudReadiness.ValidateProductKeys(settings.Add, catalog);
 
-        string? name = settings.Name;
-        if (name is null && settings.Project is null && HasProjectFile(_environment.CurrentDirectory) is false)
+        string currentDirectory = _environment.CurrentDirectory;
+        if (HasProjectFile(currentDirectory))
         {
-            name = interactive
-                ? await _prompter.AskAsync("There is no Umbraco project here. Name of the new Umbraco project:", CloudScaffold.DefaultName, cancellationToken)
-                : throw new UsageException(
-                    $"No project file was found in '{_environment.CurrentDirectory}'.",
-                    "Use --name to create a new Umbraco project, or --project to prepare an existing one.");
+            throw new UsageException(
+                $"'{currentDirectory}' already contains an Umbraco project.",
+                "Use umbraco cloud prepare to prepare it for Umbraco Cloud, or run umbraco cloud init in another directory.");
         }
 
-        bool create = name is not null;
-        if (create is false && (settings.Version is not null || settings.Output is not null || settings.DevelopmentMode is not null || settings.ExcludeGitignore || settings.AllowEndOfLife || settings.TemplateOptions.Count > 0))
-        {
-            throw new UsageException("--version, --output, --development-mode, --exclude-gitignore, --allow-end-of-life and template options only apply when creating a new Umbraco project with --name.");
-        }
-
-        if (create && settings.Project is not null)
-        {
-            throw new UsageException("Use either --name (to create a new Umbraco project) or --project (to prepare an existing one), not both.");
-        }
+        string name = settings.Name ?? (interactive
+            ? await _prompter.AskAsync("There is no Umbraco project here. Name of the new Umbraco project:", CloudScaffold.DefaultName, cancellationToken)
+            : throw new UsageException(
+                $"No project file was found in '{currentDirectory}'.",
+                "Use --name to name the new Umbraco project."));
 
         var filesWritten = new List<string>();
-        string projectPath;
-        NuGetVersion cmsVersion;
-        IReadOnlyDictionary<string, string> referenced;
-        string repositoryRoot;
-        if (create)
-        {
-            repositoryRoot = UmbracoProjectCreator.ValidateTarget(name!, settings.Output, settings.ExcludeGitignore, settings.IsGitDeployment, _environment.CurrentDirectory);
-            cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
-            projectPath = await _creator.CreateAsync(name!, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, settings.IsGitDeployment, settings.TemplateOptions, catalog, filesWritten, cancellationToken);
-            referenced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        }
-        else
-        {
-            projectPath = ProjectLocator.Locate(settings.Project, _environment.CurrentDirectory);
-            string sdkVersion = await _dotnetCli.GetSdkVersionAsync(Path.GetDirectoryName(projectPath)!, cancellationToken);
-            DeployPackageDetector.EnsureSupportedSdk(sdkVersion);
-
-            PackageList packages = PackageList.Parse(await _dotnetCli.ListPackagesAsync(projectPath, interactive, cancellationToken));
-            cmsVersion = GetCmsVersion(packages, projectPath);
-            referenced = packages.TopLevel;
-            repositoryRoot = DotUmbracoFile.FindRoot(Path.GetDirectoryName(projectPath)!);
-        }
+        string repositoryRoot = UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, settings.IsGitDeployment, currentDirectory);
+        NuGetVersion cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
+        string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, settings.IsGitDeployment, settings.TemplateOptions, catalog, filesWritten, cancellationToken);
 
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
-        if (create is false)
-        {
-            _readiness.WarnAboutLifecycle(major);
-        }
-
+        var referenced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         CloudSettingsOutcome settingsOutcome = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, filesWritten, cancellationToken);
-        if (create is false && settings.IsGitDeployment && DotUmbracoFile.Ensure(projectPath, message => _reporter.Warning(message)) is string dotUmbraco)
-        {
-            filesWritten.Add(dotUmbraco);
-        }
-
-        if (create is false)
-        {
-            IReadOnlyList<string> missing = GitignoreHints.GetMissing(repositoryRoot);
-            if (missing.Count > 0)
-            {
-                _reporter.Info($"hint: The Cloud scaffold's .gitignore also ignores {string.Join(", ", missing)}; consider adding them to {Path.Combine(repositoryRoot, ".gitignore")}.");
-            }
-        }
-
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, repositoryRoot, settings.NoBuild, cancellationToken);
         var result = new CloudInitResult
         {
-            Created = create,
+            Created = true,
             DeploymentType = settings.DeploymentType,
             RepositoryRoot = repositoryRoot,
             ProjectPath = projectPath,
@@ -140,23 +89,6 @@ internal sealed class CloudInitCommandHandler
     }
 
     private static bool HasProjectFile(string directory) => Directory.EnumerateFiles(directory, "*.csproj").Any();
-
-    private static NuGetVersion GetCmsVersion(PackageList packages, string projectPath)
-    {
-        if (packages.All.TryGetValue(CoreCmsPackageId, out string? version) is false || NuGetVersion.TryParse(version, out NuGetVersion? cmsVersion) is false)
-        {
-            throw new UsageException($"'{Path.GetFileName(projectPath)}' is not an Umbraco project: it doesn't reference {CoreCmsPackageId}.");
-        }
-
-        if (cmsVersion.Major < UmbracoMajor.FirstSupportedMajor)
-        {
-            throw new UsageException(
-                $"'{Path.GetFileName(projectPath)}' uses Umbraco {cmsVersion}, but umbraco cloud init supports Umbraco {UmbracoMajor.FirstSupportedMajor} and later.",
-                $"Upgrade the Umbraco project to Umbraco {UmbracoMajor.FirstSupportedMajor} or later first.");
-        }
-
-        return cmsVersion;
-    }
 
     private async Task<NuGetVersion> ResolveNewVersionAsync(CloudInitSettings settings, bool interactive, CancellationToken cancellationToken)
     {

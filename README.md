@@ -26,22 +26,19 @@ To try the latest build of `develop`, install it from the Umbraco pre-releases f
 dotnet tool update --global Umbraco.Cli --prerelease --add-source https://www.myget.org/F/umbracoprereleases/api/v3/index.json
 ```
 
-## Preparing an Umbraco project for Umbraco Cloud
+## Creating a new Umbraco project for Umbraco Cloud
 
-`umbraco cloud init` adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) to an Umbraco project, with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Run it in the project's directory (or use `--project`); Umbraco 17 and later are supported.
-
-```sh
-umbraco cloud init --add forms
-```
-
-`--deployment-type` sets how the project is deployed to Umbraco Cloud: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from (and, for a new project, the Cloud `README.md`).
-
-With `--name`, it first creates a new Umbraco project laid out like a new Cloud project (`src/<name>`, central package management, `.gitignore` files, the Cloud settings and a solution file):
+`umbraco cloud init` creates a new Umbraco project in the current directory, laid out like a new Cloud project (`src/<name>`, central package management, `.gitignore` files, the Cloud settings and a solution file), and adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Create and enter an empty directory first:
 
 ```sh
+mkdir MySite && cd MySite
 umbraco cloud init --name MySite --version lts --add forms -- --development-database-type SQLite
 ```
 
+It refuses to run in a directory that already contains a project file, or files it would create; to prepare an existing Umbraco project, use `umbraco cloud prepare` (see below).
+
+- `--name`: the name of the new Umbraco project (prompted for in an interactive terminal).
+- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from and the Cloud `README.md`.
 - `.gitignore`: the .NET one (`dotnet new gitignore`) at the repository root, which also ignores `.env.umbraco` (see below), and the template's Umbraco-specific one (with the Umbraco Deploy trigger files) in the project; `--exclude-gitignore` creates neither.
 - `--development-mode`: `ide` (default: Production runtime mode, with models as source code, suited to deploying published output) or `backoffice` (as a new Cloud project).
 - `--version`: `latest` (default), `lts`, `rc`, `beta`, `next`, a major (`17`), a major.minor (`17.2`) or an exact version. It warns about versions that only receive security fixes and refuses end-of-life versions (unless `--allow-end-of-life`).

@@ -5,8 +5,6 @@ namespace Umbraco.Cli.Cloud.Init;
 /// </summary>
 internal sealed record CloudInitSettings
 {
-    public string? Project { get; init; }
-
     /// <summary>
     /// Gets <c>artifact</c> (published output, the default) or <c>git</c> (source code): how the Umbraco project is deployed to Umbraco Cloud.
     /// </summary>
@@ -15,8 +13,6 @@ internal sealed record CloudInitSettings
     public bool IsGitDeployment => DeploymentType == "git";
 
     public string? Name { get; init; }
-
-    public string? Output { get; init; }
 
     public string? Version { get; init; }
 
