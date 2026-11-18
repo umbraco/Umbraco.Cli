@@ -5,7 +5,7 @@ using Umbraco.Cli.Releases;
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// The text output of <c>umbraco cloud init</c>.
+/// The text output of <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
 internal static class CloudInitText
 {

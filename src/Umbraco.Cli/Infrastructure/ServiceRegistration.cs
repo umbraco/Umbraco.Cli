@@ -75,7 +75,7 @@ internal static class ServiceRegistration
         services.AddSingleton<UmbracoReleases>();
         services.AddSingleton<PackageVersionResolver>();
 
-        // umbraco cloud init
+        // umbraco cloud init and umbraco cloud prepare
         services.AddTransient<UmbracoProjectCreator>();
         services.AddTransient<CloudReadiness>();
         services.AddTransient<CloudInitCommandHandler>();

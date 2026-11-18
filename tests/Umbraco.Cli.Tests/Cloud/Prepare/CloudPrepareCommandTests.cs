@@ -8,6 +8,7 @@ using Umbraco.Cli.Tests.TestHelpers;
 
 namespace Umbraco.Cli.Tests.Cloud.Prepare;
 
+[TestFixture]
 internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
 {
     private static readonly (string Id, string Version)[] CloudPackages =
@@ -99,6 +100,20 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("--project").And.Contain("umbraco cloud init --name"));
         Assert.That(result.Stderr.IndexOf("--project", StringComparison.Ordinal), Is.LessThan(result.Stderr.IndexOf("umbraco cloud init --name", StringComparison.Ordinal)));
+    }
+
+    [Test]
+    public async Task NoProjectFile_Interactive_FailsWithoutAPrompt()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+
+        CliResult result = await RunAsync("cloud", "prepare");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No project file was found").And.Contain("--project"));
+        _prompter.VerifyNoOtherCalls();
+        Assert.That(_commands, Is.Empty);
     }
 
     [Test]
