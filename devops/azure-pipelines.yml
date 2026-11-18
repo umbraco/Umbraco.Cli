@@ -127,8 +127,24 @@ stages:
             displayName: Check release version
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
 
-          # Pack
-          - script: dotnet pack $(ProjectFile) --configuration $(buildConfiguration) --no-build --output $(Build.ArtifactStagingDirectory)/nupkg
+          # Pack (a pull request build gets a version with the pull request number, such as 0.1.1-alpha.0.pr.5.48213: the 0 sorts it below
+          # every develop build, so it's never picked as the newest pre-release, and the build ID sorts the pushes of one pull request)
+          - script: |
+              set -euo pipefail
+              version_options=()
+              if [ "$BUILD_REASON" = "PullRequest" ]; then
+                core="${NBGV_NUGETPACKAGEVERSION%%-*}"
+                prerelease="${NBGV_PRERELEASEVERSION#-}"
+                label=0.pr
+                if [ -n "$prerelease" ]; then
+                  label="${prerelease%%.*}.0.pr"
+                fi
+                version="$core-$label.$SYSTEM_PULLREQUEST_PULLREQUESTNUMBER.$BUILD_BUILDID"
+                echo "Packing the pull request build as $version"
+                # Applied after Nerdbank.GitVersioning by the UsePullRequestPackageVersion target in Umbraco.Cli.csproj
+                version_options=("-p:PullRequestPackageVersion=$version")
+              fi
+              dotnet pack $(ProjectFile) --configuration $(buildConfiguration) --no-build --output $(Build.ArtifactStagingDirectory)/nupkg "${version_options[@]}"
             displayName: Run dotnet pack
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
@@ -142,10 +158,29 @@ stages:
     displayName: Pre-release
     dependsOn:
       - Build
-    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
     jobs:
+      # A pull request build is only pushed when someone approves it (an opt-in); other builds are pushed straight away
+      - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+          - job: WaitForApproval
+            displayName: Wait for approval to push the pull request build
+            pool: server
+            timeoutInMinutes: 65
+            # Rejecting (or not approving within the hour) only makes the run partially succeeded, so the pull request check doesn't fail
+            continueOnError: true
+            steps:
+              - task: ManualValidation@1
+                displayName: Approve to push this pull request build to the pre-release NuGet feed
+                timeoutInMinutes: 60 # rejected after an hour
+                inputs:
+                  notifyUsers: ''
+                  instructions: 'Approve to push this pull request build to the pre-release NuGet feed (MyGet), with a version such as 0.1.1-alpha.0.pr.<number>.<build ID>. Reject, or leave it, to skip the push.'
+                  onTimeout: 'reject'
+
       - deployment:
         displayName: Push to pre-release NuGet feed
+        ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+          dependsOn: WaitForApproval
+          condition: eq(dependencies.WaitForApproval.result, 'Succeeded')
         pool:
           vmImage: ubuntu-latest
         environment: $(PrereleaseEnvironmentName)
