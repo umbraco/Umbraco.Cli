@@ -15,28 +15,34 @@ internal static partial class ForwardedTemplateOptions
 
     private const string Example = "Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite.";
 
+    private const string PrepareHint = "To prepare an existing Umbraco project, use umbraco cloud prepare --project <path>.";
+
     /// <summary>
     /// The options the CLI passes to <c>dotnet new umbraco</c> itself, and relies on to find the new project file.
     /// </summary>
     private static readonly string[] ReservedOptions = ["-n", "--name", "-o", "--output"];
 
     /// <summary>
-    /// Returns the values of the template options argument when they all came after the first <c>--</c>.
+    /// Returns the tokens after the first <c>--</c>, when the values of the template options argument are exactly those tokens.
     /// </summary>
     /// <exception cref="UsageException">A value came before <c>--</c>, or a value after it is one of the options the CLI sets itself.</exception>
     public static IReadOnlyList<string> Get(ParseResult parseResult, Argument<string[]> templateOptions)
     {
-        // The parser doesn't record which side of -- an argument value came from, but every token after the first -- binds to this argument
+        // The parser doesn't record which side of -- an argument value came from, so the forwarded tokens are taken from the tokens after the first --,
+        // and the argument's values must end with exactly those tokens: any value before them came before --
         string[] values = parseResult.GetValue(templateOptions) ?? [];
-        int doubleDash = IndexOfDoubleDash(parseResult.Tokens);
-        int afterCount = doubleDash < 0 ? 0 : parseResult.Tokens.Count - doubleDash - 1;
-        int beforeCount = Math.Max(values.Length - afterCount, 0);
-        if (beforeCount > 0)
+        string[] forwarded = GetTokensAfterDoubleDash(parseResult.Tokens);
+        if (values.TakeLast(forwarded.Length).SequenceEqual(forwarded, StringComparer.Ordinal) is false)
         {
-            throw UnknownOptions(values.Take(beforeCount));
+            throw UnknownOptions(values);
         }
 
-        foreach (string value in values)
+        if (values.Length > forwarded.Length)
+        {
+            throw UnknownOptions(values.Take(values.Length - forwarded.Length));
+        }
+
+        foreach (string value in forwarded)
         {
             string name = CutAtSeparator(value);
             if (ReservedOptions.Contains(name, StringComparer.Ordinal))
@@ -47,7 +53,7 @@ internal static partial class ForwardedTemplateOptions
             }
         }
 
-        return values;
+        return forwarded;
     }
 
     /// <summary>
@@ -60,28 +66,32 @@ internal static partial class ForwardedTemplateOptions
         return name.Length <= MaxSafeNameLength && SafeNamePattern().IsMatch(name) ? name : null;
     }
 
-    [GeneratedRegex("^--[a-z][a-z0-9]*(-[a-z0-9]+)*$")]
+    // \z, not $: $ also matches before a trailing newline
+    [GeneratedRegex(@"^--[a-z][a-z0-9]*(-[a-z0-9]+)*\z")]
     private static partial Regex SafeNamePattern();
 
     private static UsageException UnknownOptions(IEnumerable<string> tokens)
     {
         List<string> names = tokens.Select(GetSafeName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+
+        // init used to prepare existing projects with --project, which now belongs to prepare
+        string? hint = names.Contains("--project", StringComparer.Ordinal) ? PrepareHint : null;
         return names.Count == 0
-            ? new UsageException($"Unknown options before --. {Example}")
-            : new UsageException($"Unknown option{(names.Count == 1 ? string.Empty : "s")} {string.Join(", ", names)}. {Example}");
+            ? new UsageException($"Unknown options before --. {Example}", hint)
+            : new UsageException($"Unknown option{(names.Count == 1 ? string.Empty : "s")} {string.Join(", ", names)}. {Example}", hint);
     }
 
-    private static int IndexOfDoubleDash(IReadOnlyList<Token> tokens)
+    private static string[] GetTokensAfterDoubleDash(IReadOnlyList<Token> tokens)
     {
         for (int i = 0; i < tokens.Count; i++)
         {
             if (tokens[i].Type == TokenType.DoubleDash)
             {
-                return i;
+                return tokens.Skip(i + 1).Select(token => token.Value).ToArray();
             }
         }
 
-        return -1;
+        return [];
     }
 
     private static string CutAtSeparator(string token)

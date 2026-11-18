@@ -320,6 +320,55 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Unknown option --nme. Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite."));
         Assert.That(result.Stderr, Does.Not.Contain("typo"));
+        Assert.That(result.Stderr, Does.Not.Contain("umbraco cloud prepare"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task SeveralUnknownOptions_AreNamedTogether()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--a", "x", "--b", "y");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown options --a, --b. Options for 'dotnet new umbraco' go after --"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task RepeatedUnknownOption_IsNamedOnce()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--a", "x", "--a", "y");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown option --a. Options for 'dotnet new umbraco' go after --"));
+        Assert.That(result.Stderr, Does.Not.Contain("--a, --a"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task ProjectOption_PointsToPrepareWithoutEchoingThePath()
+    {
+        CreateExistingProject(Path.Combine("src", "Site"), ("Umbraco.Cms", "17.7.0"));
+
+        CliResult result = await RunAsync("cloud", "init", "--project", "src/Site");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown option --project."));
+        Assert.That(result.Stderr, Does.Contain("To prepare an existing Umbraco project, use umbraco cloud prepare --project <path>."));
+        Assert.That(result.Stderr, Does.Not.Contain("src/Site").And.Not.Contain(Path.Combine("src", "Site")));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task ProjectOption_InADirectoryWithAProjectFile_PointsToPrepare()
+    {
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+
+        CliResult result = await RunAsync("cloud", "init", "--project=Site.csproj");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("umbraco cloud prepare --project"));
+        Assert.That(result.Stderr, Does.Not.Contain("Site.csproj"));
         Assert.That(_commands, Is.Empty);
     }
 
