@@ -287,6 +287,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [TestCase("-pHunter2")]
     [TestCase("--api-key", "-hunter2")]
     [TestCase("--api-key", "-oHunter2")]
+    [TestCase("--api-key", "@hunter2")]
     public async Task TokensBeforeDoubleDash_AreRefusedWithoutEchoingValues(params string[] tokens)
     {
         CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", .. tokens]);
@@ -362,6 +363,34 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
         Assert.That(newProject[^3..], Is.EqualTo(new[] { "--a", "--", "--b" }));
+    }
+
+    [Test]
+    public async Task ResponseFileAfterDoubleDash_IsForwardedAsIs()
+    {
+        string responseFile = Path.Combine(_directory, "file");
+        File.WriteAllText(responseFile, "--development-database-type SQLite");
+
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--", $"@{responseFile}");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
+        Assert.That(newProject[^1], Is.EqualTo($"@{responseFile}"));
+        Assert.That(newProject, Does.Not.Contain("SQLite"));
+    }
+
+    [Test]
+    public async Task ResponseFileBeforeDoubleDash_IsNotRead()
+    {
+        string responseFile = Path.Combine(_directory, "file");
+        File.WriteAllText(responseFile, "--from-the-file value-from-the-file");
+
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", $"@{responseFile}");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown options before --."));
+        Assert.That(result.ToString(), Does.Not.Contain("from-the-file"));
+        Assert.That(_commands, Is.Empty);
     }
 
     [Test]

@@ -33,10 +33,12 @@ internal sealed class CliApplication
     public const string ProgramName = "umbraco";
 
     /// <summary>
-    /// POSIX bundling is off: it would split a value typed on the wrong command, such as <c>-oHunter2</c> or <c>-hunter2</c>, into a known option and the rest of the value,
-    /// which then shows help or is repeated in a parse error. Unsplit, <c>umbraco cloud init</c> refuses it without repeating it (see <see cref="Cloud.Init.ForwardedTemplateOptions" />).
+    /// POSIX bundling and response files are off, so a value typed on the wrong command reaches the command as it was typed.
+    /// Bundling would split a value such as <c>-oHunter2</c> or <c>-hunter2</c> into a known option and the rest of the value, which then shows help or is repeated in a parse error.
+    /// Response files would read a value such as <c>@hunter2</c> as a file name, repeated in a parse error when there's no such file, and spliced in as tokens when there is.
+    /// As typed, <c>umbraco cloud init</c> refuses it without repeating it (see <see cref="Cloud.Init.ForwardedTemplateOptions" />).
     /// </summary>
-    private static readonly ParserConfiguration ParserConfiguration = new() { EnablePosixBundling = false };
+    private static readonly ParserConfiguration ParserConfiguration = new() { EnablePosixBundling = false, ResponseFileTokenReplacer = null };
 
     public async Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default)
     {
