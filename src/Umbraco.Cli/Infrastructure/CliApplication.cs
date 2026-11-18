@@ -42,8 +42,7 @@ internal sealed class CliApplication
 
     public async Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default)
     {
-        Command rootCommand = CreateRootCommand();
-        ParseResult parseResult = rootCommand.Parse(args, ParserConfiguration);
+        ParseResult parseResult = Parse(args);
         GlobalSettings settings = _globalOptions.GetSettings(parseResult);
 
         var serviceCollection = new ServiceCollection();
@@ -84,6 +83,11 @@ internal sealed class CliApplication
             return ErrorHandler.Handle(exception, reporter, settings.Verbose);
         }
     }
+
+    /// <summary>
+    /// Parses the command line with the CLI-wide parser settings, without invoking the command.
+    /// </summary>
+    internal ParseResult Parse(string[] args) => CreateRootCommand().Parse(args, ParserConfiguration);
 
     internal Command CreateRootCommand()
     {

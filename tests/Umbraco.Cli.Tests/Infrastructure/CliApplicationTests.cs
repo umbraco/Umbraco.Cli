@@ -59,6 +59,42 @@ public class CliApplicationTests
     }
 
     [Test]
+    public async Task AttachedShortOptionValue_IsRefused()
+    {
+        // POSIX bundling is off: -ojson isn't split into -o json
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42", "-ojson");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Run with --help for usage."));
+        Assert.That(result.Stderr, Does.Not.Contain("No Umbraco Cloud project ID was specified."));
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
+    [Test]
+    public void OptionValueStartingWithAt_IsTakenLiterally()
+    {
+        // Response files are off: @file is a value, not a file whose contents are spliced in
+        string responseFile = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}.rsp");
+        File.WriteAllText(responseFile, "--help");
+        try
+        {
+            var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+            ParseResult existing = application.Parse(["cloud", "deployments", "show", "--environment", $"@{responseFile}"]);
+            ParseResult missing = application.Parse(["cloud", "deployments", "show", "--environment", "@something"]);
+
+            Assert.That(existing.Errors, Is.Empty);
+            Assert.That(existing.GetValue<string>("--environment"), Is.EqualTo($"@{responseFile}"));
+            Assert.That(missing.Errors, Is.Empty);
+            Assert.That(missing.GetValue<string>("--environment"), Is.EqualTo("@something"));
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
+    [Test]
     public async Task MissingCredentials_ReturnsUsageExitCodeWithHint()
     {
         CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42");
