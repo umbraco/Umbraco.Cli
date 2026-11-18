@@ -1,7 +1,7 @@
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// The result of <c>umbraco cloud init</c>, as written with <c>--output json</c> (a public contract: don't rename properties).
+/// The result of <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>, as written with <c>--output json</c> (a public contract: don't rename properties).
 /// </summary>
 internal sealed record CloudInitResult
 {

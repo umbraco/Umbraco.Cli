@@ -1,7 +1,7 @@
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// A package in the result of <c>umbraco cloud init</c>.
+/// A package in the result of <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
 /// <param name="Id">The package ID.</param>
 /// <param name="Version">The version added, or the version already referenced.</param>

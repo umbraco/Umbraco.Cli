@@ -43,7 +43,7 @@ It refuses to run in a directory that already contains a project file, or files 
 - `--development-mode`: `ide` (default: Production runtime mode, with models as source code, suited to deploying published output) or `backoffice` (as a new Cloud project).
 - `--version`: `latest` (default), `lts`, `rc`, `beta`, `next`, a major (`17`), a major.minor (`17.2`) or an exact version. It warns about versions that only receive security fixes and refuses end-of-life versions (unless `--allow-end-of-life`).
 - `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
-- Options after `--` are passed to `dotnet new umbraco`; the Umbraco.Templates version is installed in the CLI's own template store, so your installed templates don't change.
+- Options for `dotnet new umbraco` must come after `--` (for example `-- --development-database-type SQLite`); only the tokens after `--` are passed on, and an unknown option before `--` is a usage error that doesn't repeat its value. `-n`/`--name` and `-o`/`--output` can't be passed there: use `--name`, and run the command in the directory to create the project in. The Umbraco.Templates version is installed in the CLI's own template store, so your installed templates don't change.
 - A new `umbraco-cloud.json` gets placeholder Umbraco ID values, so locally the backoffice login works but Umbraco ID login doesn't (Umbraco Cloud environments get their own values through environment variables). The CLI never writes secrets for Umbraco Cloud: Umbraco Cloud provisions them (see [ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md)). An existing `umbraco-cloud.json` is left unchanged.
 - It restores and builds the project afterwards (`--no-build` to skip the build).
 - When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
@@ -205,7 +205,7 @@ umbraco deploy schema show --url https://www.example.com --wait   # the current 
 
 ## Output and exit codes
 
-Results are written to stdout (`-o text`, the default, or `-o json`); progress and diagnostics go to stderr. Live progress is shown in interactive terminals and replaced by plain lines when stderr is redirected, in CI, or with `--no-progress`. `--verbose` adds HTTP requests and error details.
+Results are written to stdout (`-o text`, the default, or `-o json`); progress and diagnostics go to stderr. Live progress is shown in interactive terminals and replaced by plain lines when stderr is redirected, in CI, or with `--no-progress`. `--verbose` adds HTTP requests and error details. Short options take their value as a separate token or after `=` or `:` (`-o json`, `-o=json`), never attached (`-ojson`), and response files (`@file`) aren't supported.
 
 | Exit code | Meaning |
 |---|---|
