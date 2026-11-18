@@ -281,6 +281,89 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(JsonNode.Parse(json.Stdout)!["created"]!.GetValue<bool>(), Is.True);
     }
 
+    [TestCase("--my-secret", "hunter2")]
+    [TestCase("--my-secret=hunter2")]
+    [TestCase("--my-secret:hunter2")]
+    [TestCase("-pHunter2")]
+    [TestCase("--api-key", "-hunter2")]
+    [TestCase("--api-key", "-oHunter2")]
+    public async Task TokensBeforeDoubleDash_AreRefusedWithoutEchoingValues(params string[] tokens)
+    {
+        CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", .. tokens]);
+        CliResult json = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", "-o", "json", .. tokens]);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Options for 'dotnet new umbraco' go after --"));
+        Assert.That(result.ToString(), Does.Not.Contain("hunter2").IgnoreCase);
+        Assert.That(json.ExitCode, Is.EqualTo(ExitCodes.Usage), json.ToString());
+        Assert.That(json.ToString(), Does.Not.Contain("hunter2").IgnoreCase);
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task TokensBeforeDoubleDash_AreRefusedEvenWithTokensAfterIt()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--my-secret", "hunter2", "--", "--development-database-type", "SQLite");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown option --my-secret."));
+        Assert.That(result.ToString(), Does.Not.Contain("hunter2").IgnoreCase);
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task Typo_IsNamed()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--nme", "typo");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown option --nme. Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite."));
+        Assert.That(result.Stderr, Does.Not.Contain("typo"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task NoSafeName_SaysThereAreUnknownOptions()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "-pHunter2");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unknown options before --. Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite."));
+    }
+
+    [TestCase("-o", "elsewhere")]
+    [TestCase("--output", "elsewhere")]
+    [TestCase("-n", "Other")]
+    [TestCase("--name=Other")]
+    public async Task ReservedTemplateOptions_AreRefused(params string[] tokens)
+    {
+        CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", "--", .. tokens]);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"{tokens[0].Split('=')[0]} can't be passed to 'dotnet new umbraco'."));
+        Assert.That(result.Stderr, Does.Contain("Use --name for the project name, and run umbraco cloud init in the directory to create it in."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task NameWithEquals_IsTheName()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name=MySite", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.True);
+    }
+
+    [Test]
+    public async Task SecondDoubleDash_IsForwarded()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--", "--a", "--", "--b");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
+        Assert.That(newProject[^3..], Is.EqualTo(new[] { "--a", "--", "--b" }));
+    }
+
     [Test]
     public async Task Help_ShowsOnlyInitOptions()
     {

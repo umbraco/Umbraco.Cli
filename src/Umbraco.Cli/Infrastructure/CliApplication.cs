@@ -32,10 +32,16 @@ internal sealed class CliApplication
     /// </summary>
     public const string ProgramName = "umbraco";
 
+    /// <summary>
+    /// POSIX bundling is off: it would split a value typed on the wrong command, such as <c>-oHunter2</c> or <c>-hunter2</c>, into a known option and the rest of the value,
+    /// which then shows help or is repeated in a parse error. Unsplit, <c>umbraco cloud init</c> refuses it without repeating it (see <see cref="Cloud.Init.ForwardedTemplateOptions" />).
+    /// </summary>
+    private static readonly ParserConfiguration ParserConfiguration = new() { EnablePosixBundling = false };
+
     public async Task<int> RunAsync(string[] args, CancellationToken cancellationToken = default)
     {
         Command rootCommand = CreateRootCommand();
-        ParseResult parseResult = rootCommand.Parse(args);
+        ParseResult parseResult = rootCommand.Parse(args, ParserConfiguration);
         GlobalSettings settings = _globalOptions.GetSettings(parseResult);
 
         var serviceCollection = new ServiceCollection();

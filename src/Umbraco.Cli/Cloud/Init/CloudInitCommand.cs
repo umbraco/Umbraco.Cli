@@ -50,6 +50,7 @@ internal static class CloudInitCommand
 
         command.SetAction((parseResult, cancellationToken) =>
         {
+            IReadOnlyList<string> forwardedTemplateOptions = ForwardedTemplateOptions.Get(parseResult, templateOptions);
             var settings = new CloudInitSettings
             {
                 DeploymentType = parseResult.GetValue(deploymentType) ?? "artifact",
@@ -61,7 +62,7 @@ internal static class CloudInitCommand
                 AllowEndOfLife = parseResult.GetValue(allowEndOfLife),
                 NoBuild = parseResult.GetValue(noBuild),
                 NonInteractive = parseResult.GetValue(nonInteractive),
-                TemplateOptions = parseResult.GetValue(templateOptions) ?? [],
+                TemplateOptions = forwardedTemplateOptions,
             };
 
             return services().GetRequiredService<CloudInitCommandHandler>().HandleAsync(settings, cancellationToken);
