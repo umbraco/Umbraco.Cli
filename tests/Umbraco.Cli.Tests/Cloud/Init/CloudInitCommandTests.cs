@@ -241,7 +241,9 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "init");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("The new Umbraco project needs a name."));
         Assert.That(result.Stderr, Does.Contain("Use --name to name the new Umbraco project."));
+        Assert.That(result.Stderr, Does.Not.Contain("No project file"));
     }
 
     [Test]

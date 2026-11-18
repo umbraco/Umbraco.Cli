@@ -56,7 +56,7 @@ internal sealed class CloudInitCommandHandler
         string name = settings.Name ?? (interactive
             ? await _prompter.AskAsync("There is no Umbraco project here. Name of the new Umbraco project:", CloudScaffold.DefaultName, cancellationToken)
             : throw new UsageException(
-                $"No project file was found in '{currentDirectory}'.",
+                "The new Umbraco project needs a name.",
                 "Use --name to name the new Umbraco project."));
 
         var filesWritten = new List<string>();
