@@ -90,18 +90,10 @@ internal sealed class CloudPrepareCommandHandler
     }
 
     private string LocateProject(string? project)
-    {
-        try
-        {
-            return ProjectLocator.Locate(project, _environment.CurrentDirectory);
-        }
-        catch (UsageException exception) when (exception.Message.StartsWith("No project file was found", StringComparison.Ordinal))
-        {
-            throw new UsageException(
-                exception.Message,
-                "Run it in the Umbraco project's directory, or point to its .csproj with --project. To create a new Umbraco project, use umbraco cloud init --name <name>.");
-        }
-    }
+        => ProjectLocator.Locate(
+            project,
+            _environment.CurrentDirectory,
+            noProjectHint: "Run it in the Umbraco project's directory, or point to its .csproj with --project. To create a new Umbraco project, use umbraco cloud init --name <name>.");
 
     private static NuGetVersion GetCmsVersion(PackageList packages, string projectPath)
     {
