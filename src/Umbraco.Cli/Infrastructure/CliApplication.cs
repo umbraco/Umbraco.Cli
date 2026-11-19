@@ -36,7 +36,7 @@ internal sealed class CliApplication
     /// POSIX bundling and response files are off, so a value typed on the wrong command reaches the command as it was typed.
     /// Bundling would split a value such as <c>-oHunter2</c> or <c>-hunter2</c> into a known option and the rest of the value, which then shows help or is repeated in a parse error.
     /// Response files would read a value such as <c>@hunter2</c> as a file name, repeated in a parse error when there's no such file, and spliced in as tokens when there is.
-    /// As typed, <c>umbraco cloud init</c> refuses it without repeating it (see <see cref="Cloud.Init.ForwardedTemplateOptions" />).
+    /// As typed, it's refused without being repeated (see <see cref="GetErrorMessages" />, and <see cref="Cloud.Init.ForwardedTemplateOptions" /> for <c>umbraco cloud init</c>).
     /// </summary>
     private static readonly ParserConfiguration ParserConfiguration = new() { EnablePosixBundling = false, ResponseFileTokenReplacer = null };
 
@@ -55,9 +55,9 @@ internal sealed class CliApplication
 
         if (parseResult.Errors.Count > 0)
         {
-            foreach (System.CommandLine.Parsing.ParseError error in parseResult.Errors)
+            foreach (string message in GetErrorMessages(parseResult))
             {
-                reporter.Error(error.Message);
+                reporter.Error(message);
             }
 
             reporter.Info("Run with --help for usage.");
@@ -82,6 +82,37 @@ internal sealed class CliApplication
         {
             return ErrorHandler.Handle(exception, reporter, settings.Verbose);
         }
+    }
+
+    /// <summary>
+    /// The parse errors to show. A token the parser didn't recognise may be a value typed on the wrong command (for example a secret),
+    /// so the parser's errors that repeat it are replaced by errors that only name the clearly long option names among those tokens.
+    /// </summary>
+    internal static IReadOnlyList<string> GetErrorMessages(ParseResult parseResult)
+    {
+        string[] unmatched = parseResult.UnmatchedTokens.Where(token => token.Length > 0).ToArray();
+
+        // The parser quotes the token in its error for each unmatched token; any other error that quotes one is dropped too, rather than repeat it
+        var messages = parseResult.Errors
+            .Select(error => error.Message)
+            .Where(message => unmatched.Any(token => message.Contains($"'{token}'", StringComparison.Ordinal)) is false)
+            .ToList();
+
+        List<string> names = unmatched.Select(OptionTokens.GetSafeName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count > 0)
+        {
+            messages.Add($"Unrecognized option{(names.Count == 1 ? string.Empty : "s")} {string.Join(", ", names)}.");
+        }
+
+        int unnamed = unmatched.Count(token => OptionTokens.GetSafeName(token) is null);
+        if (unnamed > 0)
+        {
+            messages.Add(unnamed == 1
+                ? "Unrecognized command or argument (not repeated, as it may be a value)."
+                : $"{unnamed} unrecognized commands or arguments (not repeated, as they may be values).");
+        }
+
+        return messages;
     }
 
     /// <summary>

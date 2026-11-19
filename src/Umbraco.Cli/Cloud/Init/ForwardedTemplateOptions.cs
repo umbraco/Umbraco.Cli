@@ -1,6 +1,5 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
-using System.Text.RegularExpressions;
 using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Cloud.Init;
@@ -9,10 +8,8 @@ namespace Umbraco.Cli.Cloud.Init;
 /// The options <c>umbraco cloud init</c> forwards to <c>dotnet new umbraco</c>: only the tokens after the first <c>--</c>.
 /// A token given before <c>--</c> may be a value typed on the wrong command (for example a secret), so it's never forwarded, and an error only names it when it's clearly a long option name.
 /// </summary>
-internal static partial class ForwardedTemplateOptions
+internal static class ForwardedTemplateOptions
 {
-    private const int MaxSafeNameLength = 40;
-
     private const string Example = "Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite.";
 
     private const string PrepareHint = "To prepare an existing Umbraco project, use umbraco cloud prepare --project <path>.";
@@ -44,7 +41,7 @@ internal static partial class ForwardedTemplateOptions
 
         foreach (string value in forwarded)
         {
-            string name = CutAtSeparator(value);
+            string name = OptionTokens.GetName(value);
             if (ReservedOptions.Contains(name, StringComparer.Ordinal))
             {
                 throw new UsageException(
@@ -56,23 +53,9 @@ internal static partial class ForwardedTemplateOptions
         return forwarded;
     }
 
-    /// <summary>
-    /// The option name an error message may show for a token given before <c>--</c>, or <see langword="null" /> when it isn't clearly a long option name (it may be a value).
-    /// The token is cut at the first <c>=</c> or <c>:</c>; the rest must be a lowercase long option name of at most 40 characters.
-    /// </summary>
-    internal static string? GetSafeName(string token)
-    {
-        string name = CutAtSeparator(token);
-        return name.Length <= MaxSafeNameLength && SafeNamePattern().IsMatch(name) ? name : null;
-    }
-
-    // \z, not $: $ also matches before a trailing newline
-    [GeneratedRegex(@"^--[a-z][a-z0-9]*(-[a-z0-9]+)*\z")]
-    private static partial Regex SafeNamePattern();
-
     private static UsageException UnknownOptions(IEnumerable<string> tokens)
     {
-        List<string> names = tokens.Select(GetSafeName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        List<string> names = tokens.Select(OptionTokens.GetSafeName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
         // init used to prepare existing projects with --project, which now belongs to prepare
         string? hint = names.Contains("--project", StringComparer.Ordinal) ? PrepareHint : null;
@@ -92,11 +75,5 @@ internal static partial class ForwardedTemplateOptions
         }
 
         return [];
-    }
-
-    private static string CutAtSeparator(string token)
-    {
-        int separator = token.IndexOfAny(['=', ':']);
-        return separator < 0 ? token : token[..separator];
     }
 }

@@ -70,6 +70,63 @@ public class CliApplicationTests
         Assert.That(result.Stdout, Is.Empty);
     }
 
+    [TestCase("cloud", "prepare", "--client-secret", "hunter2")]
+    [TestCase("cloud", "prepare", "--client-secret=hunter2")]
+    [TestCase("cloud", "prepare", "--client-secret:hunter2")]
+    [TestCase("deploy", "init", "--client-secret", "hunter2")]
+    [TestCase("cloud", "deployments", "show", "42", "--client-secret", "hunter2")]
+    public async Task UnrecognizedOption_IsNamedWithoutItsValue(params string[] args)
+    {
+        CliResult result = await CliRunner.RunAsync(args);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unrecognized option --client-secret."));
+        Assert.That(result.Stderr + result.Stdout, Does.Not.Contain("hunter2"));
+    }
+
+    [TestCase("cloud", "prepare", "hunter2")]
+    [TestCase("cloud", "prepare", "-pHunter2")]
+    [TestCase("cloud", "prepare", "--Hunter2")]
+    [TestCase("cloud", "prepare", "--", "hunter2")]
+    [TestCase("--x", "hunter2", "cloud", "init", "--name", "MySite")]
+    [TestCase("cloud", "deployments", "show", "42", "-ohunter2")]
+    public async Task UnrecognizedToken_IsNotRepeated(params string[] args)
+    {
+        CliResult result = await CliRunner.RunAsync(args);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("(not repeated, as it may be a value)").Or.Contain("(not repeated, as they may be values)"));
+        Assert.That(result.Stderr + result.Stdout, Does.Not.Contain("unter2"));
+    }
+
+    [Test]
+    public void GetErrorMessages_NamesOptionsOnceAndCountsTheOtherTokens()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+        ParseResult parseResult = application.Parse(["cloud", "prepare", "--client-secret", "hunter2", "--api-key=secret", "--client-secret", "hunter3"]);
+
+        IReadOnlyList<string> messages = CliApplication.GetErrorMessages(parseResult);
+
+        Assert.That(messages, Is.EqualTo(new[]
+        {
+            "Unrecognized options --client-secret, --api-key.",
+            "2 unrecognized commands or arguments (not repeated, as they may be values).",
+        }));
+    }
+
+    [Test]
+    public void GetErrorMessages_KeepsOtherErrors()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+        ParseResult parseResult = application.Parse(["cloud", "nonsense"]);
+
+        IReadOnlyList<string> messages = CliApplication.GetErrorMessages(parseResult);
+
+        Assert.That(messages, Has.Count.EqualTo(2));
+        Assert.That(messages[0], Does.Not.Contain("nonsense"));
+        Assert.That(messages[1], Is.EqualTo("Unrecognized command or argument (not repeated, as it may be a value)."));
+    }
+
     [Test]
     public void OptionValueStartingWithAt_IsTakenLiterally()
     {
