@@ -60,7 +60,7 @@ umbraco cloud prepare --add forms
 - `--project`: the project file, or a directory containing it (default: the current directory).
 - `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from.
 - `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
-- Running it again only adds what's missing; when nothing is, it says the project is already prepared. An existing `umbraco-cloud.json` is left unchanged.
+- Running it again only adds what's missing; when nothing is, it says the project is already prepared. When something can't be added (an integration package with no compatible version, or an existing `.umbraco` file that points at another project), it says the project is partly prepared and warns about it. An existing `umbraco-cloud.json` is left unchanged.
 - It restores and builds the project afterwards (`--no-build` to skip the build).
 - When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
 
