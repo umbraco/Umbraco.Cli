@@ -62,7 +62,8 @@ internal sealed class CloudInitCommandHandler
                 "Use --name to name the new Umbraco project."));
 
         var filesWritten = new List<string>();
-        string repositoryRoot = UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, settings.IsGitDeployment, currentDirectory);
+        string repositoryRoot = currentDirectory;
+        UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, settings.IsGitDeployment, repositoryRoot);
         NuGetVersion cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
         string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, settings.IsGitDeployment, settings.TemplateOptions, catalog, filesWritten, cancellationToken);
 

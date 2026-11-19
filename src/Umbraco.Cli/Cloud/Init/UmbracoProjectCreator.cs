@@ -39,10 +39,9 @@ internal sealed partial class UmbracoProjectCreator
     }
 
     /// <summary>
-    /// Validates the project name and the repository root before anything is created.
+    /// Validates the project name and the repository root (the current directory) before anything is created.
     /// </summary>
-    /// <returns>The full path of the repository root.</returns>
-    public static string ValidateTarget(string name, bool excludeGitignore, bool gitDeployment, string repositoryRoot)
+    public static void ValidateTarget(string name, bool excludeGitignore, bool gitDeployment, string repositoryRoot)
     {
         if (NamePattern().IsMatch(name) is false)
         {
@@ -59,8 +58,6 @@ internal sealed partial class UmbracoProjectCreator
                 $"'{repositoryRoot}' already contains {string.Join(", ", conflicts)}.",
                 "Run umbraco cloud init in a directory without these files.");
         }
-
-        return repositoryRoot;
     }
 
     /// <summary>
@@ -97,14 +94,13 @@ internal sealed partial class UmbracoProjectCreator
         List<string> filesWritten,
         CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(repositoryRoot);
         string hive = await EnsureTemplateAsync(templateVersion, cancellationToken);
 
         string relativeProjectDirectory = Path.Combine("src", name);
         string projectDirectory = Path.Combine(repositoryRoot, relativeProjectDirectory);
         _reporter.Info($"Creating the Umbraco {templateVersion} project {name} in {projectDirectory}.");
-        // A development mode given in the template options wins over the --development-mode option
-        string[] developmentModeOptions = templateOptions.Any(option => option is "-dm" or "--development-mode")
+        // A development mode given in the template options (also as -dm=value or -dm:value) wins over the --development-mode option
+        string[] developmentModeOptions = templateOptions.Any(option => OptionTokens.GetName(option) is "-dm" or "--development-mode")
             ? []
             : ["--development-mode", developmentMode == "backoffice" ? "BackofficeDevelopment" : "IDEDevelopment"];
         await _dotnetCli.RunAsync(

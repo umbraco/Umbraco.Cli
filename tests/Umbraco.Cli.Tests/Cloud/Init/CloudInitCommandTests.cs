@@ -70,15 +70,19 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(newProject.SkipWhile(argument => argument != "--development-mode").Skip(1).First(), Is.EqualTo(expected));
     }
 
-    [Test]
-    public async Task New_DevelopmentModeInTemplateOptions_WinsOverTheDefault()
+    [TestCase("-dm", "BackofficeDevelopment")]
+    [TestCase("--development-mode", "BackofficeDevelopment")]
+    [TestCase("--development-mode=BackofficeDevelopment")]
+    [TestCase("--development-mode:BackofficeDevelopment")]
+    [TestCase("-dm=BackofficeDevelopment")]
+    public async Task New_DevelopmentModeInTemplateOptions_WinsOverTheDefault(params string[] templateOptions)
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--", "-dm", "BackofficeDevelopment");
+        CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", "--", .. templateOptions]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
-        Assert.That(newProject, Does.Not.Contain("--development-mode"));
-        Assert.That(newProject[^2..], Is.EqualTo(new[] { "-dm", "BackofficeDevelopment" }));
+        Assert.That(newProject[..^templateOptions.Length], Does.Not.Contain("--development-mode"));
+        Assert.That(newProject[^templateOptions.Length..], Is.EqualTo(templateOptions));
     }
 
     [Test]
