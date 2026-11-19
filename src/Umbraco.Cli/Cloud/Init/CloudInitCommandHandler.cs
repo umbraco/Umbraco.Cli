@@ -46,11 +46,13 @@ internal sealed class CloudInitCommandHandler
         CloudReadiness.ValidateProductKeys(settings.Add, catalog);
 
         string currentDirectory = _environment.CurrentDirectory;
-        if (HasProjectFile(currentDirectory))
+        // Any project file: init doesn't check whether it's an Umbraco project, which needs a restore, so prepare is only suggested
+        string[] projectFiles = Directory.EnumerateFiles(currentDirectory, "*.csproj").Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (projectFiles.Length > 0)
         {
             throw new UsageException(
-                $"'{currentDirectory}' already contains an Umbraco project.",
-                "Use umbraco cloud prepare to prepare it for Umbraco Cloud, or run umbraco cloud init in another directory.");
+                $"'{currentDirectory}' already contains a project ({string.Join(", ", projectFiles)}).",
+                "If it's an Umbraco project, use umbraco cloud prepare to prepare it for Umbraco Cloud. To create a new Umbraco project, run umbraco cloud init in another directory.");
         }
 
         string name = settings.Name ?? (interactive
@@ -73,8 +75,6 @@ internal sealed class CloudInitCommandHandler
         _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result));
         return ExitCodes.Success;
     }
-
-    private static bool HasProjectFile(string directory) => Directory.EnumerateFiles(directory, "*.csproj").Any();
 
     private async Task<NuGetVersion> ResolveNewVersionAsync(CloudInitSettings settings, bool interactive, CancellationToken cancellationToken)
     {

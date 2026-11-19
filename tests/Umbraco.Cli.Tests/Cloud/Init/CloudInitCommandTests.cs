@@ -259,6 +259,21 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task New_DirectoryWithAnotherProjectFile_DoesNotCallItAnUmbracoProject()
+    {
+        // init doesn't check the project's references, so a class library is refused without being called an Umbraco project
+        File.WriteAllText(Path.Combine(_directory, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("already contains a project (Library.csproj)."));
+        Assert.That(result.Stderr, Does.Contain("If it's an Umbraco project, use umbraco cloud prepare"));
+        Assert.That(result.Stderr, Does.Not.Contain("already contains an Umbraco project"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
     public async Task New_DirectoryWithAProjectFile_Interactive_FailsBeforeAnyPrompt()
     {
         _environment.IsInputRedirected = false;
