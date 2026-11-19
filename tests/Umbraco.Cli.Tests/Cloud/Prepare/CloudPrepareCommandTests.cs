@@ -150,7 +150,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task PartlyPrepared_SaysPrepared()
+    public async Task SomethingMissing_SaysPrepared()
     {
         CreateExistingProject(CloudPackages);
 
@@ -173,6 +173,41 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
 
         Assert.That(second.ExitCode, Is.EqualTo(ExitCodes.Success), second.ToString());
         Assert.That(second.Stdout, Does.Contain("is already prepared for Umbraco Cloud."));
+    }
+
+    [Test]
+    public async Task IntegrationPackageUnavailable_IsPartlyPrepared()
+    {
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        CliResult first = await RunAsync("cloud", "prepare", "--add", "forms", "--no-build");
+        Assert.That(first.ExitCode, Is.EqualTo(ExitCodes.Success), first.ToString());
+        CreateExistingProject([.. CloudPackages, ("Umbraco.Forms", "17.5.2")]);
+        _nuGet = new FakeNuGetClient()
+            .Add("Umbraco.Cms", "17.0.0", new DateTimeOffset(2025, 11, 27, 0, 0, 0, TimeSpan.Zero))
+            .Add("Umbraco.Forms.Deploy", "18.0.1");
+
+        CliResult second = await RunAsync("cloud", "prepare", "--add", "forms", "--no-build");
+
+        Assert.That(second.ExitCode, Is.EqualTo(ExitCodes.Success), second.ToString());
+        Assert.That(second.Stdout, Does.StartWith("Partly prepared ").And.Contain("Skipped Umbraco.Forms.Deploy"));
+        Assert.That(second.Stdout, Does.Not.Contain("already prepared"));
+    }
+
+    [Test]
+    public async Task DotUmbracoPointingElsewhere_IsPartlyPrepared()
+    {
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        CliResult first = await RunAsync("cloud", "prepare", "--deployment-type", "git", "--no-build");
+        Assert.That(first.ExitCode, Is.EqualTo(ExitCodes.Success), first.ToString());
+        CreateExistingProject(CloudPackages);
+        string dotUmbraco = Path.Combine(_directory, ".umbraco");
+        File.WriteAllText(dotUmbraco, File.ReadAllText(dotUmbraco).Replace("Site.csproj", "Other.csproj", StringComparison.Ordinal));
+
+        CliResult second = await RunAsync("cloud", "prepare", "--deployment-type", "git", "--no-build");
+
+        Assert.That(second.ExitCode, Is.EqualTo(ExitCodes.Success), second.ToString());
+        Assert.That(second.Stderr, Does.Contain("it was left unchanged"));
+        Assert.That(second.Stdout, Does.StartWith("Partly prepared "));
     }
 
     [Test]

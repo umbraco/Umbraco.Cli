@@ -11,15 +11,15 @@ internal static class CloudInitText
 {
     public static string FormatPhase(LifecyclePhase phase) => phase == LifecyclePhase.EndOfLife ? "end-of-life" : phase.ToString().ToLowerInvariant();
 
-    public static string Format(CloudInitResult result)
+    /// <summary>
+    /// Formats the result as text: a headline, what was added and written, and the next steps.
+    /// </summary>
+    /// <param name="result">The result of the command.</param>
+    /// <param name="dotUmbracoLeftUnchanged">Whether <c>prepare</c> left an existing <c>.umbraco</c> file unchanged that points at another project (with a warning).</param>
+    public static string Format(CloudInitResult result, bool dotUmbracoLeftUnchanged = false)
     {
         var text = new StringBuilder();
-        bool alreadyPrepared = result.Created is false && result.FilesWritten.Count == 0 && result.Packages.All(package => package.Action != "added");
-        text.AppendLine(result.Created
-            ? $"Created the Umbraco project {result.ProjectPath} (Umbraco {result.CmsVersion}) for Umbraco Cloud."
-            : alreadyPrepared
-                ? $"{result.ProjectPath} (Umbraco {result.CmsVersion}) is already prepared for Umbraco Cloud."
-                : $"Prepared {result.ProjectPath} (Umbraco {result.CmsVersion}) for Umbraco Cloud.");
+        text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged));
 
         foreach (CloudInitPackage package in result.Packages)
         {
@@ -80,5 +80,24 @@ internal static class CloudInitText
         }
 
         return text.ToString().TrimEnd();
+    }
+
+    private static string FormatHeadline(CloudInitResult result, bool dotUmbracoLeftUnchanged)
+    {
+        string project = $"{result.ProjectPath} (Umbraco {result.CmsVersion})";
+        if (result.Created)
+        {
+            return $"Created the Umbraco project {project} for Umbraco Cloud.";
+        }
+
+        // "Already prepared" only when nothing was missing: a skipped package or a .umbraco file pointing elsewhere is still missing after this run
+        if (dotUmbracoLeftUnchanged || result.Packages.Any(package => package.Action == "unavailable"))
+        {
+            return $"Partly prepared {project} for Umbraco Cloud: see the warnings.";
+        }
+
+        return result.FilesWritten.Count == 0 && result.Packages.All(package => package.Action == "referenced")
+            ? $"{project} is already prepared for Umbraco Cloud."
+            : $"Prepared {project} for Umbraco Cloud.";
     }
 }

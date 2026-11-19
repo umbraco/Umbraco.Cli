@@ -61,9 +61,19 @@ internal sealed class CloudPrepareCommandHandler
 
         var filesWritten = new List<string>();
         CloudSettingsOutcome settingsOutcome = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, filesWritten, cancellationToken);
-        if (settings.IsGitDeployment && DotUmbracoFile.Ensure(projectPath, message => _reporter.Warning(message)) is string dotUmbraco)
+        bool dotUmbracoLeftUnchanged = false;
+        if (settings.IsGitDeployment)
         {
-            filesWritten.Add(dotUmbraco);
+            // Ensure only warns when it leaves an existing .umbraco file that points at another project
+            string? dotUmbraco = DotUmbracoFile.Ensure(projectPath, message =>
+            {
+                _reporter.Warning(message);
+                dotUmbracoLeftUnchanged = true;
+            });
+            if (dotUmbraco is not null)
+            {
+                filesWritten.Add(dotUmbraco);
+            }
         }
 
         IReadOnlyList<string> missing = GitignoreHints.GetMissing(repositoryRoot);
@@ -75,7 +85,7 @@ internal sealed class CloudPrepareCommandHandler
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, repositoryRoot, settings.NoBuild, cancellationToken);
         var result = CloudInitResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
 
-        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result));
+        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, dotUmbracoLeftUnchanged));
         return ExitCodes.Success;
     }
 
