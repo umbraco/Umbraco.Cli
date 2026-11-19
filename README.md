@@ -4,6 +4,7 @@ A cross-platform command-line tool for Umbraco products and services in developm
 
 ```
 umbraco cloud init
+umbraco cloud prepare
 umbraco cloud deployments upload|deploy|show
 umbraco cloud secrets init|pull
 umbraco deploy init
@@ -25,31 +26,45 @@ To try the latest build of `develop`, install it from the Umbraco pre-releases f
 dotnet tool update --global Umbraco.Cli --prerelease --add-source https://www.myget.org/F/umbracoprereleases/api/v3/index.json
 ```
 
-## Preparing an Umbraco project for Umbraco Cloud
+## Creating a new Umbraco project for Umbraco Cloud
 
-`umbraco cloud init` adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) to an Umbraco project, with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Run it in the project's directory (or use `--project`); Umbraco 17 and later are supported.
-
-```sh
-umbraco cloud init --add forms
-```
-
-`--deployment-type` sets how the project is deployed to Umbraco Cloud: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from (and, for a new project, the Cloud `README.md`).
-
-With `--name`, it first creates a new Umbraco project laid out like a new Cloud project (`src/<name>`, central package management, `.gitignore` files, the Cloud settings and a solution file):
+`umbraco cloud init` creates a new Umbraco project in the current directory, laid out like a new Cloud project (`src/<name>`, central package management, `.gitignore` files, the Cloud settings and a solution file), and adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Create and enter an empty directory first:
 
 ```sh
+mkdir MySite && cd MySite
 umbraco cloud init --name MySite --version lts --add forms -- --development-database-type SQLite
 ```
 
+It refuses to run in a directory that already contains a project file, or files it would create; to prepare an existing Umbraco project, use `umbraco cloud prepare` (see below).
+
+- `--name`: the name of the new Umbraco project (prompted for in an interactive terminal).
+- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from and the Cloud `README.md`.
 - `.gitignore`: the .NET one (`dotnet new gitignore`) at the repository root, which also ignores `.env.umbraco` (see below), and the template's Umbraco-specific one (with the Umbraco Deploy trigger files) in the project; `--exclude-gitignore` creates neither.
 - `--development-mode`: `ide` (default: Production runtime mode, with models as source code, suited to deploying published output) or `backoffice` (as a new Cloud project).
 - `--version`: `latest` (default), `lts`, `rc`, `beta`, `next`, a major (`17`), a major.minor (`17.2`) or an exact version. It warns about versions that only receive security fixes and refuses end-of-life versions (unless `--allow-end-of-life`).
 - `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
-- Options after `--` are passed to `dotnet new umbraco`; the Umbraco.Templates version is installed in the CLI's own template store, so your installed templates don't change.
+- Options for `dotnet new umbraco` must come after `--` (for example `-- --development-database-type SQLite`); only the tokens after `--` are passed on, and an unknown option before `--` is a usage error that doesn't repeat its value. `-n`/`--name` and `-o`/`--output` can't be passed there: use `--name`, and run the command in the directory to create the project in. The Umbraco.Templates version is installed in the CLI's own template store, so your installed templates don't change.
 - A new `umbraco-cloud.json` gets placeholder Umbraco ID values, so locally the backoffice login works but Umbraco ID login doesn't (Umbraco Cloud environments get their own values through environment variables). The CLI never writes secrets for Umbraco Cloud: Umbraco Cloud provisions them (see [ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md)). An existing `umbraco-cloud.json` is left unchanged.
 - It restores and builds the project afterwards (`--no-build` to skip the build).
 - When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
 - Then optionally run `umbraco deploy init` to configure the environments to transfer content between, and run the project locally once before publishing it, so Umbraco installs and Umbraco Deploy writes the schema (`umbraco/Deploy/Revision`) that is deployed.
+
+## Preparing an existing Umbraco project for Umbraco Cloud
+
+`umbraco cloud prepare` adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) to an existing Umbraco project, with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Run it in the project's directory (or use `--project`); Umbraco 17 and later are supported.
+
+```sh
+umbraco cloud prepare --add forms
+```
+
+- `--project`: the project file, or a directory containing it (default: the current directory).
+- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from.
+- `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
+- Running it again only adds what's missing; when nothing is, it says the project is already prepared. When something can't be added (an integration package with no compatible version, or an existing `.umbraco` file that points at another project), it says the project is partly prepared and warns about it. An existing `umbraco-cloud.json` is left unchanged.
+- It restores and builds the project afterwards (`--no-build` to skip the build).
+- When `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set, it then pulls the local development values from Umbraco Cloud (see below); otherwise its next steps say to run `umbraco cloud secrets init`. A failed pull only gives a warning.
+
+To create a new Umbraco project instead, use `umbraco cloud init --name <name>`.
 
 ## Local development values
 
@@ -190,7 +205,7 @@ umbraco deploy schema show --url https://www.example.com --wait   # the current 
 
 ## Output and exit codes
 
-Results are written to stdout (`-o text`, the default, or `-o json`); progress and diagnostics go to stderr. Live progress is shown in interactive terminals and replaced by plain lines when stderr is redirected, in CI, or with `--no-progress`. `--verbose` adds HTTP requests and error details.
+Results are written to stdout (`-o text`, the default, or `-o json`); progress and diagnostics go to stderr. Live progress is shown in interactive terminals and replaced by plain lines when stderr is redirected, in CI, or with `--no-progress`. `--verbose` adds HTTP requests and error details. Short options take their value as a separate token or after `=` or `:` (`-o json`, `-o=json`), never attached (`-ojson`), and response files (`@file`) aren't supported.
 
 | Exit code | Meaning |
 |---|---|

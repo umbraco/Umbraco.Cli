@@ -10,15 +10,13 @@ internal static class CloudInitCommand
 {
     public static Command Create(Func<IServiceProvider> services)
     {
-        var project = new Option<string>("--project") { Description = "The Umbraco project to prepare: its project file, or a directory containing it (default: the current directory)." };
         var deploymentType = new Option<string>("--deployment-type")
         {
             Description = "How the project is deployed to Umbraco Cloud: artifact (published output, the default) or git (source code, with the .umbraco file and README.md of a Cloud repository).",
             DefaultValueFactory = _ => "artifact",
             HelpName = "artifact|git",
         }.AcceptOnlyFromAmong("artifact", "git");
-        var name = new Option<string>("--name", "-n") { Description = $"Create a new Umbraco project with this name first (laid out like the Cloud scaffold)." };
-        var output = new Option<string>("--output") { Description = "The repository root to create the new Umbraco project in (default: the current directory)." };
+        var name = new Option<string>("--name", "-n") { Description = "The name of the new Umbraco project." };
         var version = new Option<string>("--version") { Description = "The Umbraco version of the new project: latest (default), lts, rc, beta, next, a major (17), a major.minor (17.2) or an exact version.", HelpName = "version" };
         var developmentMode = new Option<string>("--development-mode")
         {
@@ -36,12 +34,10 @@ internal static class CloudInitCommand
             Arity = ArgumentArity.ZeroOrMore,
         };
 
-        var command = new Command("init", "Prepare an Umbraco project for Umbraco Cloud, creating it first when --name is given.")
+        var command = new Command("init", "Create a new Umbraco project for Umbraco Cloud, laid out like the Cloud scaffold.")
         {
-            project,
             deploymentType,
             name,
-            output,
             version,
             developmentMode,
             excludeGitignore,
@@ -54,12 +50,11 @@ internal static class CloudInitCommand
 
         command.SetAction((parseResult, cancellationToken) =>
         {
+            IReadOnlyList<string> forwardedTemplateOptions = ForwardedTemplateOptions.Get(parseResult, templateOptions);
             var settings = new CloudInitSettings
             {
-                Project = parseResult.GetValue(project),
                 DeploymentType = parseResult.GetValue(deploymentType) ?? "artifact",
                 Name = parseResult.GetValue(name),
-                Output = parseResult.GetValue(output),
                 Version = parseResult.GetValue(version),
                 DevelopmentMode = parseResult.GetValue(developmentMode),
                 ExcludeGitignore = parseResult.GetValue(excludeGitignore),
@@ -67,7 +62,7 @@ internal static class CloudInitCommand
                 AllowEndOfLife = parseResult.GetValue(allowEndOfLife),
                 NoBuild = parseResult.GetValue(noBuild),
                 NonInteractive = parseResult.GetValue(nonInteractive),
-                TemplateOptions = parseResult.GetValue(templateOptions) ?? [],
+                TemplateOptions = forwardedTemplateOptions,
             };
 
             return services().GetRequiredService<CloudInitCommandHandler>().HandleAsync(settings, cancellationToken);

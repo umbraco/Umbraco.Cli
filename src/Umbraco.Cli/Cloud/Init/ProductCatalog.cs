@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// The packages <c>umbraco cloud init</c> installs: the required packages, the Products and their Integration packages.
+/// The packages <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c> install: the required packages, the Products and their Integration packages.
 /// </summary>
 internal sealed class ProductCatalog
 {

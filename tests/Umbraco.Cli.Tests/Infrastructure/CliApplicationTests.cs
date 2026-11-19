@@ -59,6 +59,99 @@ public class CliApplicationTests
     }
 
     [Test]
+    public async Task AttachedShortOptionValue_IsRefused()
+    {
+        // POSIX bundling is off: -ojson isn't split into -o json
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42", "-ojson");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Run with --help for usage."));
+        Assert.That(result.Stderr, Does.Not.Contain("No Umbraco Cloud project ID was specified."));
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
+    [TestCase("cloud", "prepare", "--client-secret", "hunter2")]
+    [TestCase("cloud", "prepare", "--client-secret=hunter2")]
+    [TestCase("cloud", "prepare", "--client-secret:hunter2")]
+    [TestCase("deploy", "init", "--client-secret", "hunter2")]
+    [TestCase("cloud", "deployments", "show", "42", "--client-secret", "hunter2")]
+    public async Task UnrecognizedOption_IsNamedWithoutItsValue(params string[] args)
+    {
+        CliResult result = await CliRunner.RunAsync(args);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Unrecognized option --client-secret."));
+        Assert.That(result.Stderr + result.Stdout, Does.Not.Contain("hunter2"));
+    }
+
+    [TestCase("cloud", "prepare", "hunter2")]
+    [TestCase("cloud", "prepare", "-pHunter2")]
+    [TestCase("cloud", "prepare", "--Hunter2")]
+    [TestCase("cloud", "prepare", "--", "hunter2")]
+    [TestCase("--x", "hunter2", "cloud", "init", "--name", "MySite")]
+    [TestCase("cloud", "deployments", "show", "42", "-ohunter2")]
+    public async Task UnrecognizedToken_IsNotRepeated(params string[] args)
+    {
+        CliResult result = await CliRunner.RunAsync(args);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("(not repeated, as it may be a value)").Or.Contain("(not repeated, as they may be values)"));
+        Assert.That(result.Stderr + result.Stdout, Does.Not.Contain("unter2"));
+    }
+
+    [Test]
+    public void GetErrorMessages_NamesOptionsOnceAndCountsTheOtherTokens()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+        ParseResult parseResult = application.Parse(["cloud", "prepare", "--client-secret", "hunter2", "--api-key=secret", "--client-secret", "hunter3"]);
+
+        IReadOnlyList<string> messages = CliApplication.GetErrorMessages(parseResult);
+
+        Assert.That(messages, Is.EqualTo(new[]
+        {
+            "Unrecognized options --client-secret, --api-key.",
+            "2 unrecognized commands or arguments (not repeated, as they may be values).",
+        }));
+    }
+
+    [Test]
+    public void GetErrorMessages_KeepsOtherErrors()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+        ParseResult parseResult = application.Parse(["cloud", "nonsense"]);
+
+        IReadOnlyList<string> messages = CliApplication.GetErrorMessages(parseResult);
+
+        Assert.That(messages, Has.Count.EqualTo(2));
+        Assert.That(messages[0], Does.Not.Contain("nonsense"));
+        Assert.That(messages[1], Is.EqualTo("Unrecognized command or argument (not repeated, as it may be a value)."));
+    }
+
+    [Test]
+    public void OptionValueStartingWithAt_IsTakenLiterally()
+    {
+        // Response files are off: @file is a value, not a file whose contents are spliced in
+        string responseFile = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}.rsp");
+        File.WriteAllText(responseFile, "--help");
+        try
+        {
+            var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+            ParseResult existing = application.Parse(["cloud", "deployments", "show", "--environment", $"@{responseFile}"]);
+            ParseResult missing = application.Parse(["cloud", "deployments", "show", "--environment", "@something"]);
+
+            Assert.That(existing.Errors, Is.Empty);
+            Assert.That(existing.GetValue<string>("--environment"), Is.EqualTo($"@{responseFile}"));
+            Assert.That(missing.Errors, Is.Empty);
+            Assert.That(missing.GetValue<string>("--environment"), Is.EqualTo("@something"));
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
+    [Test]
     public async Task MissingCredentials_ReturnsUsageExitCodeWithHint()
     {
         CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42");

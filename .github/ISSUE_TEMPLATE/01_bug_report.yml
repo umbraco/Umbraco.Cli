@@ -23,6 +23,7 @@ body:
       label: "Which command is this about?"
       options:
         - umbraco cloud init
+        - umbraco cloud prepare
         - umbraco cloud deployments
         - umbraco deploy init
         - umbraco deploy schema
