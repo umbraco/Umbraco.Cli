@@ -455,6 +455,155 @@ public class CloudCommandsTests
         Assert.That(result.Stderr, Does.Not.Contain("key-1"));
     }
 
+    [Test]
+    public async Task Artifacts_ListsTheFirstPageAsATableWithAHintAboutTheRest()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "projectId": "00000000-0000-0000-0000-000000000001",
+              "data": [
+                { "artifactId": "a-2", "fileName": "site.zip", "blobUrl": "https://blob/a-2?sig=secret", "fileSize": 2097152, "createdUtc": "2026-11-19T09:14:00Z", "description": "Release\n1.4", "version": "1.4.0", "detectedDeploymentType": "ArtifactDeployment" },
+                { "artifactId": "a-1", "fileName": "src.zip", "fileSize": 512, "createdUtc": "2026-11-18T16:02:00Z", "detectedDeploymentType": "GitDeployment" }
+              ],
+              "totalItems": 5, "skippedItems": 0, "takenItems": 2
+            }
+            """);
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.PathAndQuery, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts?skip=0&take=20"));
+        Assert.That(result.Stdout.ReplaceLineEndings("\n").Trim(), Is.EqualTo("""
+            ID   Created (UTC)     Size    Type      Version  Description
+            a-2  19-11-2026 09:14  2.0 MB  artifact  1.4.0    Release 1.4
+            a-1  18-11-2026 16:02  512 B   git       -        -
+            Showing 1-2 of 5 artifacts. Use --skip and --take, or --all, to see others.
+            """));
+        Assert.That(result.Stdout, Does.Not.Contain("secret"));
+    }
+
+    [Test]
+    public async Task Artifacts_Json_WritesThePageWithoutBlobUrls()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "projectId": "00000000-0000-0000-0000-000000000001", "data": [{ "artifactId": "a-3", "blobUrl": "https://blob/a-3?sig=secret", "fileSize": 3 }], "totalItems": 3, "skippedItems": 2, "takenItems": 1 }
+            """);
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--skip", "2", "--take", "1", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?skip=2&take=1"));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["totalItems"]!.GetValue<int>(), Is.EqualTo(3));
+        Assert.That(json["skippedItems"]!.GetValue<int>(), Is.EqualTo(2));
+        Assert.That(json["artifacts"]![0]!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-3"));
+        Assert.That(result.Stdout, Does.Not.Contain("blobUrl").And.Not.Contain("secret"));
+    }
+
+    [Test]
+    public async Task Artifacts_All_GetsEveryPage()
+    {
+        string firstPage = string.Join(",", Enumerable.Range(1, PagingSettings.AllPageSize).Select(index => $$"""{ "artifactId": "a-{{index}}", "fileSize": 1 }"""));
+        _handler
+            .Respond(HttpStatusCode.OK, $$"""{ "data": [{{firstPage}}], "totalItems": {{PagingSettings.AllPageSize + 1}} }""")
+            .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "artifactId": "a-last", "fileSize": 1 }], "totalItems": {{PagingSettings.AllPageSize + 1}} }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--all", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Select(request => request.Uri.Query), Is.EqualTo(new[] { "?skip=0&take=100", "?skip=100&take=100" }));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["artifacts"]!.AsArray(), Has.Count.EqualTo(PagingSettings.AllPageSize + 1));
+        Assert.That(json["takenItems"]!.GetValue<int>(), Is.EqualTo(PagingSettings.AllPageSize + 1));
+    }
+
+    [Test]
+    public async Task Artifacts_NoneUploaded_SaysSo()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("No artifacts have been uploaded to this project."));
+    }
+
+    [TestCase("--all", "--take", "5")]
+    [TestCase("--all", "--skip", "5")]
+    [TestCase("--take", "0")]
+    [TestCase("--skip", "-1")]
+    public async Task Artifacts_InvalidPaging_ReturnsUsageExitCode(params string[] pagingArguments)
+    {
+        CliResult result = await RunAsync(["cloud", "deployments", "artifacts", .. pagingArguments]);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task List_ListsTheDeploymentsAsATable()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "projectId": "00000000-0000-0000-0000-000000000001",
+              "data": [
+                { "id": "d0000000-0000-0000-0000-000000000002", "artifactId": "a-2", "targetEnvironmentAlias": "live", "state": "InProgress", "createdUtc": "2026-11-19T09:14:00Z" },
+                { "id": "d0000000-0000-0000-0000-000000000001", "targetEnvironmentAlias": "stage", "state": "Completed", "createdUtc": "2026-11-18T16:02:00Z", "completedUtc": "2026-11-18T16:05:30Z" }
+              ],
+              "totalItems": 2, "skippedItems": 0, "takenItems": 2
+            }
+            """);
+
+        CliResult result = await RunAsync("cloud", "deployments", "list");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.PathAndQuery, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=20"));
+        string[] lines = result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n');
+        Assert.That(lines[0], Does.StartWith("ID").And.Contains("Environment").And.Contains("State").And.EndWith("Artifact"));
+        Assert.That(lines[1], Does.StartWith("d0000000-0000-0000-0000-000000000002  live").And.Contains("InProgress").And.Contains("19-11-2026 09:14").And.EndWith("a-2"));
+        Assert.That(lines[2], Does.StartWith("d0000000-0000-0000-0000-000000000001  stage").And.Contains("Completed").And.EndWith("-"));
+        Assert.That(lines[2], Does.Not.Contain("16:05"));
+        Assert.That(lines[3], Is.EqualTo("2 deployments."));
+    }
+
+    [Test]
+    public async Task List_EnvironmentAndPaging_AreSentAndWrittenAsJson()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "projectId": "00000000-0000-0000-0000-000000000001", "data": [{ "id": "d0000000-0000-0000-0000-000000000003", "artifactId": "a-3", "targetEnvironmentAlias": "live", "state": "Failed" }], "totalItems": 9, "skippedItems": 5, "takenItems": 1 }
+            """);
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "live", "--skip", "5", "--take", "1", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?skip=5&take=1&targetEnvironmentAlias=live"));
+        JsonNode deployment = JsonNode.Parse(result.Stdout)!["deployments"]![0]!;
+        Assert.That(deployment["deploymentId"]!.GetValue<string>(), Is.EqualTo("d0000000-0000-0000-0000-000000000003"));
+        Assert.That(deployment["artifactId"]!.GetValue<string>(), Is.EqualTo("a-3"));
+        Assert.That(deployment["environmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
+        Assert.That(deployment["deploymentState"]!.GetValue<string>(), Is.EqualTo("Failed"));
+    }
+
+    [Test]
+    public async Task List_NoneToTheEnvironment_SaysSo()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "live");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Umbraco Cloud has no deployments to live for this project. Only deployments started through the CI/CD API are listed."));
+    }
+
+    [Test]
+    public async Task List_AllWithTake_ReturnsUsageExitCode()
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "list", "--all", "--take", "5");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
     /// <summary>
     /// Creates a git repository with an Umbraco project in <c>src/Site</c> (project ID <c>00000000-0000-0000-0000-000000000008</c>), and a <c>.umbraco</c> file for a Git deployment.
     /// </summary>

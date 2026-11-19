@@ -17,6 +17,11 @@ internal interface ICloudApiClient
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets a page of the Artifacts uploaded to the project, newest first, without their blob URLs.
+    /// </summary>
+    Task<ArtifactPage> ListArtifactsAsync(CloudCredentials credentials, int skip, int take, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Starts a Deployment of an Artifact to an Environment (never retried, as a retry could queue a second Deployment).
     /// </summary>
     Task<DeploymentResponse> StartDeploymentAsync(CloudCredentials credentials, StartDeploymentRequest request, CancellationToken cancellationToken);
@@ -25,6 +30,11 @@ internal interface ICloudApiClient
     /// Gets the status of a Deployment, retrying transient failures. When <c>lastModifiedUtc</c> is set, only status messages after this time are returned.
     /// </summary>
     Task<DeploymentResponse> GetDeploymentAsync(CloudCredentials credentials, string deploymentId, DateTimeOffset? lastModifiedUtc, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets a page of the Deployments started through the API, newest first (to the Environment with <c>environmentAlias</c>, when set).
+    /// </summary>
+    Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the ID of the latest Deployment started through the API (to the Environment with <c>environmentAlias</c>, when set), or <c>null</c> when there's none.

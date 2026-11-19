@@ -31,6 +31,35 @@ internal static class CloudApiMapping
         DetectedDeploymentType = artifact.DetectedDeploymentType,
     };
 
+    public static ArtifactPage ToArtifactPage(ProjectDeploymentArtifactModelProjectDeploymentPagedResponse page) => new()
+    {
+        ProjectId = page.ProjectId?.ToString(),
+        TotalItems = page.TotalItems ?? 0,
+        SkippedItems = page.SkippedItems ?? 0,
+        TakenItems = page.TakenItems ?? 0,
+        // The blob URL is left out: the public API returns it without a SAS token, so it can't be used to download the Artifact
+        Artifacts = page.Data?.Select(artifact => ToArtifact(artifact) with { BlobUrl = null }).ToList() ?? [],
+    };
+
+    public static DeploymentPage ToDeploymentPage(ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse page) => new()
+    {
+        ProjectId = page.ProjectId?.ToString(),
+        TotalItems = page.TotalItems ?? 0,
+        SkippedItems = page.SkippedItems ?? 0,
+        TakenItems = page.TakenItems ?? 0,
+        Deployments = page.Data?.Select(deployment => new DeploymentSummary
+        {
+            DeploymentId = deployment.Id?.ToString() ?? string.Empty,
+            ArtifactId = deployment.ArtifactId,
+            EnvironmentAlias = deployment.TargetEnvironmentAlias,
+            DeploymentState = deployment.State ?? string.Empty,
+            CreatedUtc = deployment.CreatedUtc,
+            CompletedUtc = deployment.CompletedUtc,
+            ModifiedUtc = deployment.ModifiedUtc,
+            CloudRepositoryUpdated = deployment.CloudRepositoryUpdated ?? false,
+        }).ToList() ?? [],
+    };
+
     public static DeploymentResponse ToDeployment(DeploymentResponseV2 deployment) => new()
     {
         DeploymentId = deployment.DeploymentId?.ToString() ?? string.Empty,

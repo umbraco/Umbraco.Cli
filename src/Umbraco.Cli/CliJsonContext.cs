@@ -16,7 +16,9 @@ namespace Umbraco.Cli;
     UseStringEnumConverter = true,
     WriteIndented = true)]
 [JsonSerializable(typeof(ArtifactResponse))]
+[JsonSerializable(typeof(ArtifactPage))]
 [JsonSerializable(typeof(DeploymentResponse))]
+[JsonSerializable(typeof(DeploymentPage))]
 [JsonSerializable(typeof(InitResult))]
 [JsonSerializable(typeof(CloudInitResult))]
 [JsonSerializable(typeof(SecretsInitResult))]
