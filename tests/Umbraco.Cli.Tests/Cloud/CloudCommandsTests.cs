@@ -274,6 +274,54 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Deploy_DockerImageTagVariable_IsSentWithTheDeployment()
+    {
+        _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = " 17.1.0-rc ";
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode body = JsonNode.Parse(_handler.Requests.Single().BodyText)!;
+        Assert.That(body["dockerImageTag"]!.GetValue<string>(), Is.EqualTo("17.1.0-rc"));
+        Assert.That(result.Stderr, Does.Contain($"Using Docker image tag 17.1.0-rc from {DeployCommandHandler.DockerImageTagVariable}."));
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("  ")]
+    public async Task Deploy_WithoutDockerImageTag_LeavesItOut(string? value)
+    {
+        if (value is not null)
+        {
+            _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = value;
+        }
+
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonObject body = JsonNode.Parse(_handler.Requests.Single().BodyText)!.AsObject();
+        Assert.That(body.ContainsKey("dockerImageTag"), Is.False);
+        Assert.That(result.Stderr, Does.Not.Contain("Docker image tag"));
+    }
+
+    [Test]
+    public async Task Deploy_DockerImageTagInTheLocalEnvironmentFile_IsIgnored()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        await File.WriteAllTextAsync(Path.Combine(_directory, LocalEnvironmentFile.FileName), $"{DeployCommandHandler.DockerImageTagVariable}=from-file\n");
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonObject body = JsonNode.Parse(_handler.Requests.Single().BodyText)!.AsObject();
+        Assert.That(body.ContainsKey("dockerImageTag"), Is.False);
+    }
+
+    [Test]
     public async Task Deploy_File_UploadsFirstAndIncludesArtifactIdInJson()
     {
         string zip = Path.Combine(_directory, "site.zip");

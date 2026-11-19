@@ -18,4 +18,9 @@ internal sealed record StartDeploymentRequest
     public bool SkipPreserveUmbracoCloudJson { get; init; }
 
     public bool RunSchemaExtraction { get; init; } = true;
+
+    /// <summary>
+    /// The Docker image tag the Environment runs the deployed site with, or <c>null</c> to leave it to Umbraco Cloud.
+    /// </summary>
+    public string? DockerImageTag { get; init; }
 }
