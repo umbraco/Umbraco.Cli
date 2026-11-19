@@ -108,6 +108,10 @@ internal sealed class CloudReadiness(
     private async Task<IReadOnlyList<CloudInitPackage>> InstallPackagesAsync(PackagePlan plan, string projectPath, NuGetVersion cmsVersion, CancellationToken cancellationToken)
     {
         var results = new List<CloudInitPackage>();
+
+        // With central package management, 'dotnet package add' only writes the version to Directory.Packages.props when it restores:
+        // with --no-restore it writes it on the PackageReference, which fails the restore with NU1008
+        string[] restoreOption = UsesCentralPackageManagement(projectPath) ? [] : ["--no-restore"];
         foreach (PlannedPackage package in plan.Packages)
         {
             if (package.IsReferenced)
@@ -136,9 +140,6 @@ internal sealed class CloudReadiness(
 
             reporter.Info($"Adding {package.Id} {version}.");
 
-            // With central package management, 'dotnet package add' only writes the version to Directory.Packages.props when it restores:
-            // with --no-restore it writes it on the PackageReference, which fails the restore with NU1008
-            string[] restoreOption = UsesCentralPackageManagement(projectPath) ? [] : ["--no-restore"];
             await dotnetCli.RunAsync(
                 ["package", "add", package.Id, "--version", version.ToNormalizedString(), "--project", projectPath, .. restoreOption],
                 Path.GetDirectoryName(projectPath)!,
