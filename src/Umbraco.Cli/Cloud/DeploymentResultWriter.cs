@@ -13,6 +13,35 @@ internal static class DeploymentResultWriter
     public static int Write(DeploymentResponse deployment, IOutput output, IReporter reporter, DeploymentOutcome expected, TimeProvider timeProvider)
     {
         output.Write(deployment, CliJsonContext.Default.DeploymentResponse, deployment => FormatText(deployment, timeProvider));
+        if (expected == DeploymentOutcome.Swapped)
+        {
+            if (deployment.IsFailed)
+            {
+                reporter.Error($"Deployment {deployment.DeploymentId} wasn't swapped into production.", SlotFailureReasons.Describe(deployment.FailureReason));
+                return ExitCodes.DeploymentFailed;
+            }
+
+            return ExitCodes.Success;
+        }
+
+        if (expected == DeploymentOutcome.Rejected)
+        {
+            // Only a success when production definitely doesn't run this deployment
+            if (deployment.IsCompleted)
+            {
+                reporter.Error($"A swap was carried out before the reject; deployment {deployment.DeploymentId} is live.");
+                return ExitCodes.Error;
+            }
+
+            if (deployment.IsFailed && SlotFailureReasons.LeavesPreviousDeploymentLive(deployment.FailureReason) is false)
+            {
+                reporter.Error($"Deployment {deployment.DeploymentId} wasn't rejected.", SlotFailureReasons.Describe(deployment.FailureReason));
+                return ExitCodes.Error;
+            }
+
+            return ExitCodes.Success;
+        }
+
         if (deployment.IsFailed)
         {
             reporter.Error($"Deployment {deployment.DeploymentId} failed.", "See the status messages above, or run 'umbraco cloud deployments show' with the deployment ID.");

@@ -5,7 +5,7 @@ A cross-platform command-line tool for Umbraco products and services in developm
 ```
 umbraco cloud init
 umbraco cloud prepare
-umbraco cloud deployments upload|deploy|show
+umbraco cloud deployments upload|deploy|show|swap|reject
 umbraco cloud secrets init|pull
 umbraco deploy init
 umbraco deploy schema deploy|show

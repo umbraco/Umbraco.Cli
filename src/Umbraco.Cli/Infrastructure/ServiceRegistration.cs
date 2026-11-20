@@ -68,6 +68,7 @@ internal static class ServiceRegistration
         services.AddTransient<UploadCommandHandler>();
         services.AddTransient<DeployCommandHandler>();
         services.AddTransient<ShowCommandHandler>();
+        services.AddTransient<SlotDecisionCommandHandler>();
 
         // NuGet and Umbraco releases (the registration API is served gzip-compressed)
         services.AddHttpClient<INuGetClient, NuGetClient>()

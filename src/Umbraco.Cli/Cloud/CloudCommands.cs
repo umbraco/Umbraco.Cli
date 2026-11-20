@@ -7,7 +7,7 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
+/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
 /// </summary>
 internal static class CloudCommands
 {
@@ -18,6 +18,8 @@ internal static class CloudCommands
             CreateUploadCommand(services),
             CreateDeployCommand(services),
             CreateShowCommand(services),
+            CreateSlotDecisionCommand(services, SlotDecision.Swap),
+            CreateSlotDecisionCommand(services, SlotDecision.Reject),
         };
 
         return new Command("cloud", "Work with Umbraco Cloud projects.") { Init.CloudInitCommand.Create(services), Prepare.CloudPrepareCommand.Create(services), deployments, Secrets.SecretsCommands.Create(services) };
@@ -162,6 +164,62 @@ internal static class CloudCommands
                 parseResult.GetValue(environment));
 
             return services().GetRequiredService<ShowCommandHandler>().HandleAsync(settings, cancellationToken);
+        });
+
+        return command;
+    }
+
+    private static Command CreateSlotDecisionCommand(Func<IServiceProvider> services, SlotDecision decision)
+    {
+        Option<string> projectId = CreateProjectIdOption(fromPath: false);
+        Option<string> config = CreateConfigOption(fromPath: false);
+        var environment = new Option<string>("--environment", "-e")
+        {
+            Description = "The alias of the environment whose deployment awaits a swap.",
+            Required = true,
+        };
+        var deploymentId = new Option<string>("--deployment-id")
+        {
+            Description = decision == SlotDecision.Swap
+                ? "Only swap if this is the deployment awaiting a swap (for pipelines: swap only what was checked)."
+                : "Only reject if this is the deployment awaiting a swap.",
+        };
+        var noWait = new Option<bool>("--no-wait")
+        {
+            Description = decision == SlotDecision.Swap ? "Return as soon as the swap has been accepted." : "Return as soon as the reject has been accepted.",
+        };
+        Option<TimeSpan> timeout = CreateTimeoutOption();
+
+        Command command = decision == SlotDecision.Swap
+            ? new Command("swap", "Swap the deployment awaiting a swap on an environment into production.")
+            : new Command("reject", "Reject the deployment awaiting a swap on an environment; production is unchanged.");
+        command.Options.Add(projectId);
+        command.Options.Add(config);
+        command.Options.Add(environment);
+        command.Options.Add(deploymentId);
+        command.Options.Add(noWait);
+        command.Options.Add(timeout);
+
+        // Rejecting leaves production as it is, so only swapping is confirmed
+        Option<bool>? nonInteractive = null;
+        if (decision == SlotDecision.Swap)
+        {
+            nonInteractive = new Option<bool>("--non-interactive") { Description = "Never ask for confirmation (it's only asked in an interactive terminal)." };
+            command.Options.Add(nonInteractive);
+        }
+
+        command.SetAction((parseResult, cancellationToken) =>
+        {
+            var settings = new SlotDecisionCommandSettings(
+                parseResult.GetRequiredValue(environment),
+                parseResult.GetValue(deploymentId),
+                parseResult.GetValue(projectId),
+                parseResult.GetValue(config),
+                parseResult.GetValue(noWait),
+                parseResult.GetValue(timeout),
+                nonInteractive is not null && parseResult.GetValue(nonInteractive));
+
+            return services().GetRequiredService<SlotDecisionCommandHandler>().HandleAsync(settings, decision, cancellationToken);
         });
 
         return command;

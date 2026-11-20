@@ -14,4 +14,14 @@ internal enum DeploymentOutcome
     /// Deployed to the deployment slot (<c>deploy --slot</c>): awaiting a swap, or still running; completed means it went to production unchecked.
     /// </summary>
     AwaitingSwap,
+
+    /// <summary>
+    /// Swapped into production (<c>swap</c>): completed, or still being swapped.
+    /// </summary>
+    Swapped,
+
+    /// <summary>
+    /// Rejected (<c>reject</c>): failed in a way that leaves the previous Deployment in production, or still being rejected.
+    /// </summary>
+    Rejected,
 }
