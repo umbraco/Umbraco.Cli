@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using System;
+using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Configuration;
 using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments;
+using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Environments;
 namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item
 {
     /// <summary>
@@ -15,10 +17,20 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     internal partial class WithProjectItemRequestBuilder : BaseRequestBuilder
     {
+        /// <summary>The configuration property</summary>
+        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Configuration.ConfigurationRequestBuilder Configuration
+        {
+            get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Configuration.ConfigurationRequestBuilder(PathParameters, RequestAdapter);
+        }
         /// <summary>The deployments property</summary>
         public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.DeploymentsRequestBuilder Deployments
         {
             get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.DeploymentsRequestBuilder(PathParameters, RequestAdapter);
+        }
+        /// <summary>The environments property</summary>
+        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Environments.EnvironmentsRequestBuilder Environments
+        {
+            get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Environments.EnvironmentsRequestBuilder(PathParameters, RequestAdapter);
         }
         /// <summary>
         /// Instantiates a new <see cref="global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.WithProjectItemRequestBuilder"/> and sets the default values.

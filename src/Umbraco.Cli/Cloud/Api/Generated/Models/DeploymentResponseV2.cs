@@ -12,8 +12,24 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
     internal partial class DeploymentResponseV2 : IParsable
     #pragma warning restore CS1591
     {
+        /// <summary>The artifactId property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? ArtifactId { get; set; }
+#nullable restore
+#else
+        public string ArtifactId { get; set; }
+#endif
         /// <summary>The cloudRepositoryUpdated property</summary>
         public bool? CloudRepositoryUpdated { get; set; }
+        /// <summary>The commitMessage property</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? CommitMessage { get; set; }
+#nullable restore
+#else
+        public string CommitMessage { get; set; }
+#endif
         /// <summary>The completedUtc property</summary>
         public DateTimeOffset? CompletedUtc { get; set; }
         /// <summary>The createdUtc property</summary>
@@ -38,10 +54,24 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
 #else
         public string EnvironmentAlias { get; set; }
 #endif
+        /// <summary>Why a deployment-slot deployment failed, and so which deployment production runs. Null for deployments that did not fail in the deployment slot. Treat a value you do not know like SwapOutcomeUnknown.</summary>
+        public global::Umbraco.Cli.Cloud.Api.Generated.Models.SlotFailureReason? FailureReason { get; set; }
         /// <summary>The modifiedUtc property</summary>
         public DateTimeOffset? ModifiedUtc { get; set; }
         /// <summary>The projectId property</summary>
         public Guid? ProjectId { get; set; }
+        /// <summary>URL of the deployment slot the deployment runs in. Set once the deployment reaches the deployment slot, and kept afterwards.</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public string? SlotUrl { get; set; }
+#nullable restore
+#else
+        public string SlotUrl { get; set; }
+#endif
+        /// <summary>When the deployment waiting in the deployment slot expires if it is not swapped. Set once the deployment reaches the deployment slot, and kept afterwards.</summary>
+        public DateTimeOffset? SwapExpiresUtc { get; set; }
+        /// <summary>True once a swap into production has been requested. While the state is AwaitingSwap it means the swap is underway, and it stays true after the deployment ends.</summary>
+        public bool? SwapRequested { get; set; }
         /// <summary>
         /// Creates a new instance of the appropriate class based on discriminator value
         /// </summary>
@@ -60,15 +90,21 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
+                { "artifactId", n => { ArtifactId = n.GetStringValue(); } },
                 { "cloudRepositoryUpdated", n => { CloudRepositoryUpdated = n.GetBoolValue(); } },
+                { "commitMessage", n => { CommitMessage = n.GetStringValue(); } },
                 { "completedUtc", n => { CompletedUtc = n.GetDateTimeOffsetValue(); } },
                 { "createdUtc", n => { CreatedUtc = n.GetDateTimeOffsetValue(); } },
                 { "deploymentId", n => { DeploymentId = n.GetGuidValue(); } },
                 { "deploymentState", n => { DeploymentState = n.GetEnumValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentState>(); } },
                 { "deploymentStatusMessages", n => { DeploymentStatusMessages = n.GetCollectionOfObjectValues<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentStatusMessageModel>(global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentStatusMessageModel.CreateFromDiscriminatorValue)?.AsList(); } },
                 { "environmentAlias", n => { EnvironmentAlias = n.GetStringValue(); } },
+                { "failureReason", n => { FailureReason = n.GetEnumValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.SlotFailureReason>(); } },
                 { "modifiedUtc", n => { ModifiedUtc = n.GetDateTimeOffsetValue(); } },
                 { "projectId", n => { ProjectId = n.GetGuidValue(); } },
+                { "slotUrl", n => { SlotUrl = n.GetStringValue(); } },
+                { "swapExpiresUtc", n => { SwapExpiresUtc = n.GetDateTimeOffsetValue(); } },
+                { "swapRequested", n => { SwapRequested = n.GetBoolValue(); } },
             };
         }
         /// <summary>
@@ -78,15 +114,21 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
+            writer.WriteStringValue("artifactId", ArtifactId);
             writer.WriteBoolValue("cloudRepositoryUpdated", CloudRepositoryUpdated);
+            writer.WriteStringValue("commitMessage", CommitMessage);
             writer.WriteDateTimeOffsetValue("completedUtc", CompletedUtc);
             writer.WriteDateTimeOffsetValue("createdUtc", CreatedUtc);
             writer.WriteGuidValue("deploymentId", DeploymentId);
             writer.WriteEnumValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentState>("deploymentState", DeploymentState);
             writer.WriteCollectionOfObjectValues<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentStatusMessageModel>("deploymentStatusMessages", DeploymentStatusMessages);
             writer.WriteStringValue("environmentAlias", EnvironmentAlias);
+            writer.WriteEnumValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.SlotFailureReason>("failureReason", FailureReason);
             writer.WriteDateTimeOffsetValue("modifiedUtc", ModifiedUtc);
             writer.WriteGuidValue("projectId", ProjectId);
+            writer.WriteStringValue("slotUrl", SlotUrl);
+            writer.WriteDateTimeOffsetValue("swapExpiresUtc", SwapExpiresUtc);
+            writer.WriteBoolValue("swapRequested", SwapRequested);
         }
     }
 }

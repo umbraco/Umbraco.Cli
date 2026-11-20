@@ -11,6 +11,8 @@ using System;
 using Umbraco.Cli.Cloud.Api.Generated.Models;
 using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts;
 using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item;
+using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Reject;
+using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Swap;
 namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
 {
     /// <summary>
@@ -23,6 +25,16 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
         public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.ArtifactsRequestBuilder Artifacts
         {
             get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.ArtifactsRequestBuilder(PathParameters, RequestAdapter);
+        }
+        /// <summary>The reject property</summary>
+        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Reject.RejectRequestBuilder Reject
+        {
+            get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Reject.RejectRequestBuilder(PathParameters, RequestAdapter);
+        }
+        /// <summary>The swap property</summary>
+        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Swap.SwapRequestBuilder Swap
+        {
+            get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Swap.SwapRequestBuilder(PathParameters, RequestAdapter);
         }
         /// <summary>Gets an item from the Umbraco.Cli.Cloud.Api.Generated.v2.projects.item.deployments.item collection</summary>
         /// <param name="position">Unique identifier of the item</param>
@@ -41,7 +53,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
         /// </summary>
         /// <param name="pathParameters">Path parameters for the request</param>
         /// <param name="requestAdapter">The request adapter to use to execute the requests.</param>
-        public DeploymentsRequestBuilder(Dictionary<string, object> pathParameters, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/v2/projects/{projectId}/deployments{?includenulldeployments*,skip*,take*,targetEnvironmentAlias*}", pathParameters)
+        public DeploymentsRequestBuilder(Dictionary<string, object> pathParameters, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/v2/projects/{projectId}/deployments{?includeActive*,includenulldeployments*,skip*,take*,targetEnvironmentAlias*}", pathParameters)
         {
         }
         /// <summary>
@@ -49,11 +61,11 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
         /// </summary>
         /// <param name="rawUrl">The raw URL to use for the request builder.</param>
         /// <param name="requestAdapter">The request adapter to use to execute the requests.</param>
-        public DeploymentsRequestBuilder(string rawUrl, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/v2/projects/{projectId}/deployments{?includenulldeployments*,skip*,take*,targetEnvironmentAlias*}", rawUrl)
+        public DeploymentsRequestBuilder(string rawUrl, IRequestAdapter requestAdapter) : base(requestAdapter, "{+baseurl}/v2/projects/{projectId}/deployments{?includeActive*,includenulldeployments*,skip*,take*,targetEnvironmentAlias*}", rawUrl)
         {
         }
         /// <summary>
-        /// Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target.
+        /// Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target. By default only completed and failed deployments are listed; set includeActive to true to also list deployments in progress or awaiting a swap (at most one per environment, which can be swapped or rejected).
         /// </summary>
         /// <returns>A <see cref="global::Umbraco.Cli.Cloud.Api.Generated.Models.ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse"/></returns>
         /// <param name="cancellationToken">Cancellation token to use when cancelling requests</param>
@@ -78,7 +90,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
             return await RequestAdapter.SendAsync<global::Umbraco.Cli.Cloud.Api.Generated.Models.ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse>(requestInfo, global::Umbraco.Cli.Cloud.Api.Generated.Models.ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. NOTE: The &apos;allowAnyTarget&apos; request parameter is deprecated - configure this at the project level using deployment settings instead.
+        /// Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. The 409 names the deployment blocking the environment and whether it is in progress or awaiting a swap; swap or reject it first. NOTE: The &apos;allowAnyTarget&apos; request parameter is deprecated - configure this at the project level using deployment settings instead.
         /// </summary>
         /// <returns>A <see cref="global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentResponseV2"/></returns>
         /// <param name="body">The request body</param>
@@ -109,7 +121,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
             return await RequestAdapter.SendAsync<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentResponseV2>(requestInfo, global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentResponseV2.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target.
+        /// Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target. By default only completed and failed deployments are listed; set includeActive to true to also list deployments in progress or awaiting a swap (at most one per environment, which can be swapped or rejected).
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="requestConfiguration">Configuration for the request such as headers, query parameters, and middleware options.</param>
@@ -128,7 +140,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
             return requestInfo;
         }
         /// <summary>
-        /// Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. NOTE: The &apos;allowAnyTarget&apos; request parameter is deprecated - configure this at the project level using deployment settings instead.
+        /// Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. The 409 names the deployment blocking the environment and whether it is in progress or awaiting a swap; swap or reject it first. NOTE: The &apos;allowAnyTarget&apos; request parameter is deprecated - configure this at the project level using deployment settings instead.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">The request body</param>
@@ -159,11 +171,15 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments
             return new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.DeploymentsRequestBuilder(rawUrl, RequestAdapter);
         }
         /// <summary>
-        /// Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target.
+        /// Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target. By default only completed and failed deployments are listed; set includeActive to true to also list deployments in progress or awaiting a swap (at most one per environment, which can be swapped or rejected).
         /// </summary>
         [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
         internal partial class DeploymentsRequestBuilderGetQueryParameters 
         {
+            #pragma warning disable CS1591
+            [QueryParameter("includeActive")]
+            public bool? IncludeActive { get; set; }
+            #pragma warning restore CS1591
             #pragma warning disable CS1591
             [QueryParameter("includenulldeployments")]
             public bool? Includenulldeployments { get; set; }
