@@ -209,28 +209,24 @@ internal static class CloudCommands
     /// </summary>
     private sealed class PagingOptions(string items)
     {
-        // Nullable, so the validator can tell whether they were given together with --all
-        public Option<int?> Take { get; } = new("--take") { Description = $"The number of {items} to list (default: {PagingSettings.DefaultTake})." };
+        public Option<int?> Take { get; } = new("--take") { Description = $"The number of {items} to list, at most {PagingSettings.MaxTake} (default: {PagingSettings.DefaultTake})." };
 
         public Option<int?> Skip { get; } = new("--skip") { Description = $"The number of {items} to skip (default: 0)." };
-
-        public Option<bool> All { get; } = new("--all") { Description = $"List all {items}." };
 
         public void AddTo(Command command)
         {
             command.Options.Add(Take);
             command.Options.Add(Skip);
-            command.Options.Add(All);
 
             command.Validators.Add(result =>
             {
-                if (result.GetValue(All) && (result.GetValue(Take) is not null || result.GetValue(Skip) is not null))
-                {
-                    result.AddError("--all can't be used with --take or --skip.");
-                }
-                else if (result.GetValue(Take) is < 1)
+                if (result.GetValue(Take) is < 1)
                 {
                     result.AddError("--take must be at least 1.");
+                }
+                else if (result.GetValue(Take) is > PagingSettings.MaxTake)
+                {
+                    result.AddError($"--take can be at most {PagingSettings.MaxTake}; use --skip to page further.");
                 }
                 else if (result.GetValue(Skip) is < 0)
                 {
@@ -240,7 +236,7 @@ internal static class CloudCommands
         }
 
         public PagingSettings GetSettings(ParseResult parseResult)
-            => new(parseResult.GetValue(Skip) ?? 0, parseResult.GetValue(Take) ?? PagingSettings.DefaultTake, parseResult.GetValue(All));
+            => new(parseResult.GetValue(Skip) ?? 0, parseResult.GetValue(Take) ?? PagingSettings.DefaultTake);
     }
 
     /// <summary>

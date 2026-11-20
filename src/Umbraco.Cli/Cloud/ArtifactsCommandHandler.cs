@@ -24,24 +24,19 @@ internal sealed class ArtifactsCommandHandler
     public async Task<int> HandleAsync(ArtifactsCommandSettings settings, CancellationToken cancellationToken)
     {
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
-        ArtifactPage page = await Paging.GetAsync<ArtifactPage, ArtifactResponse>(
-            settings.Paging,
-            (skip, take) => _cloudApiClient.ListArtifactsAsync(credentials, skip, take, cancellationToken),
-            page => page.Artifacts,
-            page => page.TotalItems,
-            (last, all) => last with { TotalItems = Math.Max(last.TotalItems, all.Count), SkippedItems = 0, TakenItems = all.Count, Artifacts = all });
+        ArtifactPage page = await _cloudApiClient.ListArtifactsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, cancellationToken);
 
-        _output.Write(page, CliJsonContext.Default.ArtifactPage, FormatText);
+        _output.Write(page, CliJsonContext.Default.ArtifactPage, result => FormatText(result, settings.Paging));
         return ExitCodes.Success;
     }
 
-    private static string FormatText(ArtifactPage page)
+    private static string FormatText(ArtifactPage page, PagingSettings paging)
     {
         if (page.Artifacts.Count == 0)
         {
             return page.TotalItems == 0
                 ? "No artifacts have been uploaded to this project."
-                : string.Create(CultureInfo.InvariantCulture, $"No artifacts after skipping {page.SkippedItems} (the project has {page.TotalItems}).");
+                : string.Create(CultureInfo.InvariantCulture, $"No artifacts after skipping {paging.Skip} (the project has {page.TotalItems}).");
         }
 
         return TextTable.Format(
@@ -55,7 +50,7 @@ internal sealed class ArtifactsCommandHandler
                     TextTable.Cell(artifact.Version),
                     TextTable.Cell(artifact.Description),
                 }))
-            + Paging.Describe(page.SkippedItems, page.Artifacts.Count, page.TotalItems, "artifact", "artifacts");
+            + Paging.Describe(paging, page.Artifacts.Count, page.TotalItems, "artifact", "artifacts");
     }
 
     /// <summary>

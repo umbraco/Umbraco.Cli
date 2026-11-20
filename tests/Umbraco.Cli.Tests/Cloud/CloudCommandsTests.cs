@@ -477,8 +477,8 @@ public class CloudCommandsTests
             ID   Created (UTC)     Size    Type      Version  Description
             a-2  19-11-2026 09:14  2.0 MB  artifact  1.4.0    Release 1.4
             a-1  18-11-2026 16:02  512 B   git       -        -
-            Showing 1-2 of 5 artifacts. Use --skip and --take, or --all, to see others.
-            """));
+            Showing 1-2 of 5 artifacts. Use --skip 2 to see the next page.
+            """.ReplaceLineEndings("\n")));
         Assert.That(result.Stdout, Does.Not.Contain("secret"));
     }
 
@@ -501,20 +501,51 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task Artifacts_All_GetsEveryPage()
+    public async Task Artifacts_TakeAboveTheMaximum_SaysHowToPage()
     {
-        string firstPage = string.Join(",", Enumerable.Range(1, PagingSettings.AllPageSize).Select(index => $$"""{ "artifactId": "a-{{index}}", "fileSize": 1 }"""));
-        _handler
-            .Respond(HttpStatusCode.OK, $$"""{ "data": [{{firstPage}}], "totalItems": {{PagingSettings.AllPageSize + 1}} }""")
-            .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "artifactId": "a-last", "fileSize": 1 }], "totalItems": {{PagingSettings.AllPageSize + 1}} }""");
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--take", "1000");
 
-        CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--all", "-o", "json");
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--take can be at most 100; use --skip to page further."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Artifacts_ControlCharactersInDescriptions_AreNotWritten()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "data": [{ "artifactId": "a-1", "fileSize": 1, "description": "\u001b[2Jcleared \u001b]8;;https://evil\u0007link", "version": "\u0007" }], "totalItems": 1 }
+            """);
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Select(request => request.Uri.Query), Is.EqualTo(new[] { "?skip=0&take=100", "?skip=100&take=100" }));
-        JsonNode json = JsonNode.Parse(result.Stdout)!;
-        Assert.That(json["artifacts"]!.AsArray(), Has.Count.EqualTo(PagingSettings.AllPageSize + 1));
-        Assert.That(json["takenItems"]!.GetValue<int>(), Is.EqualTo(PagingSettings.AllPageSize + 1));
+        // Not Does.Contain: its culture-sensitive comparison ignores control characters
+        Assert.That(result.Stdout.Where(character => char.IsControl(character) && character is not '\n' and not '\r'), Is.Empty);
+        Assert.That(result.Stdout, Does.Contain("[2Jcleared ]8;;https://evillink"));
+    }
+
+    [Test]
+    public async Task Artifacts_SkipAndTake_HintRepeatsTheTakeAndUsesTheGivenSkip()
+    {
+        // The server leaves skippedItems out, so the hint must use the --skip that was given
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-6", "fileSize": 1 }, { "artifactId": "a-7", "fileSize": 1 }], "totalItems": 10 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--skip", "5", "--take", "2");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n')[^1], Is.EqualTo("Showing 6-7 of 10 artifacts. Use --skip 7 --take 2 to see the next page."));
+    }
+
+    [Test]
+    public async Task Artifacts_LastPage_HasNoNextPageHint()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-21", "fileSize": 1 }], "totalItems": 21, "skippedItems": 20 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--skip", "20");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n')[^1], Is.EqualTo("Showing 21-21 of 21 artifacts."));
     }
 
     [Test]
@@ -528,9 +559,9 @@ public class CloudCommandsTests
         Assert.That(result.Stdout.Trim(), Is.EqualTo("No artifacts have been uploaded to this project."));
     }
 
-    [TestCase("--all", "--take", "5")]
-    [TestCase("--all", "--skip", "5")]
+    [TestCase("--all")]
     [TestCase("--take", "0")]
+    [TestCase("--take", "101")]
     [TestCase("--skip", "-1")]
     public async Task Artifacts_InvalidPaging_ReturnsUsageExitCode(params string[] pagingArguments)
     {
@@ -596,9 +627,21 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task List_AllWithTake_ReturnsUsageExitCode()
+    public async Task List_EmptyEnvironment_IsNoFilter()
     {
-        CliResult result = await RunAsync("cloud", "deployments", "list", "--all", "--take", "5");
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?skip=0&take=20"));
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Umbraco Cloud has no deployments for this project. Only deployments started through the CI/CD API are listed."));
+    }
+
+    [Test]
+    public async Task List_All_IsNotAnOption()
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "list", "--all");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(_handler.Requests, Is.Empty);

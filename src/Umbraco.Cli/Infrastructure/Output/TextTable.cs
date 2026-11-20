@@ -27,8 +27,19 @@ internal static class TextTable
     }
 
     /// <summary>
-    /// Gets a value as a single-line cell: whitespace (including line breaks) is collapsed, and a missing value is <see cref="Empty" />.
+    /// Gets a value as a single-line cell: whitespace (including line breaks) is collapsed, other control characters are dropped, and a missing value is <see cref="Empty" />.
     /// </summary>
+    /// <remarks>
+    /// Values such as artifact descriptions are given by whoever uploaded them, so control characters are dropped to stop escape sequences (clearing the screen, hyperlinks) from reaching the terminal or CI log.
+    /// </remarks>
     public static string Cell(string? value)
-        => string.IsNullOrWhiteSpace(value) ? Empty : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    {
+        string[] words = (value ?? string.Empty)
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => string.Concat(word.Where(character => char.IsControl(character) is false)))
+            .Where(word => word.Length > 0)
+            .ToArray();
+
+        return words.Length == 0 ? Empty : string.Join(' ', words);
+    }
 }

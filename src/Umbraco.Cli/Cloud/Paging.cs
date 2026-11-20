@@ -3,61 +3,43 @@ using System.Globalization;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Which page of a listing to get: <see cref="Take" /> items after <see cref="Skip" />, or every item when <see cref="All" /> is set (<c>--skip</c>, <c>--take</c> and <c>--all</c>).
+/// Which page of a listing to get: <see cref="Take" /> items after <see cref="Skip" /> (<c>--skip</c> and <c>--take</c>).
 /// </summary>
-internal sealed record PagingSettings(int Skip, int Take, bool All)
+internal sealed record PagingSettings(int Skip, int Take)
 {
     public const int DefaultTake = 20;
 
     /// <summary>
-    /// The page size used to get every item with <c>--all</c>.
+    /// The most items <c>--take</c> can get in one request, so a listing can't ask the Umbraco Cloud API for everything at once.
     /// </summary>
-    public const int AllPageSize = 100;
+    public const int MaxTake = 100;
 }
 
 /// <summary>
-/// Gets and describes pages of the Umbraco Cloud listings.
+/// Describes pages of the Umbraco Cloud listings.
 /// </summary>
 internal static class Paging
 {
     /// <summary>
-    /// Gets the page of <paramref name="settings" />, or every page when <see cref="PagingSettings.All" /> is set (merged with <paramref name="merge" />).
+    /// Describes which items of the total were shown, and how to get the next page, from the <c>--skip</c> and <c>--take</c> that were given
+    /// (not the server's <c>skippedItems</c>, which is 0 when the server leaves it out).
     /// </summary>
-    public static async Task<TPage> GetAsync<TPage, TItem>(
-        PagingSettings settings,
-        Func<int, int, Task<TPage>> getPage,
-        Func<TPage, IReadOnlyList<TItem>> items,
-        Func<TPage, int> totalItems,
-        Func<TPage, IReadOnlyList<TItem>, TPage> merge)
+    public static string Describe(PagingSettings paging, int shown, int total, string singular, string plural)
     {
-        if (settings.All is false)
+        if (paging.Skip == 0 && shown >= total)
         {
-            return await getPage(settings.Skip, settings.Take);
+            return string.Create(CultureInfo.InvariantCulture, $"{total} {(total == 1 ? singular : plural)}.");
         }
 
-        List<TItem> all = [];
-        TPage page;
-        do
+        string description = string.Create(CultureInfo.InvariantCulture, $"Showing {paging.Skip + 1}-{paging.Skip + shown} of {total} {plural}.");
+        int next = paging.Skip + shown;
+        if (next >= total)
         {
-            page = await getPage(all.Count, PagingSettings.AllPageSize);
-            all.AddRange(items(page));
-        }
-        // An empty page also ends the loop, should the total change (or be wrong) while paging
-        while (items(page).Count > 0 && all.Count < totalItems(page));
-
-        return merge(page, all);
-    }
-
-    /// <summary>
-    /// Describes which items of the total were shown, and how to see the others.
-    /// </summary>
-    public static string Describe(int skipped, int shown, int total, string singular, string plural)
-    {
-        if (shown < total)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"Showing {skipped + 1}-{skipped + shown} of {total} {plural}. Use --skip and --take, or --all, to see others.");
+            return description;
         }
 
-        return string.Create(CultureInfo.InvariantCulture, $"{total} {(total == 1 ? singular : plural)}.");
+        // Repeat a non-default --take, so the next page has the same size
+        string take = paging.Take == PagingSettings.DefaultTake ? string.Empty : string.Create(CultureInfo.InvariantCulture, $" --take {paging.Take}");
+        return string.Create(CultureInfo.InvariantCulture, $"{description} Use --skip {next}{take} to see the next page.");
     }
 }
