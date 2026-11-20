@@ -360,6 +360,90 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task SwapDeploymentAsync_PostsTheEnvironmentAndGuard()
+    {
+        _handler.Respond(HttpStatusCode.Accepted, """{ "deploymentId": "d0000000-0000-0000-0000-00000000000a", "deploymentState": "AwaitingSwap", "swapRequested": true }""");
+
+        DeploymentResponse deployment = await CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live", DeploymentId = "D0000000-0000-0000-0000-00000000000A" },
+            CancellationToken.None);
+
+        Assert.That(deployment.SwapRequested, Is.True);
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/swap"));
+        JsonNode body = JsonNode.Parse(request.BodyText)!;
+        Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
+        Assert.That(body["deploymentId"]!.GetValue<string>(), Is.EqualTo("d0000000-0000-0000-0000-00000000000a"));
+    }
+
+    [Test]
+    public async Task RejectDeploymentAsync_PostsTheEnvironmentOnly()
+    {
+        _handler.Respond(HttpStatusCode.Accepted, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "AwaitingSwap" }""");
+
+        await CreateClient().RejectDeploymentAsync(Credentials, new SlotDecisionRequest { TargetEnvironmentAlias = "live" }, CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/reject"));
+        JsonNode body = JsonNode.Parse(request.BodyText)!;
+        Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
+        Assert.That(body["deploymentId"], Is.Null);
+    }
+
+    [Test]
+    public void SwapDeploymentAsync_Conflict_ThrowsWithTheApiDetail()
+    {
+        _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live" },
+            CancellationToken.None))!;
+
+        Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Error));
+        Assert.That(exception.Message, Does.Contain("No deployment awaits a swap on live"));
+    }
+
+    [Test]
+    public void SwapDeploymentAsync_ServerError_IsNotRetried()
+    {
+        _handler.Respond(HttpStatusCode.ServiceUnavailable).Respond(HttpStatusCode.Accepted, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001" }""");
+
+        Assert.ThrowsAsync<CloudApiException>(() => CreateClient().SwapDeploymentAsync(Credentials, new SlotDecisionRequest { TargetEnvironmentAlias = "live" }, CancellationToken.None));
+
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void RejectDeploymentAsync_Timeout_MayHaveBeenAccepted()
+    {
+        _handler.Hang();
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => new CloudApiClient(CreateHttpClient(), _timeProvider, Mock.Of<IReporter>()) { RequestTimeout = TimeSpan.FromMilliseconds(50) }.RejectDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live" },
+            CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Contain("to the reject; it may have been accepted anyway"));
+        Assert.That(exception.Hint, Does.Contain("umbraco cloud deployments show -e live"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void SwapDeploymentAsync_DeploymentIdNotAGuid_IsAUsageError()
+    {
+        Assert.ThrowsAsync<UsageException>(() => CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live", DeploymentId = "latest" },
+            CancellationToken.None));
+
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
     public async Task GetDeploymentAsync_ReadsStatesCaseInsensitively()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "inProgress" }""");

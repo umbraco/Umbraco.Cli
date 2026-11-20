@@ -33,6 +33,18 @@ internal interface ICloudApiClient
     Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, bool includeActive, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Swaps the Deployment awaiting a swap on an Environment into production (never retried); it's carried out after this returns.
+    /// </summary>
+    /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when no (or another) Deployment awaits a swap, or a swap is already underway.</exception>
+    Task<DeploymentResponse> SwapDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Rejects the Deployment awaiting a swap on an Environment (never retried); it's carried out after this returns.
+    /// </summary>
+    /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when no (or another) Deployment awaits a swap, or a swap is already underway.</exception>
+    Task<DeploymentResponse> RejectDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets the configuration values and secrets of the project for local development (provisional, see ADR 0010).
     /// </summary>
     /// <exception cref="CloudApiException">Umbraco Cloud doesn't provide them (yet), or rejected the request.</exception>

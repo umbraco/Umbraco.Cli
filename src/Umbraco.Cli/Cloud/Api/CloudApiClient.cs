@@ -159,6 +159,12 @@ internal sealed class CloudApiClient : ICloudApiClient
         return CloudApiMapping.ToDeployment(deployment);
     }
 
+    public Task<DeploymentResponse> SwapDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken)
+        => SendSlotDecisionAsync(credentials, Project(credentials).Deployments.Swap.ToPostRequestInformation(ToBody(request)), "swap", request.TargetEnvironmentAlias, cancellationToken);
+
+    public Task<DeploymentResponse> RejectDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken)
+        => SendSlotDecisionAsync(credentials, Project(credentials).Deployments.Reject.ToPostRequestInformation(ToBody(request)), "reject", request.TargetEnvironmentAlias, cancellationToken);
+
     public async Task<DeploymentResponse> GetDeploymentAsync(CloudCredentials credentials, string deploymentId, DateTimeOffset? lastModifiedUtc, CancellationToken cancellationToken)
     {
         Guid id = ParseId(deploymentId, "deployment ID", "Use the ID of a deployment of the project, as shown when it was started.");
@@ -263,6 +269,45 @@ internal sealed class CloudApiClient : ICloudApiClient
             credentials.ProjectId,
             "project ID",
             $"Use the project ID from the Umbraco Cloud Portal (Configuration > CI/CD Flow), with --project-id or {CloudCredentialsResolver.ProjectIdVariable}.");
+
+    private static SlotDecisionBody ToBody(SlotDecisionRequest request) => new()
+    {
+        TargetEnvironmentAlias = request.TargetEnvironmentAlias,
+        DeploymentId = request.DeploymentId is null ? null : ParseId(request.DeploymentId, "deployment ID", "Use the ID of the deployment awaiting a swap, as shown when it was started."),
+    };
+
+    /// <summary>
+    /// Sends a swap or reject once: like starting a deployment, it's never retried, as a request that reached Umbraco Cloud may have been accepted.
+    /// </summary>
+    private async Task<DeploymentResponse> SendSlotDecisionAsync(CloudCredentials credentials, RequestInformation requestInformation, string decision, string environmentAlias, CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage message = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(message, timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested is false)
+        {
+            throw new CliException(
+                $"Umbraco Cloud didn't respond within {RequestTimeout.TotalSeconds:0} seconds to the {decision}; it may have been accepted anyway.",
+                ExitCodes.Error,
+                $"Run 'umbraco cloud deployments show -e {environmentAlias}' to check.",
+                exception);
+        }
+
+        using HttpResponseMessage ownedResponse = response;
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            ProblemDetails? problem = await TryReadProblemAsync(response, cancellationToken);
+            string detail = (problem?.Detail ?? problem?.Title)?.Trim().TrimEnd('.') ?? $"Umbraco Cloud refused the {decision} (409 Conflict)";
+            throw new CloudApiException(response.StatusCode, $"{detail}.");
+        }
+
+        DeploymentResponseV2 deployment = await ReadAsync(response, DeploymentResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToDeployment(deployment);
+    }
 
     private static Guid ParseId(string value, string name, string hint)
         => Guid.TryParse(value, out Guid id) ? id : throw new UsageException($"'{value}' isn't a valid {name}: Umbraco Cloud IDs are GUIDs.", hint);
