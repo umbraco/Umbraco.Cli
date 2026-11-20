@@ -250,6 +250,35 @@ public class SecretsCommandsTests
     }
 
     [Test]
+    public async Task Pull_ADockerImageTagInTheFile_IsRemoved()
+    {
+        _environment.Variables.Clear();
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        File.WriteAllText(
+            Path.Combine(_directory, LocalEnvironmentFile.FileName),
+            $"{CloudCredentialsResolver.ProjectIdVariable}=00000000-0000-0000-0000-000000000001\n{CloudCredentialsResolver.ApiKeyVariable}=key-1\n{DeployCommandHandler.DockerImageTagVariable}=from-file\n");
+        _handler.Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "secrets", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(ReadSavedFile().ContainsKey(DeployCommandHandler.DockerImageTagVariable), Is.False);
+    }
+
+    [Test]
+    public async Task Init_WithADockerImageTagInTheFile_RemovesIt()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        File.WriteAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName), $"{DeployCommandHandler.DockerImageTagVariable}=from-file\n");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "secrets", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(ReadSavedFile().ContainsKey(DeployCommandHandler.DockerImageTagVariable), Is.False);
+    }
+
+    [Test]
     public async Task Init_RunAgainInteractively_AsksForTheKeyAgainWithTheSavedProjectIdAsDefault()
     {
         _environment.Variables.Clear();

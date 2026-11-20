@@ -475,6 +475,10 @@ $RECYCLE.BIN/
 *.msm
 *.msp
 
+# JetBrains Rider
+*.sln.iml
+.idea/
+
 # Windows shortcuts
 *.lnk
 

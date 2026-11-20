@@ -17,6 +17,7 @@ internal static class CloudApiMapping
         SkipVersionCheck = request.SkipVersionCheck,
         SkipPreserveUmbracoCloudJson = request.SkipPreserveUmbracoCloudJson,
         RunSchemaExtraction = request.RunSchemaExtraction,
+        DockerImageTag = request.DockerImageTag,
     };
 
     public static ArtifactResponse ToArtifact(ProjectDeploymentArtifactModel artifact) => new()
