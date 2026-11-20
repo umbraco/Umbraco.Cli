@@ -69,7 +69,7 @@ internal sealed class SlotDecisionCommandHandler
             // so carry on as if this request had been accepted, giving a re-run pipeline step the same exit code
             deployment = await _cloudApiClient.GetDeploymentAsync(credentials, guard, lastModifiedUtc: null, cancellationToken);
             bool swapUnderway = DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested;
-            if (deployment.IsTerminal is false && swapUnderway is false)
+            if ((deployment.IsTerminal is false && swapUnderway is false) || IsToAnotherEnvironment(deployment, settings.Environment))
             {
                 throw;
             }
@@ -80,7 +80,10 @@ internal sealed class SlotDecisionCommandHandler
         {
             if (settings.NoWait)
             {
-                _reporter.Info($"Run 'umbraco cloud deployments show {deployment.DeploymentId} --wait' to follow it.");
+                // A reject doesn't mark the deployment, so 'show --wait' would stop at once, as it still awaits a swap
+                _reporter.Info(decision == SlotDecision.Swap
+                    ? $"Run 'umbraco cloud deployments show {deployment.DeploymentId} --wait' to follow it."
+                    : $"Run 'umbraco cloud deployments show {deployment.DeploymentId}' to check it.");
             }
             else
             {
@@ -97,6 +100,11 @@ internal sealed class SlotDecisionCommandHandler
             ?? throw new CliException($"No deployment awaits a swap on {environmentAlias}.");
 
         DeploymentResponse deployment = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
+        if (IsToAnotherEnvironment(deployment, environmentAlias))
+        {
+            throw new CliException($"Deployment {deployment.DeploymentId} is to {deployment.EnvironmentAlias}, not {environmentAlias}.");
+        }
+
         if (deployment.IsAwaitingSwap is false)
         {
             throw new CliException($"Deployment {deployment.DeploymentId} to {environmentAlias} isn't awaiting a swap (state: {DescribeState(deployment)}).");
@@ -126,6 +134,12 @@ internal sealed class SlotDecisionCommandHandler
         string described = details.Count == 0 ? string.Empty : $" ({string.Join(", ", details)})";
         return $"Deployment {deployment.DeploymentId}{described} will be swapped into production on {environmentAlias}.";
     }
+
+    /// <summary>
+    /// Gets a value indicating whether the Deployment is to another Environment, so a guard naming it doesn't apply to this one.
+    /// </summary>
+    private static bool IsToAnotherEnvironment(DeploymentResponse deployment, string environmentAlias)
+        => string.IsNullOrEmpty(deployment.EnvironmentAlias) is false && string.Equals(deployment.EnvironmentAlias, environmentAlias, StringComparison.OrdinalIgnoreCase) is false;
 
     private static string DescribeState(DeploymentResponse deployment)
         => DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested ? "being swapped into production" : deployment.DeploymentState;

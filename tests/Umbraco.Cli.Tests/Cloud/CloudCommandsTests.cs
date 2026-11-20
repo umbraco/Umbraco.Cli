@@ -392,8 +392,8 @@ public class CloudCommandsTests
         Assert.That(_handler.Requests, Is.Empty);
     }
 
-    [TestCase(null, "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=1")]
-    [TestCase("live", "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=1&targetEnvironmentAlias=live")]
+    [TestCase(null, "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?includeActive=true&skip=0&take=1")]
+    [TestCase("live", "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?includeActive=true&skip=0&take=1&targetEnvironmentAlias=live")]
     public async Task Show_NoDeploymentId_ShowsTheLatestDeployment(string? environment, string listPath)
     {
         _handler

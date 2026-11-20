@@ -199,6 +199,44 @@ public class SlotDecisionCommandsTests
     }
 
     [Test]
+    public async Task Swap_DeploymentIdOfADeploymentToAnotherEnvironment_ExitsWithTheConflict()
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""")
+            .Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "dev", "deploymentState": "Completed" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No deployment awaits a swap on live."));
+    }
+
+    [Test]
+    public async Task Swap_Interactive_DeploymentIdToAnotherEnvironment_SendsNothing()
+    {
+        Interactive();
+        _handler.Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "dev", "deploymentState": "AwaitingSwap" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"Deployment {DeploymentId} is to dev, not live."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Reject_NoWait_SaysHowToCheckItWithoutWaiting()
+    {
+        _handler.Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap"));
+
+        CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "live", "--no-wait", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments show {DeploymentId}'"));
+        Assert.That(result.Stderr, Does.Not.Contain("--wait").And.Not.Contain("swap -e"));
+    }
+
+    [Test]
     public async Task Swap_ConflictWithoutDeploymentId_ExitsWithError()
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""");

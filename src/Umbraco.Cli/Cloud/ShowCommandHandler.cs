@@ -39,7 +39,7 @@ internal sealed class ShowCommandHandler
 
     private async Task<string> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
-        string? deploymentId = await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: false, cancellationToken);
+        string? deploymentId = await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: true, cancellationToken);
         string target = environmentAlias is null ? string.Empty : $" to {environmentAlias}";
         if (deploymentId is null)
         {

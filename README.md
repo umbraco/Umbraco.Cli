@@ -112,7 +112,7 @@ umbraco cloud deployments deploy --artifact-id "$artifactId" --environment stage
 umbraco cloud deployments show --wait
 ```
 
-- `deployments show` shows the latest deployment (to the environment of `--environment`, when given) unless you pass a deployment ID.
+- `deployments show` shows the latest deployment (to the environment of `--environment`, when given), including one in progress or awaiting a swap, unless you pass a deployment ID.
 - `--path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.
 - A Git deployment needs the `.umbraco` file of your Umbraco Cloud repository at its root, unless you deploy with `--skip-preserve-umbraco-cloud-json`.
