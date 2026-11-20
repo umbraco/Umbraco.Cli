@@ -27,7 +27,7 @@ internal sealed class UploadCommandHandler
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source.Directory);
         ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, requireDotUmbraco: false, cancellationToken);
 
-        _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => $"Artifact {result.ArtifactId} uploaded ({ByteSize.Format(result.FileSize)}).");
+        _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true));
         return ExitCodes.Success;
     }
 }

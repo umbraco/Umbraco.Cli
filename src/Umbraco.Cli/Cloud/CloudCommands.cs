@@ -86,9 +86,16 @@ internal static class CloudCommands
             {
                 result.AddError("Specify only one of --artifact-id, --file or --path.");
             }
-            else if (result.GetValue(artifactId) is not null && result.GetValue(artifact.Type) is not null)
+            else if (result.GetValue(artifactId) is not null)
             {
-                result.AddError("--type can't be used with --artifact-id.");
+                // These only apply to an upload, so they'd be silently ignored when deploying an uploaded artifact
+                foreach (Option option in new Option[] { artifact.Type, artifact.Description, artifact.Version })
+                {
+                    if (result.GetResult(option) is not null)
+                    {
+                        result.AddError($"{option.Name} can't be used with --artifact-id.");
+                    }
+                }
             }
         });
 

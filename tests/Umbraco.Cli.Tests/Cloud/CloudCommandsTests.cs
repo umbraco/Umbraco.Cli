@@ -70,6 +70,77 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Upload_DescriptionAndVersion_AreSentAndShown()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Build 42", "--version", "42");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42): \"Build 42\"."));
+        string body = _handler.Requests.Single().BodyText;
+        Assert.That(body, Does.Contain("name=description").And.Contain("Build 42").And.Contain("name=version").And.Contain("42"));
+    }
+
+    [Test]
+    public async Task Upload_VersionOption_IsTheArtifactVersionNotTheToolVersion()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "version": "42" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--version", "42");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42)."));
+        Assert.That(_handler.Requests.Single().BodyText, Does.Contain("name=version").And.Not.Contain("name=description"));
+    }
+
+    [Test]
+    public async Task Upload_DescriptionOnly_IsShownWithoutAVersion()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Hotfix" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Hotfix");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B): \"Hotfix\"."));
+    }
+
+    [Test]
+    public async Task Deploy_FileWithDescriptionAndVersion_SendsThemWithTheUpload()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
+
+        CliResult result = await RunAsync(
+            "cloud", "deployments", "deploy", "--file", zip, "--description", "Build 42", "--version", "42", "--environment", "dev", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests[0].BodyText, Does.Contain("name=description").And.Contain("Build 42").And.Contain("name=version").And.Contain("42"));
+        Assert.That(result.Stderr, Does.Contain("Artifact a-1 uploaded (version 42): \"Build 42\"."));
+    }
+
+    [TestCase("--description", "Build 42")]
+    [TestCase("--version", "42")]
+    [TestCase("--type", "git")]
+    public async Task Deploy_UploadOptionWithArtifactId_ReturnsUsageExitCode(string option, string value)
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", option, value, "--environment", "dev");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"{option} can't be used with --artifact-id."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
     public async Task Upload_ApiKeyOption_DoesNotExist()
     {
         string zip = Path.Combine(_directory, "site.zip");

@@ -107,7 +107,7 @@ umbraco cloud deployments deploy --path publish --environment dev
 Or upload first and deploy later, for example in separate pipeline jobs. Results are written to stdout (progress and errors to stderr), so `-o json` gives one JSON object to read the artifact ID from:
 
 ```sh
-artifactId=$(umbraco cloud deployments upload --path publish -o json | jq -r .artifactId)
+artifactId=$(umbraco cloud deployments upload --path publish --version "$BUILD_NUMBER" -o json | jq -r .artifactId)
 umbraco cloud deployments deploy --artifact-id "$artifactId" --environment stage --no-wait
 umbraco cloud deployments show --wait
 ```
@@ -117,6 +117,7 @@ umbraco cloud deployments show --wait
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.
 - A Git deployment needs the `.umbraco` file of your Umbraco Cloud repository at its root, unless you deploy with `--skip-preserve-umbraco-cloud-json`.
 - Artifacts can be at most 256 MiB.
+- `--description` and `--version` are stored with the uploaded artifact (by `upload`, and by `deploy` when it uploads), to tell artifacts apart, for example by build number. The result shows what Umbraco Cloud stored. They can't be used with `--artifact-id`, as that artifact is already uploaded.
 - The commit message defaults to the subject of the current git `HEAD` commit; use `--message` to set it.
 - The target must be the left-most or a flexible environment, unless the Cloud project allows deploying to any target (artifact deployments always do). The result shows the artifact ID, so the same artifact can be deployed to another environment with `--artifact-id`:
 
