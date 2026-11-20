@@ -268,7 +268,7 @@ public class CloudApiClientTests
     [Test]
     public void InvalidProjectId_IsAUsageErrorWithoutSendingTheKey()
     {
-        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetLatestDeploymentIdAsync(new CloudCredentials("my-project", "secret-key"), null, CancellationToken.None))!;
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetLatestDeploymentIdAsync(new CloudCredentials("my-project", "secret-key"), null, includeActive: false, CancellationToken.None))!;
 
         Assert.That(exception.Message, Does.Contain("'my-project' isn't a valid project ID"));
         Assert.That(exception.Hint, Does.Contain("CI/CD Flow"));
@@ -307,6 +307,59 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task GetDeploymentAsync_MapsTheSlotFields()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "deploymentId": "d0000000-0000-0000-0000-000000000001",
+              "deploymentState": "Failed",
+              "artifactId": "a-1",
+              "commitMessage": "Add the header",
+              "slotUrl": "https://slot.example",
+              "swapExpiresUtc": "2026-11-20T14:00:00Z",
+              "swapRequested": true,
+              "failureReason": "SwapRolledBack"
+            }
+            """);
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(deployment.CommitMessage, Is.EqualTo("Add the header"));
+        Assert.That(deployment.SlotUrl, Is.EqualTo("https://slot.example"));
+        Assert.That(deployment.SwapExpiresUtc, Is.EqualTo(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
+        Assert.That(deployment.SwapRequested, Is.True);
+        Assert.That(deployment.FailureReason, Is.EqualTo(SlotFailureReasons.SwapRolledBack));
+    }
+
+    [Test]
+    public async Task GetDeploymentAsync_UnknownFailureReason_IsNull()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Failed", "failureReason": "AddedLater" }""");
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.FailureReason, Is.Null);
+        Assert.That(deployment.IsFailed, Is.True);
+    }
+
+    [Test]
+    public async Task GetLatestDeploymentIdAsync_IncludeActive_AsksTheApiForActiveDeployments()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000009" }] }""")
+            .Respond(HttpStatusCode.OK, """{ "data": [] }""");
+        CloudApiClient client = CreateClient();
+
+        string? active = await client.GetLatestDeploymentIdAsync(Credentials, "live", includeActive: true, CancellationToken.None);
+        await client.GetLatestDeploymentIdAsync(Credentials, "live", includeActive: false, CancellationToken.None);
+
+        Assert.That(active, Is.EqualTo("d0000000-0000-0000-0000-000000000009"));
+        Assert.That(_handler.Requests[0].Uri.Query, Does.Contain("includeActive=true"));
+        Assert.That(_handler.Requests[1].Uri.Query, Does.Not.Contain("includeActive"));
+    }
+
+    [Test]
     public async Task GetDeploymentAsync_ReadsStatesCaseInsensitively()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "inProgress" }""");
@@ -332,7 +385,7 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.OK, """{ "data": [] }""");
 
-        await CreateClient().GetLatestDeploymentIdAsync(Credentials, null, CancellationToken.None);
+        await CreateClient().GetLatestDeploymentIdAsync(Credentials, null, includeActive: false, CancellationToken.None);
 
         RecordedRequest request = _handler.Requests.Single();
         Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));

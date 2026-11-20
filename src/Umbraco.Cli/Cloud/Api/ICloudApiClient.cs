@@ -28,8 +28,9 @@ internal interface ICloudApiClient
 
     /// <summary>
     /// Gets the ID of the latest Deployment started through the API (to the Environment with <c>environmentAlias</c>, when set), or <c>null</c> when there's none.
+    /// Only completed and failed Deployments are listed, unless <c>includeActive</c> is set: then the latest can also be in progress or awaiting a swap.
     /// </summary>
-    Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken);
+    Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, bool includeActive, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the configuration values and secrets of the project for local development (provisional, see ADR 0010).

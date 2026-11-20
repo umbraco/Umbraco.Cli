@@ -1,3 +1,4 @@
+using System.Globalization;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -9,9 +10,9 @@ namespace Umbraco.Cli.Cloud;
 /// </summary>
 internal static class DeploymentResultWriter
 {
-    public static int Write(DeploymentResponse deployment, IOutput output, IReporter reporter, DeploymentOutcome expected)
+    public static int Write(DeploymentResponse deployment, IOutput output, IReporter reporter, DeploymentOutcome expected, TimeProvider timeProvider)
     {
-        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, FormatText);
+        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, deployment => FormatText(deployment, timeProvider));
         if (deployment.IsFailed)
         {
             reporter.Error($"Deployment {deployment.DeploymentId} failed.", "See the status messages above, or run 'umbraco cloud deployments show' with the deployment ID.");
@@ -27,14 +28,19 @@ internal static class DeploymentResultWriter
 
         if (deployment.IsAwaitingSwap)
         {
-            string alias = deployment.EnvironmentAlias ?? "<alias>";
-            reporter.Info($"Run 'umbraco cloud deployments swap -e {alias}' to swap it into production, or 'umbraco cloud deployments reject -e {alias}' to reject it.");
+            reporter.Info(SwapOrRejectHint(deployment.EnvironmentAlias ?? "<alias>"));
         }
 
         return ExitCodes.Success;
     }
 
-    private static string FormatText(DeploymentResponse deployment)
+    /// <summary>
+    /// Says how to finish a Deployment awaiting a swap on the Environment with this alias.
+    /// </summary>
+    public static string SwapOrRejectHint(string alias)
+        => $"Run 'umbraco cloud deployments swap -e {alias}' to swap it into production, or 'umbraco cloud deployments reject -e {alias}' to reject it.";
+
+    private static string FormatText(DeploymentResponse deployment, TimeProvider timeProvider)
     {
         string text = $"Deployment {deployment.DeploymentId}";
         if (string.IsNullOrEmpty(deployment.ArtifactId) is false)
@@ -48,11 +54,37 @@ internal static class DeploymentResultWriter
         }
 
         text += $": {deployment.DeploymentState}";
+        if (DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested)
+        {
+            text += " (being swapped into production)";
+        }
+
         if (deployment.IsTerminal && deployment.CreatedUtc is DateTimeOffset created && deployment.CompletedUtc is DateTimeOffset completed && completed >= created)
         {
             text += $" in {Durations.Format(completed - created)}";
         }
 
-        return text + ".";
+        text += ".";
+        if (deployment.IsAwaitingSwap)
+        {
+            if (string.IsNullOrEmpty(deployment.SlotUrl) is false)
+            {
+                text += $"\n  Check it at: {deployment.SlotUrl}";
+            }
+
+            if (deployment.SwapExpiresUtc is DateTimeOffset expires)
+            {
+                DateTimeOffset now = timeProvider.GetUtcNow();
+                string local = TimeZoneInfo.ConvertTime(expires, timeProvider.LocalTimeZone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+                text += expires > now ? $"\n  Expires:     {local} (in {Durations.Format(expires - now)})" : $"\n  Expires:     {local} (expired)";
+            }
+        }
+
+        if (deployment.IsFailed && deployment.FailureReason is not null)
+        {
+            text += $"\n  {SlotFailureReasons.Describe(deployment.FailureReason)}";
+        }
+
+        return text;
     }
 }

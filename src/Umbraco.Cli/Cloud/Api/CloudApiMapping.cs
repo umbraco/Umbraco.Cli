@@ -47,5 +47,12 @@ internal static class CloudApiMapping
         CompletedUtc = deployment.CompletedUtc,
         ModifiedUtc = deployment.ModifiedUtc,
         CloudRepositoryUpdated = deployment.CloudRepositoryUpdated ?? false,
+        ArtifactId = deployment.ArtifactId,
+        CommitMessage = deployment.CommitMessage,
+        SlotUrl = deployment.SlotUrl,
+        SwapExpiresUtc = deployment.SwapExpiresUtc,
+        SwapRequested = deployment.SwapRequested ?? false,
+        // An unknown reason (added to the API after this client was generated) is null, which counts as "may be live" (see SlotFailureReasons)
+        FailureReason = deployment.FailureReason?.ToString(),
     };
 }

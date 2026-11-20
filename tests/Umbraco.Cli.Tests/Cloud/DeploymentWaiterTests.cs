@@ -108,6 +108,22 @@ public class DeploymentWaiterTests
     }
 
     [Test]
+    public async Task WaitAsync_KeepsWaiting_WhileTheSwapIsUnderway()
+    {
+        _api.SetupSequence(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Deployment("AwaitingSwap") with { SwapRequested = true })
+            .ReturnsAsync(Deployment("Completed"));
+
+        DeploymentResponse result = await TestHelpers.TimeAdvancer.RunAsync(
+            CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: true, CancellationToken.None),
+            _timeProvider,
+            DeploymentWaiter.PollInterval);
+
+        Assert.That(result.IsCompleted, Is.True);
+        _api.Verify(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Test]
     public void WaitAsync_Timeout_ThrowsWithTimeoutExitCode()
     {
         _api.Setup(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))

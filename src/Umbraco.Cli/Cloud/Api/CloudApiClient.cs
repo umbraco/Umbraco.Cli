@@ -201,7 +201,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         }
     }
 
-    public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
+    public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, bool includeActive, CancellationToken cancellationToken)
     {
         // Deployments are listed newest first
         RequestInformation requestInformation = Project(credentials).Deployments.ToGetRequestInformation(configuration =>
@@ -209,6 +209,7 @@ internal sealed class CloudApiClient : ICloudApiClient
             configuration.QueryParameters.Skip = 0;
             configuration.QueryParameters.Take = 1;
             configuration.QueryParameters.TargetEnvironmentAlias = string.IsNullOrEmpty(environmentAlias) ? null : environmentAlias;
+            configuration.QueryParameters.IncludeActive = includeActive ? true : null;
         });
 
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);

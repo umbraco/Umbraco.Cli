@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
@@ -18,6 +19,7 @@ public class CloudCommandsTests
     private FakeEnvironment _environment = null!;
     private FakeHttpMessageHandler _handler = null!;
     private Mock<IGit> _git = null!;
+    private FakeTimeProvider? _timeProvider;
     private string _directory = null!;
 
     [SetUp]
@@ -30,6 +32,7 @@ public class CloudCommandsTests
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
         _handler = new FakeHttpMessageHandler();
         _git = new Mock<IGit>();
+        _timeProvider = null;
     }
 
     [TearDown]
@@ -512,6 +515,124 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Deploy_Slot_ShowsWhereToCheckItAndWhenItExpires()
+    {
+        _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero));
+        _timeProvider.SetLocalTimeZone(TimeZoneInfo.Utc);
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.OK, """
+                {
+                  "deploymentId": "d0000000-0000-0000-0000-000000000001",
+                  "environmentAlias": "live",
+                  "deploymentState": "AwaitingSwap",
+                  "createdUtc": "2026-11-20T12:00:00Z",
+                  "slotUrl": "https://slot.example",
+                  "swapExpiresUtc": "2026-11-20T14:00:00Z"
+                }
+                """);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m", "--slot");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("Check it at: https://slot.example"));
+        Assert.That(result.Stdout, Does.Contain("Expires:     2026-11-20 14:00 (in 2h)"));
+    }
+
+    [Test]
+    public async Task Show_AwaitingSwap_PastExpiry_SaysItHasExpired()
+    {
+        _timeProvider = new FakeTimeProvider(new DateTimeOffset(2026, 11, 20, 14, 3, 0, TimeSpan.Zero));
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "AwaitingSwap", "swapExpiresUtc": "2026-11-20T14:00:00Z" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("(expired)"));
+        Assert.That(result.Stdout, Does.Not.Contain("in -"));
+    }
+
+    [Test]
+    public async Task Show_SwapUnderway_SaysItIsBeingSwapped()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "AwaitingSwap", "swapRequested": true }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain(": AwaitingSwap (being swapped into production)."));
+        Assert.That(result.Stderr, Does.Not.Contain("swap -e"));
+    }
+
+    [Test]
+    public async Task Show_FailedWithReason_DescribesWhatProductionRuns()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Failed", "failureReason": "SwapRollbackFailed" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.DeploymentFailed), result.ToString());
+        Assert.That(result.Stdout, Does.Contain(SlotFailureReasons.Describe(SlotFailureReasons.SwapRollbackFailed)));
+    }
+
+    [Test]
+    public async Task Deploy_File_JsonKeepsTheUploadedArtifactId()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending", "artifactId": "a-other" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "--environment", "dev", "--no-wait", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
+    }
+
+    [Test]
+    public async Task Deploy_ArtifactId_JsonIncludesTheArtifactIdFromTheApi()
+    {
+        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending", "artifactId": "a-1", "commitMessage": "m" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "dev", "-m", "m", "--no-wait", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["artifactId"]!.GetValue<string>(), Is.EqualTo("a-1"));
+        Assert.That(json["commitMessage"]!.GetValue<string>(), Is.EqualTo("m"));
+    }
+
+    [Test]
+    public async Task Deploy_ConflictWithADeploymentAwaitingASwap_HintsAtSwapOrReject()
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A deployment is awaiting a swap." }""")
+            .Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000009" }] }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000009", "environmentAlias": "live", "deploymentState": "AwaitingSwap" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("d0000000-0000-0000-0000-000000000009").And.Contain("swap -e live").And.Contain("reject -e live"));
+        Assert.That(_handler.Requests[1].Uri.Query, Does.Contain("includeActive=true").And.Contain("targetEnvironmentAlias=live"));
+    }
+
+    [Test]
+    public async Task Deploy_ConflictWithADeploymentInProgress_KeepsTheApiDetail()
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A deployment is in progress." }""")
+            .Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000009" }] }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000009", "environmentAlias": "live", "deploymentState": "InProgress" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("A deployment is in progress").And.Not.Contain("swap -e"));
+    }
+
+    [Test]
     public async Task Show_WritesDeploymentState()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "InProgress" }""");
@@ -557,6 +678,11 @@ public class CloudCommandsTests
             services =>
             {
                 services.AddSingleton(_git.Object);
+                if (_timeProvider is not null)
+                {
+                    services.AddSingleton<TimeProvider>(_timeProvider);
+                }
+
                 services.AddHttpClient<ICloudApiClient, CloudApiClient>().ConfigurePrimaryHttpMessageHandler(() => _handler);
             },
             args);
