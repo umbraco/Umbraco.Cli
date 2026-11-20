@@ -14,7 +14,13 @@ internal sealed class DeployCommandHandler
 {
     public const string DefaultCommitMessage = "Deployed with Umbraco CLI";
 
-    private readonly IEnvironment _environment;
+    /// <summary>
+    /// The Docker image tag to deploy with (optional). It decides which container image the Environment runs, so like the API URL it's only read
+    /// from the process environment: a .env.umbraco committed to a cloned repository can't change it.
+    /// </summary>
+    public const string DockerImageTagVariable = "UMBRACO_CLOUD_DOCKER_IMAGE_TAG";
+
+    private readonly LocalFileEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly ArtifactUploader _uploader;
     private readonly DeploymentWaiter _waiter;
@@ -24,7 +30,7 @@ internal sealed class DeployCommandHandler
     private readonly TimeProvider _timeProvider;
 
     public DeployCommandHandler(
-        IEnvironment environment,
+        LocalFileEnvironment environment,
         ICloudApiClient cloudApiClient,
         ArtifactUploader uploader,
         DeploymentWaiter waiter,
@@ -65,6 +71,12 @@ internal sealed class DeployCommandHandler
             ?? await _git.GetHeadSubjectAsync(_environment.CurrentDirectory, cancellationToken)
             ?? DefaultCommitMessage;
 
+        string? dockerImageTag = _environment.GetProcessVariable(DockerImageTagVariable) is { } tag && string.IsNullOrWhiteSpace(tag) is false ? tag.Trim() : null;
+        if (dockerImageTag is not null)
+        {
+            _reporter.Info($"Using Docker image tag {dockerImageTag} from {DockerImageTagVariable}.");
+        }
+
         var request = new StartDeploymentRequest
         {
             ArtifactId = artifactId,
@@ -76,6 +88,7 @@ internal sealed class DeployCommandHandler
             RunSchemaExtraction = settings.NoSchemaExtraction is false,
             DeployToSlot = settings.Slot,
             MaxSlotSwapWaitTimeMinutes = settings.MaxSwapWait is TimeSpan maxSwapWait ? (int)maxSwapWait.TotalMinutes : null,
+            DockerImageTag = dockerImageTag,
         };
 
         DeploymentResponse deployment;

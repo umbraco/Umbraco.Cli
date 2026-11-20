@@ -19,6 +19,7 @@ internal static class CloudApiMapping
         RunSchemaExtraction = request.RunSchemaExtraction,
         DeployToSlot = request.DeployToSlot,
         MaxSlotSwapWaitTimeMinutes = request.MaxSlotSwapWaitTimeMinutes,
+        DockerImageTag = request.DockerImageTag,
     };
 
     public static ArtifactResponse ToArtifact(ProjectDeploymentArtifactModel artifact) => new()

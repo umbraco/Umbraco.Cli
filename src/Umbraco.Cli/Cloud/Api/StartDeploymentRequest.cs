@@ -28,4 +28,9 @@ internal sealed record StartDeploymentRequest
     /// Gets how long the Deployment may await a swap before it expires (when not set, the API's default).
     /// </summary>
     public int? MaxSlotSwapWaitTimeMinutes { get; init; }
+
+    /// <summary>
+    /// The Docker image tag the Environment runs the deployed site with, or <c>null</c> to leave it to Umbraco Cloud.
+    /// </summary>
+    public string? DockerImageTag { get; init; }
 }

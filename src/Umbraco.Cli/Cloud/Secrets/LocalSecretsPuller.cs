@@ -18,10 +18,15 @@ internal sealed class LocalSecretsPuller
     private static readonly string[] SavedVariables = [CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable];
 
     /// <summary>
-    /// The variables that are never written to the file: the saved ones, and the API URL, which decides where the CI/CD API key is sent,
-    /// so it's only read from the process environment.
+    /// The variables that are only read from the process environment, so they're never saved in the file (and removed from it): the API URL,
+    /// which decides where the CI/CD API key is sent, and the Docker image tag, which decides which container image a deployment runs.
     /// </summary>
-    private static readonly string[] NotPulledVariables = [.. SavedVariables, ServiceRegistration.ApiUrlVariable];
+    private static readonly string[] ProcessOnlyVariables = [ServiceRegistration.ApiUrlVariable, DeployCommandHandler.DockerImageTagVariable];
+
+    /// <summary>
+    /// The variables that are never pulled into the file: the saved ones, and the ones only read from the process environment.
+    /// </summary>
+    private static readonly string[] NotPulledVariables = [.. SavedVariables, .. ProcessOnlyVariables];
 
     private readonly ICloudApiClient _cloudApiClient;
     private readonly IGit _git;
@@ -94,7 +99,7 @@ internal sealed class LocalSecretsPuller
         IReadOnlyDictionary<string, string> existing = ReadExisting(file.Path);
         bool otherProject = existing.TryGetValue(CloudCredentialsResolver.ProjectIdVariable, out string? savedProjectId) && savedProjectId != credentials.ProjectId;
         var written = existing
-            .Where(pair => otherProject ? SavedVariables.Contains(pair.Key, StringComparer.Ordinal) : pair.Key != ServiceRegistration.ApiUrlVariable)
+            .Where(pair => otherProject ? SavedVariables.Contains(pair.Key, StringComparer.Ordinal) : ProcessOnlyVariables.Contains(pair.Key, StringComparer.Ordinal) is false)
             .ToDictionary(StringComparer.Ordinal);
         written[CloudCredentialsResolver.ProjectIdVariable] = credentials.ProjectId;
         written[CloudCredentialsResolver.ApiKeyVariable] = credentials.ApiKey;
