@@ -131,11 +131,40 @@ umbraco cloud deployments show --wait
 Deploy to the environment's deployment slot instead of production, check the site there, and then swap it into production or reject it:
 
 ```sh
-umbraco cloud deployments deploy --environment live --slot --max-swap-wait 90m
+umbraco cloud deployments deploy --environment live --slot
+# Deployment … to live: AwaitingSwap.
+#   Check it at: https://…
+#   Expires:     2026-11-20 14:00 (in 2h)
+
+umbraco cloud deployments swap -e live     # or: umbraco cloud deployments reject -e live
 ```
 
 - `deploy --slot` waits until the deployment awaits a swap and exits with 0. If it completes in production instead, it wasn't checked, so the exit code is 1.
-- `--max-swap-wait <duration>` sets how long the deployment may await a swap before it expires: whole minutes, from `1m` to `24h` (default `2h`). It can only be used with `--slot`.
+- `--max-swap-wait <duration>` sets how long the deployment may await a swap before it expires: whole minutes, from `1m` to `24h` (default `2h`). It can only be used with `--slot`. An expired deployment is rejected: production keeps running the previous one.
+- `swap` shows what goes live and asks for confirmation in an interactive terminal; `--non-interactive` skips the question, and pipelines are never asked. `reject` isn't confirmed, as production is unchanged.
+- Both wait for the outcome (`--no-wait` returns once it's accepted, `--timeout` as for `deploy`). Neither is retried. If it's stopped while waiting, the swap or reject continues on Umbraco Cloud.
+- The deployment slot has the same basic authentication and IP allow-list as the site, when they're set up: the check needs the same credentials, or an allow-listed agent in a pipeline.
+
+In a pipeline, read the deployment ID and the slot URL from `-o json`, check the site, and pass the ID to `swap` or `reject` with `--deployment-id`. It then only acts on that deployment, so nothing that wasn't checked goes live, and a re-run of the step gets the same exit code once it has been carried out:
+
+```sh
+result=$(umbraco cloud deployments deploy --path publish --environment live --slot -o json)
+deploymentId=$(echo "$result" | jq -r .deploymentId)
+slotUrl=$(echo "$result" | jq -r .slotUrl)
+
+if ./check-site.sh "$slotUrl"; then
+  umbraco cloud deployments swap -e live --deployment-id "$deploymentId"
+else
+  umbraco cloud deployments reject -e live --deployment-id "$deploymentId"
+fi
+```
+
+| Command | Exit code 0 | Otherwise |
+|---|---|---|
+| `swap` | The deployment is live (`Completed`) | 3 when it wasn't swapped: the error says why and what production runs (`failureReason` in `-o json`) |
+| `reject` | Production still runs the previous deployment: rejected, expired, or the swap failed before the reject | 1 when a swap was carried out before the reject, or the deployment is or may be live |
+
+Without `--deployment-id`, `swap` and `reject` exit with 1 when no deployment awaits a swap on the environment, or its swap is already underway.
 
 For complete pipelines, see the [CI/CD pipeline examples](docs/examples/README.md).
 
