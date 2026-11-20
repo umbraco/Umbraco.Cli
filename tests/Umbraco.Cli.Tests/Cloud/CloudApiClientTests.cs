@@ -77,6 +77,31 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task StartDeploymentAsync_ToTheSlot_SendsDeployToSlotAndTheMaxWait()
+    {
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000002", "deploymentState": "Pending" }""");
+        CloudApiClient client = CreateClient();
+
+        await client.StartDeploymentAsync(
+            Credentials,
+            new StartDeploymentRequest { ArtifactId = "a-1", TargetEnvironmentAlias = "live", CommitMessage = "m", DeployToSlot = true, MaxSlotSwapWaitTimeMinutes = 90 },
+            CancellationToken.None);
+        await client.StartDeploymentAsync(
+            Credentials,
+            new StartDeploymentRequest { ArtifactId = "a-1", TargetEnvironmentAlias = "live", CommitMessage = "m" },
+            CancellationToken.None);
+
+        JsonNode slot = JsonNode.Parse(_handler.Requests[0].BodyText)!;
+        Assert.That(slot["deployToSlot"]!.GetValue<bool>(), Is.True);
+        Assert.That(slot["maxSlotSwapWaitTimeMinutes"]!.GetValue<int>(), Is.EqualTo(90));
+        JsonNode production = JsonNode.Parse(_handler.Requests[1].BodyText)!;
+        Assert.That(production["deployToSlot"]!.GetValue<bool>(), Is.False);
+        Assert.That(production["maxSlotSwapWaitTimeMinutes"], Is.Null);
+    }
+
+    [Test]
     public void StartDeploymentAsync_Conflict_ExplainsAnotherDeploymentIsRunning()
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A deployment is already running." }""");

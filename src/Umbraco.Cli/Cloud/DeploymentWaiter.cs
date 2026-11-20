@@ -5,7 +5,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Polls a Deployment until it completes or fails, printing its new status messages.
+/// Polls a Deployment until it completes or fails (or awaits a swap, when asked), printing its new status messages.
 /// </summary>
 internal sealed class DeploymentWaiter
 {
@@ -27,12 +27,15 @@ internal sealed class DeploymentWaiter
         _reporter = reporter;
     }
 
+    /// <summary>
+    /// Waits until the Deployment completes or fails, or, with <c>stopAtAwaitingSwap</c>, until it awaits a swap or reject (but not while it's being swapped).
+    /// </summary>
     /// <exception cref="CliException">The timeout elapsed before the Deployment completed or failed (exit code 4).</exception>
-    public async Task<DeploymentResponse> WaitAsync(CloudCredentials credentials, string deploymentId, TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task<DeploymentResponse> WaitAsync(CloudCredentials credentials, string deploymentId, TimeSpan timeout, bool stopAtAwaitingSwap, CancellationToken cancellationToken)
     {
         try
         {
-            return await _reporter.TrackWaitAsync($"deployment {deploymentId}", sink => PollAsync(credentials, deploymentId, timeout, sink, cancellationToken));
+            return await _reporter.TrackWaitAsync($"deployment {deploymentId}", sink => PollAsync(credentials, deploymentId, timeout, stopAtAwaitingSwap, sink, cancellationToken));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -43,7 +46,7 @@ internal sealed class DeploymentWaiter
         }
     }
 
-    private async Task<DeploymentResponse> PollAsync(CloudCredentials credentials, string deploymentId, TimeSpan timeout, IStatusSink sink, CancellationToken cancellationToken)
+    private async Task<DeploymentResponse> PollAsync(CloudCredentials credentials, string deploymentId, TimeSpan timeout, bool stopAtAwaitingSwap, IStatusSink sink, CancellationToken cancellationToken)
     {
         DateTimeOffset deadline = _timeProvider.GetUtcNow() + timeout;
         var seen = new HashSet<(DateTimeOffset Timestamp, string Message)>();
@@ -72,7 +75,7 @@ internal sealed class DeploymentWaiter
                 }
             }
 
-            if (deployment.IsTerminal)
+            if (deployment.IsTerminal || (stopAtAwaitingSwap && deployment.IsAwaitingSwap))
             {
                 return deployment;
             }

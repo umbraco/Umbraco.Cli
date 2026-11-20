@@ -126,6 +126,17 @@ umbraco cloud deployments show --wait
   ```
 - Other options: `--no-build-and-restore`, `--skip-version-check`, `--skip-preserve-umbraco-cloud-json`, `--no-schema-extraction`, `--timeout <duration>` (default `15m`).
 
+### Deploy without downtime
+
+Deploy to the environment's deployment slot instead of production, check the site there, and then swap it into production or reject it:
+
+```sh
+umbraco cloud deployments deploy --environment live --slot --max-swap-wait 90m
+```
+
+- `deploy --slot` waits until the deployment awaits a swap and exits with 0. If it completes in production instead, it wasn't checked, so the exit code is 1.
+- `--max-swap-wait <duration>` sets how long the deployment may await a swap before it expires: whole minutes, from `1m` to `24h` (default `2h`). It can only be used with `--slot`.
+
 For complete pipelines, see the [CI/CD pipeline examples](docs/examples/README.md).
 
 ## Umbraco Deploy configuration

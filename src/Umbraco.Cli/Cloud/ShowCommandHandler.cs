@@ -29,10 +29,10 @@ internal sealed class ShowCommandHandler
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
         string deploymentId = settings.DeploymentId ?? await GetLatestDeploymentIdAsync(credentials, settings.Environment, cancellationToken);
         DeploymentResponse deployment = settings.Wait
-            ? await _waiter.WaitAsync(credentials, deploymentId, settings.Timeout, cancellationToken)
+            ? await _waiter.WaitAsync(credentials, deploymentId, settings.Timeout, stopAtAwaitingSwap: true, cancellationToken)
             : await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
 
-        return DeploymentResultWriter.Write(deployment, _output, _reporter);
+        return DeploymentResultWriter.Write(deployment, _output, _reporter, DeploymentOutcome.Deployed);
     }
 
     private async Task<string> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)

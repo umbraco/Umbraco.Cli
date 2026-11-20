@@ -17,6 +17,8 @@ internal static class CloudApiMapping
         SkipVersionCheck = request.SkipVersionCheck,
         SkipPreserveUmbracoCloudJson = request.SkipPreserveUmbracoCloudJson,
         RunSchemaExtraction = request.RunSchemaExtraction,
+        DeployToSlot = request.DeployToSlot,
+        MaxSlotSwapWaitTimeMinutes = request.MaxSlotSwapWaitTimeMinutes,
     };
 
     public static ArtifactResponse ToArtifact(ProjectDeploymentArtifactModel artifact) => new()

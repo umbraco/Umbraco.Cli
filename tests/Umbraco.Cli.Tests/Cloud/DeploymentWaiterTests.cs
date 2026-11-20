@@ -40,7 +40,7 @@ public class DeploymentWaiterTests
             .ReturnsAsync(Deployment("InProgress", (first, "Queued"), (second, "Building")))
             .ReturnsAsync(Deployment("Completed", (second, "Building")));
 
-        DeploymentResponse result = await TestHelpers.TimeAdvancer.RunAsync(CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), CancellationToken.None), _timeProvider, DeploymentWaiter.PollInterval);
+        DeploymentResponse result = await TestHelpers.TimeAdvancer.RunAsync(CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: true, CancellationToken.None), _timeProvider, DeploymentWaiter.PollInterval);
 
         Assert.That(result.IsCompleted, Is.True);
 
@@ -69,9 +69,42 @@ public class DeploymentWaiterTests
         _api.Setup(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Deployment("Failed", (Start, "Build failed")));
 
-        DeploymentResponse result = await CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), CancellationToken.None);
+        DeploymentResponse result = await CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: true, CancellationToken.None);
 
         Assert.That(result.IsFailed, Is.True);
+    }
+
+    [Test]
+    public async Task WaitAsync_StopsAtAwaitingSwap_WhenAsked()
+    {
+        _api.SetupSequence(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Deployment("InProgress"))
+            .ReturnsAsync(Deployment("AwaitingSwap"));
+
+        DeploymentResponse result = await TestHelpers.TimeAdvancer.RunAsync(
+            CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: true, CancellationToken.None),
+            _timeProvider,
+            DeploymentWaiter.PollInterval);
+
+        Assert.That(result.IsAwaitingSwap, Is.True);
+        _api.Verify(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Test]
+    public async Task WaitAsync_WaitsPastAwaitingSwap_WhenNotAsked()
+    {
+        _api.SetupSequence(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Deployment("AwaitingSwap"))
+            .ReturnsAsync(Deployment("AwaitingSwap"))
+            .ReturnsAsync(Deployment("Completed"));
+
+        DeploymentResponse result = await TestHelpers.TimeAdvancer.RunAsync(
+            CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: false, CancellationToken.None),
+            _timeProvider,
+            DeploymentWaiter.PollInterval);
+
+        Assert.That(result.IsCompleted, Is.True);
+        _api.Verify(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Exactly(3));
     }
 
     [Test]
@@ -81,7 +114,7 @@ public class DeploymentWaiterTests
             .ReturnsAsync(Deployment("InProgress"));
 
         CliException exception = Assert.ThrowsAsync<CliException>(() => TestHelpers.TimeAdvancer.RunAsync(
-            CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(1), CancellationToken.None),
+            CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(1), stopAtAwaitingSwap: true, CancellationToken.None),
             _timeProvider,
             TimeSpan.FromSeconds(5)))!;
 
@@ -97,7 +130,7 @@ public class DeploymentWaiterTests
         _api.Setup(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Deployment("InProgress"));
 
-        Task<DeploymentResponse> wait = CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), cancellation.Token);
+        Task<DeploymentResponse> wait = CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: true, cancellation.Token);
         cancellation.Cancel();
 
         Assert.That(async () => await wait, Throws.InstanceOf<OperationCanceledException>());

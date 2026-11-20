@@ -434,6 +434,84 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Deploy_Slot_StopsWhenTheDeploymentAwaitsASwap()
+    {
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "AwaitingSwap" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m", "--slot", "--max-swap-wait", "90m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001 to live: AwaitingSwap."));
+        Assert.That(result.Stderr, Does.Contain("umbraco cloud deployments swap -e live").And.Contain("umbraco cloud deployments reject -e live"));
+        JsonNode body = JsonNode.Parse(_handler.Requests[0].BodyText)!;
+        Assert.That(body["deployToSlot"]!.GetValue<bool>(), Is.True);
+        Assert.That(body["maxSlotSwapWaitTimeMinutes"]!.GetValue<int>(), Is.EqualTo(90));
+    }
+
+    [Test]
+    public async Task Deploy_Slot_CompletedInProduction_ExitsWithError()
+    {
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Completed" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m", "--slot");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001 to live: Completed."));
+        Assert.That(result.Stderr, Does.Contain("went to production instead of the deployment slot"));
+    }
+
+    [Test]
+    public async Task Deploy_Slot_Failed_ReturnsDeploymentFailedExitCode()
+    {
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Failed" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m", "--slot");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.DeploymentFailed), result.ToString());
+    }
+
+    [Test]
+    public async Task Deploy_MaxSwapWaitWithoutSlot_ReturnsUsageExitCode()
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "--max-swap-wait", "90m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--max-swap-wait"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [TestCase("30s")]
+    [TestCase("25h")]
+    [TestCase("90m30s")]
+    [TestCase("soon")]
+    public async Task Deploy_MaxSwapWaitOutOfRange_ReturnsUsageExitCode(string maxSwapWait)
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "--slot", "--max-swap-wait", maxSwapWait);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{maxSwapWait}'"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Show_Wait_StopsAtAwaitingSwap()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "AwaitingSwap" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001", "--wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Does.EndWith(": AwaitingSwap."));
+        Assert.That(result.Stderr, Does.Contain("umbraco cloud deployments swap -e live"));
+    }
+
+    [Test]
     public async Task Show_WritesDeploymentState()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "InProgress" }""");

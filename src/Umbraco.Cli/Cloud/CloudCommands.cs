@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
@@ -61,6 +62,13 @@ internal static class CloudCommands
         var skipVersionCheck = new Option<bool>("--skip-version-check") { Description = "Allow deploying older package versions than the environment has." };
         var skipPreserve = new Option<bool>("--skip-preserve-umbraco-cloud-json") { Description = "Overwrite umbraco-cloud.json on Umbraco Cloud with the one in the artifact." };
         var noSchemaExtraction = new Option<bool>("--no-schema-extraction") { Description = "Don't run a schema extraction after the deployment." };
+        var slot = new Option<bool>("--slot") { Description = "Deploy to the environment's deployment slot instead of production; then swap or reject it." };
+        var maxSwapWait = new Option<TimeSpan?>("--max-swap-wait")
+        {
+            Description = "How long the deployment may await a swap or reject before it expires, for example 90m or 2h (default: 2h).",
+            CustomParser = ParseMaxSwapWait,
+            HelpName = "duration",
+        };
         var noWait = new Option<bool>("--no-wait") { Description = "Return as soon as the deployment has started." };
         Option<TimeSpan> timeout = CreateTimeoutOption();
 
@@ -75,6 +83,8 @@ internal static class CloudCommands
             skipVersionCheck,
             skipPreserve,
             noSchemaExtraction,
+            slot,
+            maxSwapWait,
             noWait,
             timeout,
         };
@@ -89,6 +99,11 @@ internal static class CloudCommands
             else if (result.GetValue(artifactId) is not null && result.GetValue(artifact.Type) is not null)
             {
                 result.AddError("--type can't be used with --artifact-id.");
+            }
+
+            if (result.GetResult(maxSwapWait) is not null && result.GetValue(slot) is false)
+            {
+                result.AddError("--max-swap-wait can only be used with --slot.");
             }
         });
 
@@ -106,6 +121,8 @@ internal static class CloudCommands
                 SkipVersionCheck = parseResult.GetValue(skipVersionCheck),
                 SkipPreserveUmbracoCloudJson = parseResult.GetValue(skipPreserve),
                 NoSchemaExtraction = parseResult.GetValue(noSchemaExtraction),
+                Slot = parseResult.GetValue(slot),
+                MaxSwapWait = parseResult.GetValue(maxSwapWait),
                 NoWait = parseResult.GetValue(noWait),
                 Timeout = parseResult.GetValue(timeout),
             };
@@ -166,6 +183,21 @@ internal static class CloudCommands
 
     private static Option<TimeSpan> CreateTimeoutOption()
         => TimeoutOption.Create("How long to wait for the deployment, for example 90s, 15m or 1h.", DeploymentWaiter.DefaultTimeout);
+
+    /// <summary>
+    /// Parses <c>--max-swap-wait</c>: a duration in whole minutes, from 1 minute to 24 hours (the API takes minutes).
+    /// </summary>
+    private static TimeSpan? ParseMaxSwapWait(ArgumentResult result)
+    {
+        string value = result.Tokens[0].Value;
+        if (Durations.TryParse(value, out TimeSpan duration) && duration >= TimeSpan.FromMinutes(1) && duration <= TimeSpan.FromHours(24) && duration.Ticks % TimeSpan.TicksPerMinute == 0)
+        {
+            return duration;
+        }
+
+        result.AddError($"'{value}' is not a valid maximum swap wait; use whole minutes from 1m to 24h, for example 90m or 2h.");
+        return null;
+    }
 
     /// <summary>
     /// The options that describe what to upload.

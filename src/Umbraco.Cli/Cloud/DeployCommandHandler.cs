@@ -70,6 +70,8 @@ internal sealed class DeployCommandHandler
             SkipVersionCheck = settings.SkipVersionCheck,
             SkipPreserveUmbracoCloudJson = settings.SkipPreserveUmbracoCloudJson,
             RunSchemaExtraction = settings.NoSchemaExtraction is false,
+            DeployToSlot = settings.Slot,
+            MaxSlotSwapWaitTimeMinutes = settings.MaxSwapWait is TimeSpan maxSwapWait ? (int)maxSwapWait.TotalMinutes : null,
         };
 
         DeploymentResponse deployment = await _cloudApiClient.StartDeploymentAsync(credentials, request, cancellationToken);
@@ -77,9 +79,13 @@ internal sealed class DeployCommandHandler
 
         if (settings.NoWait is false && deployment.IsTerminal is false)
         {
-            deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, cancellationToken);
+            deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, stopAtAwaitingSwap: true, cancellationToken);
         }
 
-        return DeploymentResultWriter.Write(deployment with { ArtifactId = uploadedArtifactId }, _output, _reporter);
+        return DeploymentResultWriter.Write(
+            deployment with { ArtifactId = uploadedArtifactId },
+            _output,
+            _reporter,
+            settings.Slot ? DeploymentOutcome.AwaitingSwap : DeploymentOutcome.Deployed);
     }
 }
