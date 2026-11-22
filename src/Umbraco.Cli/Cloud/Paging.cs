@@ -12,7 +12,7 @@ internal sealed record PagingSettings(int Skip, int Take)
     /// <summary>
     /// The most items <c>--take</c> can get in one request, so a listing can't ask the Umbraco Cloud API for everything at once.
     /// </summary>
-    public const int MaxTake = 100;
+    public const int MaxTake = 20;
 }
 
 /// <summary>

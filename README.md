@@ -113,7 +113,7 @@ umbraco cloud deployments show --wait
 ```
 
 - `deployments list` lists the deployments started through the CI/CD API, newest first (to the environment of `--environment`, when given), with the artifact each one deployed.
-- `deployments artifacts` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time. `--take` sets the page size (at most 100) and `--skip` pages further; the text output says which `--skip` shows the next page.
+- `deployments artifacts` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time, which is also the most `--take` allows; `--skip` pages further, and the text output says which `--skip` shows the next page.
 - `deployments show` shows the latest deployment (to the environment of `--environment`, when given) unless you pass a deployment ID.
 - `--path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.

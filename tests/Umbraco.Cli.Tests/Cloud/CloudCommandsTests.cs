@@ -506,7 +506,7 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "artifacts", "--take", "1000");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("--take can be at most 100; use --skip to page further."));
+        Assert.That(result.Stderr, Does.Contain("--take can be at most 20; use --skip to page further."));
         Assert.That(_handler.Requests, Is.Empty);
     }
 
@@ -561,7 +561,7 @@ public class CloudCommandsTests
 
     [TestCase("--all")]
     [TestCase("--take", "0")]
-    [TestCase("--take", "101")]
+    [TestCase("--take", "21")]
     [TestCase("--skip", "-1")]
     public async Task Artifacts_InvalidPaging_ReturnsUsageExitCode(params string[] pagingArguments)
     {

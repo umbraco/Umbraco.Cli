@@ -209,7 +209,7 @@ internal static class CloudCommands
     /// </summary>
     private sealed class PagingOptions(string items)
     {
-        public Option<int?> Take { get; } = new("--take") { Description = $"The number of {items} to list, at most {PagingSettings.MaxTake} (default: {PagingSettings.DefaultTake})." };
+        public Option<int?> Take { get; } = new("--take") { Description = $"The number of {items} to list (default: {PagingSettings.DefaultTake}, maximum: {PagingSettings.MaxTake})." };
 
         public Option<int?> Skip { get; } = new("--skip") { Description = $"The number of {items} to skip (default: 0)." };
 
