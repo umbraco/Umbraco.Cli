@@ -15,6 +15,17 @@ namespace Umbraco.Cli.Tests.Cloud;
 [TestFixture]
 public class CloudCommandsTests
 {
+    /// <summary>
+    /// The environments of a project with Git deployments, as returned by <c>GET /v2/projects/{projectId}/environments</c> (shortened).
+    /// </summary>
+    private const string GitEnvironments = """
+        {
+          "projectId": "00000000-0000-0000-0000-000000000001",
+          "deploymentType": "GitDeployment",
+          "environments": [{ "id": "e0000000-0000-0000-0000-000000000001", "alias": "live", "displayName": "Live", "type": "Mainline", "nextEnvironmentId": null, "canTarget": true, "lastCicdDeployment": null }]
+        }
+        """;
+
     private FakeEnvironment _environment = null!;
     private FakeHttpMessageHandler _handler = null!;
     private Mock<IGit> _git = null!;
@@ -389,8 +400,8 @@ public class CloudCommandsTests
         Assert.That(_handler.Requests, Is.Empty);
     }
 
-    [TestCase(null, "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=1")]
-    [TestCase("live", "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=1&targetEnvironmentAlias=live")]
+    [TestCase(null, "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?includenulldeployments=true&skip=0&take=1")]
+    [TestCase("live", "/v2/projects/00000000-0000-0000-0000-000000000001/deployments?includenulldeployments=true&skip=0&take=1&targetEnvironmentAlias=live")]
     public async Task Show_NoDeploymentId_ShowsTheLatestDeployment(string? environment, string listPath)
     {
         _handler
@@ -588,7 +599,7 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "list");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.PathAndQuery, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments?skip=0&take=20"));
+        Assert.That(_handler.Requests.Single().Uri.PathAndQuery, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments?includenulldeployments=true&skip=0&take=20"));
         string[] lines = result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n');
         Assert.That(lines[0], Does.StartWith("ID").And.Contains("Environment").And.Contains("State").And.EndWith("Artifact"));
         Assert.That(lines[1], Does.StartWith("d0000000-0000-0000-0000-000000000002  live").And.Contains("InProgress").And.Contains("19-11-2026 09:14").And.EndWith("a-2"));
@@ -607,7 +618,7 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "live", "--skip", "5", "--take", "1", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?skip=5&take=1&targetEnvironmentAlias=live"));
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?includenulldeployments=true&skip=5&take=1&targetEnvironmentAlias=live"));
         JsonNode deployment = JsonNode.Parse(result.Stdout)!["deployments"]![0]!;
         Assert.That(deployment["deploymentId"]!.GetValue<string>(), Is.EqualTo("d0000000-0000-0000-0000-000000000003"));
         Assert.That(deployment["artifactId"]!.GetValue<string>(), Is.EqualTo("a-3"));
@@ -634,8 +645,132 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?skip=0&take=20"));
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?includenulldeployments=true&skip=0&take=20"));
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Umbraco Cloud has no deployments for this project. Only deployments started through the CI/CD API are listed."));
+    }
+
+    [Test]
+    public async Task List_GitProject_ShowsWhetherCompletedDeploymentsChangedTheEnvironment()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """
+                {
+                  "data": [
+                    { "id": "d0000000-0000-0000-0000-000000000003", "artifactId": "a-3", "state": "InProgress", "cloudRepositoryUpdated": false },
+                    { "id": "d0000000-0000-0000-0000-000000000002", "artifactId": "a-2", "state": "Completed", "cloudRepositoryUpdated": false },
+                    { "id": "d0000000-0000-0000-0000-000000000001", "artifactId": "a-1", "state": "Completed", "cloudRepositoryUpdated": true }
+                  ],
+                  "totalItems": 3
+                }
+                """)
+            .Respond(HttpStatusCode.OK, GitEnvironments);
+
+        CliResult result = await RunAsync("cloud", "deployments", "list");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests[1].Uri.PathAndQuery, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/environments"));
+        string[] lines = result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n');
+        Assert.That(lines[0], Does.EndWith("Duration  Changes  Artifact"));
+        Assert.That(lines[1], Does.Match(@"InProgress .* -\s+a-3$"));
+        Assert.That(lines[2], Does.Match(@"Completed .* no\s+a-2$"));
+        Assert.That(lines[3], Does.Match(@"Completed .* yes\s+a-1$"));
+    }
+
+    [Test]
+    public async Task List_ArtifactProject_HasNoChangesColumn()
+    {
+        // cloudRepositoryUpdated is always false for artifact deployments, so it doesn't mean "no changes"
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000001", "state": "Completed", "cloudRepositoryUpdated": false }], "totalItems": 1 }""")
+            .Respond(HttpStatusCode.OK, """{ "deploymentType": "ArtifactDeployment", "environments": [] }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Not.Contain("Changes").And.Not.Contain(" no "));
+    }
+
+    [Test]
+    public async Task List_OnlyChangedDeployments_DoesntLookUpTheDeploymentType()
+    {
+        // Only Git deployments update the Cloud repository
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000001", "state": "Completed", "cloudRepositoryUpdated": true }], "totalItems": 1 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+        Assert.That(result.Stdout, Does.Contain("Changes"));
+    }
+
+    [Test]
+    public async Task List_DeploymentTypeUnavailable_ListsWithoutChanges()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000001", "state": "Completed", "cloudRepositoryUpdated": false }], "totalItems": 1 }""")
+            .Respond(HttpStatusCode.NotFound);
+
+        CliResult result = await RunAsync("cloud", "deployments", "list");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("d0000000-0000-0000-0000-000000000001").And.Not.Contain("Changes"));
+    }
+
+    [TestCase(false, GitEnvironments, "Deployment d0000000-0000-0000-0000-000000000001: Completed. It made no changes to the environment.")]
+    [TestCase(false, """{ "deploymentType": "ArtifactDeployment" }""", "Deployment d0000000-0000-0000-0000-000000000001: Completed.")]
+    [TestCase(true, null, "Deployment d0000000-0000-0000-0000-000000000001: Completed. It changed the environment.")]
+    public async Task Show_Completed_SaysWhetherItChangedTheEnvironment(bool cloudRepositoryUpdated, string? environments, string expected)
+    {
+        _handler.Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "cloudRepositoryUpdated": {{(cloudRepositoryUpdated ? "true" : "false")}} }""");
+        if (environments is not null)
+        {
+            _handler.Respond(HttpStatusCode.OK, environments);
+        }
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo(expected));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(environments is null ? 1 : 2));
+    }
+
+    [Test]
+    public async Task Show_NotCompleted_DoesntLookUpTheDeploymentType()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Failed", "cloudRepositoryUpdated": false }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "d0000000-0000-0000-0000-000000000001");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.DeploymentFailed), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001: Failed."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Deploy_CompletedWithoutChanges_DeploymentTypeUnavailable_StillSucceeds()
+    {
+        // The Deployment has completed, so a failed lookup must not fail the command
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "cloudRepositoryUpdated": false }""")
+            .Respond(HttpStatusCode.InternalServerError);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "live", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001: Completed."));
+    }
+
+    [Test]
+    public async Task Deploy_GitDeploymentWithoutChanges_SaysSo()
+    {
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "live", "deploymentState": "Completed", "cloudRepositoryUpdated": false }""")
+            .Respond(HttpStatusCode.OK, GitEnvironments);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "live", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001 to live: Completed. It made no changes to the environment."));
     }
 
     [Test]

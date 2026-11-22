@@ -56,7 +56,7 @@ internal static class CloudApiMapping
             CreatedUtc = deployment.CreatedUtc,
             CompletedUtc = deployment.CompletedUtc,
             ModifiedUtc = deployment.ModifiedUtc,
-            CloudRepositoryUpdated = deployment.CloudRepositoryUpdated ?? false,
+            CloudRepositoryUpdated = deployment.CloudRepositoryUpdated,
         }).ToList() ?? [],
     };
 
@@ -73,6 +73,6 @@ internal static class CloudApiMapping
         CreatedUtc = deployment.CreatedUtc,
         CompletedUtc = deployment.CompletedUtc,
         ModifiedUtc = deployment.ModifiedUtc,
-        CloudRepositoryUpdated = deployment.CloudRepositoryUpdated ?? false,
+        CloudRepositoryUpdated = deployment.CloudRepositoryUpdated,
     };
 }

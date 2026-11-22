@@ -58,8 +58,8 @@ internal sealed class ArtifactsCommandHandler
     /// </summary>
     private static string FormatType(string? detectedDeploymentType) => detectedDeploymentType switch
     {
-        "ArtifactDeployment" => "artifact",
-        "GitDeployment" => "git",
+        DeploymentTypes.Artifact => "artifact",
+        DeploymentTypes.Git => "git",
         _ => TextTable.Cell(detectedDeploymentType),
     };
 }

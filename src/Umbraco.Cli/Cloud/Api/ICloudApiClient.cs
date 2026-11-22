@@ -42,6 +42,11 @@ internal interface ICloudApiClient
     Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets how the project is deployed (<see cref="DeploymentTypes" />), or <c>null</c> when Umbraco Cloud doesn't say.
+    /// </summary>
+    Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets the configuration values and secrets of the project for local development (provisional, see ADR 0010).
     /// </summary>
     /// <exception cref="CloudApiException">Umbraco Cloud doesn't provide them (yet), or rejected the request.</exception>

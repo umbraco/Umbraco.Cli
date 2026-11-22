@@ -223,6 +223,8 @@ internal sealed class CloudApiClient : ICloudApiClient
     {
         RequestInformation requestInformation = Project(credentials).Deployments.ToGetRequestInformation(configuration =>
         {
+            // Umbraco Cloud includes Deployments that changed nothing by default too, but the CLI shows them as such, so it doesn't rely on the default
+            configuration.QueryParameters.Includenulldeployments = true;
             configuration.QueryParameters.Skip = skip;
             configuration.QueryParameters.Take = take;
             configuration.QueryParameters.TargetEnvironmentAlias = string.IsNullOrEmpty(environmentAlias) ? null : environmentAlias;
@@ -243,6 +245,19 @@ internal sealed class CloudApiClient : ICloudApiClient
         // Deployments are listed newest first
         DeploymentPage page = await ListDeploymentsAsync(credentials, skip: 0, take: 1, environmentAlias, cancellationToken);
         return page.Deployments.FirstOrDefault()?.DeploymentId is { Length: > 0 } id ? id : null;
+    }
+
+    public async Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken)
+    {
+        // Not in the OpenAPI document of the deployment API, so this request is written by hand
+        Guid projectId = ParseProjectId(credentials);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"v2/projects/{projectId}/environments");
+        request.Headers.Add(ApiKeyHeaderName, credentials.ApiKey);
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        await ThrowIfFailedAsync(response, cancellationToken);
+        ProjectEnvironmentsResponse? environments = await response.Content.ReadFromJsonAsync(CloudJsonContext.Default.ProjectEnvironmentsResponse, cancellationToken);
+        return environments?.DeploymentType;
     }
 
     public async Task<IReadOnlyDictionary<string, string>> GetLocalDevelopmentValuesAsync(CloudCredentials credentials, CancellationToken cancellationToken)

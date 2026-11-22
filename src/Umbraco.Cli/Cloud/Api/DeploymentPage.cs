@@ -36,5 +36,5 @@ internal sealed record DeploymentSummary
 
     public DateTimeOffset? ModifiedUtc { get; set; }
 
-    public bool CloudRepositoryUpdated { get; set; }
+    public bool? CloudRepositoryUpdated { get; set; }
 }
