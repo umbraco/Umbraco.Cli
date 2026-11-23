@@ -71,7 +71,7 @@ public class CloudSmokeTests
     {
         (string environment, string deploymentId) = await DeployToSlotAsync();
 
-        CliResult swap = await CliRunner.RunAsync(_environment, null, "cloud", "deployments", "swap", "-e", environment, "--deployment-id", deploymentId, "--non-interactive", "--no-progress", "-o", "json");
+        CliResult swap = await CliRunner.RunAsync(_environment, null, "cloud", "deployments", "swap", "-e", environment, "--deployment-id", deploymentId, "--no-progress", "-o", "json");
 
         Assert.That(swap.ExitCode, Is.EqualTo(ExitCodes.Success), swap.ToString());
         Assert.That(JsonNode.Parse(swap.Stdout)!["deploymentState"]!.GetValue<string>(), Is.EqualTo("Completed"));

@@ -43,29 +43,8 @@ public class SlotDecisionCommandsTests
     }
 
     [Test]
-    public async Task Swap_NonInteractive_SwapsAndWaitsUntilCompleted()
+    public async Task Swap_ShowsWhatGoesLive_SendsItAsTheGuard_AndWaitsUntilCompleted()
     {
-        _handler
-            .Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", swapRequested: true))
-            .Respond(HttpStatusCode.OK, Deployment("Completed"));
-
-        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout.Trim(), Is.EqualTo($"Deployment {DeploymentId} to live: Completed."));
-        RecordedRequest swap = _handler.Requests[0];
-        Assert.That(swap.Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/swap"));
-        JsonNode body = JsonNode.Parse(swap.BodyText)!;
-        Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
-        Assert.That(body["deploymentId"], Is.Null);
-        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/{DeploymentId}"));
-    }
-
-    [Test]
-    public async Task Swap_Interactive_ConfirmsWhatGoesLive_AndSendsItAsTheGuard()
-    {
-        Interactive();
-        _prompter.Setup(x => x.ConfirmAsync("Continue?", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _handler
             .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
             .Respond(HttpStatusCode.OK, Deployment("AwaitingSwap", extra: """, "artifactId": "a-1", "commitMessage": "Add the header" """))
@@ -75,31 +54,45 @@ public class SlotDecisionCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain(DeploymentId).And.Contain("a-1").And.Contain("Add the header"));
+        Assert.That(result.Stdout.Trim(), Is.EqualTo($"Deployment {DeploymentId} to live: Completed."));
+        Assert.That(result.Stderr, Does.Contain($"Deployment {DeploymentId} (artifact a-1, \"Add the header\"").And.Contain("will be swapped into production on live."));
         Assert.That(_handler.Requests[0].Uri.Query, Does.Contain("includeActive=true").And.Contain("targetEnvironmentAlias=live"));
-        Assert.That(JsonNode.Parse(_handler.Requests[2].BodyText)!["deploymentId"]!.GetValue<string>(), Is.EqualTo(DeploymentId));
+        RecordedRequest swap = _handler.Requests[2];
+        Assert.That(swap.Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/swap"));
+        JsonNode body = JsonNode.Parse(swap.BodyText)!;
+        Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
+        Assert.That(body["deploymentId"]!.GetValue<string>(), Is.EqualTo(DeploymentId));
+        Assert.That(_handler.Requests[3].Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/{DeploymentId}"));
     }
 
     [Test]
-    public async Task Swap_Interactive_Declined_SendsNothing()
+    public async Task Swap_InATerminal_DoesNotAsk()
     {
+        // The prompter is a strict mock, so any question fails the test
         Interactive();
-        _prompter.Setup(x => x.ConfirmAsync("Continue?", false, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        AwaitingASwap();
         _handler
-            .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
-            .Respond(HttpStatusCode.OK, Deployment("AwaitingSwap"));
+            .Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", swapRequested: true))
+            .Respond(HttpStatusCode.OK, Deployment("Completed"));
 
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
 
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"Swap cancelled; deployment {DeploymentId} still awaits a swap."));
-        Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests[2].Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/swap"));
     }
 
     [Test]
-    public async Task Swap_Interactive_NotAwaitingASwap_SendsNothing()
+    public async Task Swap_NonInteractiveOption_IsNotAvailable()
     {
-        Interactive();
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--non-interactive");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Swap_NotAwaitingASwap_SendsNothing()
+    {
         _handler
             .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
             .Respond(HttpStatusCode.OK, Deployment("InProgress"));
@@ -112,27 +105,22 @@ public class SlotDecisionCommandsTests
     }
 
     [Test]
-    public async Task Swap_Interactive_NonInteractiveOption_DoesNotAsk()
+    public async Task Swap_NoDeployments_SendsNothing()
     {
-        Interactive();
-        _handler
-            .Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", swapRequested: true))
-            .Respond(HttpStatusCode.OK, Deployment("Completed"));
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [] }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--non-interactive", "--no-progress");
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
 
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/swap"));
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No deployment awaits a swap on live."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
     }
 
     [Test]
-    public async Task Swap_ConfirmedAfterItExpired_ReportsTheExpiry()
+    public async Task Swap_ExpiredJustBeforeTheSwap_ReportsTheExpiry()
     {
-        Interactive();
-        _prompter.Setup(x => x.ConfirmAsync("Continue?", false, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        AwaitingASwap();
         _handler
-            .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
-            .Respond(HttpStatusCode.OK, Deployment("AwaitingSwap"))
             .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""")
             .Respond(HttpStatusCode.OK, Deployment("Failed", extra: """, "failureReason": "Expired" """));
 
@@ -147,6 +135,7 @@ public class SlotDecisionCommandsTests
     [Test]
     public async Task Swap_Failed_RolledBack_ExitsDeploymentFailed()
     {
+        AwaitingASwap();
         _handler
             .Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", swapRequested: true))
             .Respond(HttpStatusCode.OK, Deployment("Failed", extra: """, "failureReason": "SwapRolledBack" """));
@@ -212,16 +201,17 @@ public class SlotDecisionCommandsTests
     }
 
     [Test]
-    public async Task Swap_Interactive_DeploymentIdToAnotherEnvironment_SendsNothing()
+    public async Task Swap_TheLatestDeploymentIsToAnotherEnvironment_SendsNothing()
     {
-        Interactive();
-        _handler.Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "dev", "deploymentState": "AwaitingSwap" }""");
+        _handler
+            .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
+            .Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "dev", "deploymentState": "AwaitingSwap" }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"Deployment {DeploymentId} is to dev, not live."));
-        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(2));
     }
 
     [Test]
@@ -237,11 +227,11 @@ public class SlotDecisionCommandsTests
     }
 
     [Test]
-    public async Task Swap_ConflictWithoutDeploymentId_ExitsWithError()
+    public async Task Reject_ConflictWithoutDeploymentId_ExitsWithError()
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""");
 
-        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
+        CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "live", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
         Assert.That(result.Stderr, Does.Contain("No deployment awaits a swap on live."));
@@ -251,13 +241,14 @@ public class SlotDecisionCommandsTests
     [Test]
     public async Task Swap_NoWait_ReturnsOnceAccepted()
     {
+        AwaitingASwap();
         _handler.Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", swapRequested: true));
 
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-wait", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments show {DeploymentId} --wait"));
-        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(3));
     }
 
     [Test]
@@ -323,15 +314,9 @@ public class SlotDecisionCommandsTests
         Assert.That(_handler.Requests, Is.Empty);
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
-    public async Task Swap_DeploymentIdNotAGuid_ReturnsUsageExitCode(bool interactive)
+    [Test]
+    public async Task Swap_DeploymentIdNotAGuid_ReturnsUsageExitCode()
     {
-        if (interactive)
-        {
-            Interactive();
-        }
-
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", "latest");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
@@ -340,6 +325,13 @@ public class SlotDecisionCommandsTests
 
     private static string Deployment(string state, bool swapRequested = false, string extra = "")
         => $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "live", "deploymentState": "{{state}}", "swapRequested": {{(swapRequested ? "true" : "false")}}{{extra}} }""";
+
+    /// <summary>
+    /// Responds to <c>swap</c> finding the Deployment awaiting a swap on live: the latest Deployment, then that Deployment.
+    /// </summary>
+    private void AwaitingASwap() => _handler
+        .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
+        .Respond(HttpStatusCode.OK, Deployment("AwaitingSwap"));
 
     private void Interactive()
     {

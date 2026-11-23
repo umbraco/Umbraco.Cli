@@ -13,7 +13,6 @@ internal sealed class SlotDecisionCommandHandler
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly DeploymentWaiter _waiter;
-    private readonly IPrompter _prompter;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
@@ -22,7 +21,6 @@ internal sealed class SlotDecisionCommandHandler
         IEnvironment environment,
         ICloudApiClient cloudApiClient,
         DeploymentWaiter waiter,
-        IPrompter prompter,
         IOutput output,
         IReporter reporter,
         TimeProvider timeProvider)
@@ -30,7 +28,6 @@ internal sealed class SlotDecisionCommandHandler
         _environment = environment;
         _cloudApiClient = cloudApiClient;
         _waiter = waiter;
-        _prompter = prompter;
         _output = output;
         _reporter = reporter;
         _timeProvider = timeProvider;
@@ -41,17 +38,12 @@ internal sealed class SlotDecisionCommandHandler
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
         string? guard = settings.DeploymentId;
 
-        // Swapping changes production, so in a terminal it's confirmed first; the confirmed deployment is then sent as the guard
-        bool interactive = settings.NonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
-        if (decision == SlotDecision.Swap && interactive)
+        // Swapping changes production, so without --deployment-id it says what goes live and sends that deployment as the guard:
+        // only what was shown is swapped
+        if (decision == SlotDecision.Swap && guard is null)
         {
-            DeploymentResponse awaiting = await GetDeploymentAwaitingASwapAsync(credentials, settings.Environment, guard, cancellationToken);
+            DeploymentResponse awaiting = await GetDeploymentAwaitingASwapAsync(credentials, settings.Environment, cancellationToken);
             _reporter.Info(DescribeWhatGoesLive(awaiting, settings.Environment));
-            if (await _prompter.ConfirmAsync("Continue?", defaultValue: false, cancellationToken) is false)
-            {
-                throw new CliException($"Swap cancelled; deployment {awaiting.DeploymentId} still awaits a swap.");
-            }
-
             guard = awaiting.DeploymentId;
         }
 
@@ -95,9 +87,9 @@ internal sealed class SlotDecisionCommandHandler
         return DeploymentResultWriter.Write(deployment, changes, _output, _reporter, expected, _timeProvider);
     }
 
-    private async Task<DeploymentResponse> GetDeploymentAwaitingASwapAsync(CloudCredentials credentials, string environmentAlias, string? deploymentId, CancellationToken cancellationToken)
+    private async Task<DeploymentResponse> GetDeploymentAwaitingASwapAsync(CloudCredentials credentials, string environmentAlias, CancellationToken cancellationToken)
     {
-        deploymentId ??= await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: true, cancellationToken)
+        string deploymentId = await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: true, cancellationToken)
             ?? throw new CliException($"No deployment awaits a swap on {environmentAlias}.");
 
         DeploymentResponse deployment = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);

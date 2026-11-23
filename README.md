@@ -144,7 +144,7 @@ umbraco cloud deployments swap -e live     # or: umbraco cloud deployments rejec
 
 - `deploy --slot` waits until the deployment awaits a swap and exits with 0. If it completes in production instead, it wasn't checked, so the exit code is 1.
 - `--max-swap-wait <duration>` sets how long the deployment may await a swap before it expires: whole minutes, from `1m` to `24h` (default `2h`). It can only be used with `--slot`. An expired deployment is rejected: production keeps running the previous one.
-- `swap` shows what goes live and asks for confirmation in an interactive terminal; `--non-interactive` skips the question, and pipelines are never asked. `reject` isn't confirmed, as production is unchanged.
+- `swap` shows what goes live (the deployment, its artifact and commit message, and how long ago it was deployed) and only swaps that deployment. It doesn't ask for confirmation, like `deploy`.
 - Both wait for the outcome (`--no-wait` returns once it's accepted, `--timeout` as for `deploy`). Neither is retried. If it's stopped while waiting, the swap or reject continues on Umbraco Cloud.
 - The deployment slot has the same basic authentication and IP allow-list as the site, when they're set up: the check needs the same credentials, or an allow-listed agent in a pipeline.
 

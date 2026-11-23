@@ -202,14 +202,6 @@ internal static class CloudCommands
         command.Options.Add(noWait);
         command.Options.Add(timeout);
 
-        // Rejecting leaves production as it is, so only swapping is confirmed
-        Option<bool>? nonInteractive = null;
-        if (decision == SlotDecision.Swap)
-        {
-            nonInteractive = new Option<bool>("--non-interactive") { Description = "Never ask for confirmation (it's only asked in an interactive terminal)." };
-            command.Options.Add(nonInteractive);
-        }
-
         command.SetAction((parseResult, cancellationToken) =>
         {
             var settings = new SlotDecisionCommandSettings(
@@ -218,8 +210,7 @@ internal static class CloudCommands
                 parseResult.GetValue(projectId),
                 parseResult.GetValue(config),
                 parseResult.GetValue(noWait),
-                parseResult.GetValue(timeout),
-                nonInteractive is not null && parseResult.GetValue(nonInteractive));
+                parseResult.GetValue(timeout));
 
             return services().GetRequiredService<SlotDecisionCommandHandler>().HandleAsync(settings, decision, cancellationToken);
         });

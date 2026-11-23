@@ -18,12 +18,10 @@ internal enum SlotDecision
 /// <param name="Config">The <c>umbraco-cloud.json</c> (or a folder containing it) to read the project ID from.</param>
 /// <param name="NoWait">Whether to return once the swap or reject has been accepted.</param>
 /// <param name="Timeout">How long to wait for the outcome.</param>
-/// <param name="NonInteractive">Whether to never ask for confirmation (<c>swap</c> asks only in an interactive terminal).</param>
 internal sealed record SlotDecisionCommandSettings(
     string Environment,
     string? DeploymentId,
     string? ProjectId,
     string? Config,
     bool NoWait,
-    TimeSpan Timeout,
-    bool NonInteractive);
+    TimeSpan Timeout);
