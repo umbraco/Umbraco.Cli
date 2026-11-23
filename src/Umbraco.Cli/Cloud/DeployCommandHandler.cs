@@ -59,7 +59,7 @@ internal sealed class DeployCommandHandler
         else
         {
             ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source!, requireDotUmbraco: settings.SkipPreserveUmbracoCloudJson is false, cancellationToken);
-            _reporter.Info($"Artifact {artifact.ArtifactId} uploaded.");
+            _reporter.Info(ArtifactText.Uploaded(artifact, includeSize: false));
             artifactId = uploadedArtifactId = artifact.ArtifactId;
         }
 

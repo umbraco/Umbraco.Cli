@@ -46,7 +46,10 @@ public class CloudApiClientTests
             Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts"));
             Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
             Assert.That(request.ContentType, Is.EqualTo("multipart/form-data"));
-            Assert.That(request.BodyText, Does.Contain("name=file").And.Contain("zip-content").And.Contain("name=description").And.Contain("My site").And.Contain("name=version").And.Contain("1.2.3"));
+            IReadOnlyDictionary<string, string> fields = request.FormFields();
+            Assert.That(fields["file"], Is.EqualTo("zip-content"));
+            Assert.That(fields["description"], Is.EqualTo("My site"));
+            Assert.That(fields["version"], Is.EqualTo("1.2.3"));
             Assert.That(reported.Last(), Is.EqualTo(11));
         }
         finally

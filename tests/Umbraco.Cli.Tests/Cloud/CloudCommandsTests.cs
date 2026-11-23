@@ -81,6 +81,95 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Upload_DescriptionAndVersion_AreSentAndShown()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Build 42", "--version", "42");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42): \"Build 42\"."));
+        IReadOnlyDictionary<string, string> fields = _handler.Requests.Single().FormFields();
+        Assert.That(fields["description"], Is.EqualTo("Build 42"));
+        Assert.That(fields["version"], Is.EqualTo("42"));
+    }
+
+    [Test]
+    public async Task Upload_VersionOption_IsTheArtifactVersionNotTheToolVersion()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "version": "42" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--version", "42");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42)."));
+        IReadOnlyDictionary<string, string> fields = _handler.Requests.Single().FormFields();
+        Assert.That(fields["version"], Is.EqualTo("42"));
+        Assert.That(fields, Does.Not.ContainKey("description"));
+    }
+
+    [Test]
+    public async Task Upload_DescriptionOnly_IsShownWithoutAVersion()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Hotfix" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Hotfix");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B): \"Hotfix\"."));
+    }
+
+    [Test]
+    public async Task Upload_DescriptionWithLineBreaksAndControlCharacters_IsShownOnOneLine()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": " Line one\r\n\tLine two\u001b[31m ", "version": "4\n2" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Hotfix");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 4 2): \"Line one Line two [31m\"."));
+    }
+
+    [Test]
+    public async Task Deploy_FileWithDescriptionAndVersion_SendsThemWithTheUpload()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
+
+        CliResult result = await RunAsync(
+            "cloud", "deployments", "deploy", "--file", zip, "--description", "Build 42", "--version", "42", "--environment", "dev", "--no-wait");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        IReadOnlyDictionary<string, string> fields = _handler.Requests[0].FormFields();
+        Assert.That(fields["description"], Is.EqualTo("Build 42"));
+        Assert.That(fields["version"], Is.EqualTo("42"));
+        Assert.That(result.Stderr, Does.Contain("Artifact a-1 uploaded (version 42): \"Build 42\"."));
+    }
+
+    [TestCase("--description", "Build 42")]
+    [TestCase("--version", "42")]
+    [TestCase("--type", "git")]
+    public async Task Deploy_UploadOptionWithArtifactId_ReturnsUsageExitCode(string option, string value)
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", option, value, "--environment", "dev");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"{option} can't be used with --artifact-id."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
     public async Task Upload_ApiKeyOption_DoesNotExist()
     {
         string zip = Path.Combine(_directory, "site.zip");
