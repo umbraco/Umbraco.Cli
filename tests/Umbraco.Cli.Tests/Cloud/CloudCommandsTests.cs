@@ -80,8 +80,9 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42): \"Build 42\"."));
-        string body = _handler.Requests.Single().BodyText;
-        Assert.That(body, Does.Contain("name=description").And.Contain("Build 42").And.Contain("name=version").And.Contain("42"));
+        IReadOnlyDictionary<string, string> fields = _handler.Requests.Single().FormFields();
+        Assert.That(fields["description"], Is.EqualTo("Build 42"));
+        Assert.That(fields["version"], Is.EqualTo("42"));
     }
 
     [Test]
@@ -95,7 +96,9 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42)."));
-        Assert.That(_handler.Requests.Single().BodyText, Does.Contain("name=version").And.Not.Contain("name=description"));
+        IReadOnlyDictionary<string, string> fields = _handler.Requests.Single().FormFields();
+        Assert.That(fields["version"], Is.EqualTo("42"));
+        Assert.That(fields, Does.Not.ContainKey("description"));
     }
 
     [Test]
@@ -112,6 +115,19 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Upload_DescriptionWithLineBreaksAndControlCharacters_IsShownOnOneLine()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": " Line one\r\n\tLine two\u001b[31m ", "version": "4\n2" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Hotfix");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 4 2): \"Line one Line two [31m\"."));
+    }
+
+    [Test]
     public async Task Deploy_FileWithDescriptionAndVersion_SendsThemWithTheUpload()
     {
         string zip = Path.Combine(_directory, "site.zip");
@@ -124,7 +140,9 @@ public class CloudCommandsTests
             "cloud", "deployments", "deploy", "--file", zip, "--description", "Build 42", "--version", "42", "--environment", "dev", "--no-wait");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests[0].BodyText, Does.Contain("name=description").And.Contain("Build 42").And.Contain("name=version").And.Contain("42"));
+        IReadOnlyDictionary<string, string> fields = _handler.Requests[0].FormFields();
+        Assert.That(fields["description"], Is.EqualTo("Build 42"));
+        Assert.That(fields["version"], Is.EqualTo("42"));
         Assert.That(result.Stderr, Does.Contain("Artifact a-1 uploaded (version 42): \"Build 42\"."));
     }
 

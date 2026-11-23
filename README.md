@@ -107,6 +107,7 @@ umbraco cloud deployments deploy --path publish --environment dev
 Or upload first and deploy later, for example in separate pipeline jobs. Results are written to stdout (progress and errors to stderr), so `-o json` gives one JSON object to read the artifact ID from:
 
 ```sh
+# BUILD_NUMBER is a placeholder for your CI's build number, for example $GITHUB_RUN_NUMBER on GitHub Actions or $(Build.BuildNumber) in Azure Pipelines
 artifactId=$(umbraco cloud deployments upload --path publish --version "$BUILD_NUMBER" -o json | jq -r .artifactId)
 umbraco cloud deployments deploy --artifact-id "$artifactId" --environment stage --no-wait
 umbraco cloud deployments show --wait

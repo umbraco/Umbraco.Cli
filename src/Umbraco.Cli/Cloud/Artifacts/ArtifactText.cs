@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -6,11 +7,13 @@ namespace Umbraco.Cli.Cloud.Artifacts;
 /// <summary>
 /// Describes an uploaded Artifact in text output, shared by the <c>upload</c> and <c>deploy</c> commands.
 /// </summary>
-internal static class ArtifactText
+internal static partial class ArtifactText
 {
     /// <summary>
     /// Gets <c>Artifact {id} uploaded (size, version {version}): "{description}".</c>, leaving out the size when <paramref name="includeSize" /> isn't set,
-    /// and the version and description when Umbraco Cloud didn't store them (so the text shows what was saved, not what was passed).
+    /// and the version and description when Umbraco Cloud stored none (or only whitespace), as the text shows what was stored, not what was passed.
+    /// The version and description are shown on one line: line breaks, other control characters and runs of whitespace become a single space, and the ends are trimmed.
+    /// <c>-o json</c> gives them as stored.
     /// </summary>
     public static string Uploaded(ArtifactResponse artifact, bool includeSize)
     {
@@ -22,7 +25,7 @@ internal static class ArtifactText
 
         if (string.IsNullOrWhiteSpace(artifact.Version) is false)
         {
-            details.Add($"version {artifact.Version.Trim()}");
+            details.Add($"version {OneLine(artifact.Version)}");
         }
 
         string text = $"Artifact {artifact.ArtifactId} uploaded";
@@ -33,9 +36,15 @@ internal static class ArtifactText
 
         if (string.IsNullOrWhiteSpace(artifact.Description) is false)
         {
-            text += $": \"{artifact.Description.Trim()}\"";
+            text += $": \"{OneLine(artifact.Description)}\"";
         }
 
         return text + ".";
     }
+
+    // Also keeps a stored value from writing terminal escape sequences (ESC is a control character)
+    private static string OneLine(string value) => WhitespaceOrControlPattern().Replace(value, " ").Trim();
+
+    [GeneratedRegex(@"[\s\p{Cc}]+")]
+    private static partial Regex WhitespaceOrControlPattern();
 }
