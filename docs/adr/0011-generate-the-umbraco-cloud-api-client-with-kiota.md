@@ -6,6 +6,8 @@ The CLI's requests to the Umbraco Cloud CI/CD API and their models are generated
 
 - **Uploading an Artifact**: Kiota builds a multipart body in memory before sending it (a 200 MB zip took 912 MB of allocations, and progress would report reading the file rather than uploading it), so the zip file is streamed with `MultipartFormDataContent`. Only its URL comes from the generated code, and the response is read into the generated model.
 - **The local development values** (ADR 0010): the endpoint isn't in the document yet.
+- 
+
 The generated models are mapped to the CLI's own records (`DeploymentResponse`, `ArtifactResponse`) in `CloudApiMapping`. The records are also the CLI's `--output json` contract, so a change to the API breaks the build in the mapping instead of changing the CLI's output. The generated code takes project and deployment IDs as GUIDs, so the CLI rejects an ID that isn't one with a usage error before sending anything.
 
 ## Considered Options
