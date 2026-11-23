@@ -10,7 +10,6 @@ namespace Umbraco.Cli.Cloud.Api;
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(LocalDevelopmentValuesResponse))]
-[JsonSerializable(typeof(ProjectEnvironmentsResponse))]
 internal sealed partial class CloudJsonContext : JsonSerializerContext
 {
 }

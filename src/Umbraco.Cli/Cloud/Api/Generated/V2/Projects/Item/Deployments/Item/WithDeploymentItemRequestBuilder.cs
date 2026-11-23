@@ -10,8 +10,6 @@ using System.Threading;
 using System;
 using Umbraco.Cli.Cloud.Api.Generated.Models;
 using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Diff;
-using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Reject;
-using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Swap;
 namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item
 {
     /// <summary>
@@ -24,16 +22,6 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item
         public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Diff.DiffRequestBuilder Diff
         {
             get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Diff.DiffRequestBuilder(PathParameters, RequestAdapter);
-        }
-        /// <summary>The reject property</summary>
-        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Reject.RejectRequestBuilder Reject
-        {
-            get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Reject.RejectRequestBuilder(PathParameters, RequestAdapter);
-        }
-        /// <summary>The swap property</summary>
-        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Swap.SwapRequestBuilder Swap
-        {
-            get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.Swap.SwapRequestBuilder(PathParameters, RequestAdapter);
         }
         /// <summary>
         /// Instantiates a new <see cref="global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Item.WithDeploymentItemRequestBuilder"/> and sets the default values.

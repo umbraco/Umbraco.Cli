@@ -249,15 +249,12 @@ internal sealed class CloudApiClient : ICloudApiClient
 
     public async Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken)
     {
-        // Not in the OpenAPI document of the deployment API, so this request is written by hand
-        Guid projectId = ParseProjectId(credentials);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"v2/projects/{projectId}/environments");
-        request.Headers.Add(ApiKeyHeaderName, credentials.ApiKey);
+        RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
         using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
         using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
-        await ThrowIfFailedAsync(response, cancellationToken);
-        ProjectEnvironmentsResponse? environments = await response.Content.ReadFromJsonAsync(CloudJsonContext.Default.ProjectEnvironmentsResponse, cancellationToken);
-        return environments?.DeploymentType;
+        ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
     }
 
     public async Task<IReadOnlyDictionary<string, string>> GetLocalDevelopmentValuesAsync(CloudCredentials credentials, CancellationToken cancellationToken)

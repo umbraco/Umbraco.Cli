@@ -332,6 +332,8 @@ public class CloudApiClientTests
     }
 
     [TestCase("""{ "projectId": "00000000-0000-0000-0000-000000000001", "deploymentType": "GitDeployment", "environments": [] }""", "GitDeployment")]
+    [TestCase("""{ "deploymentType": "ArtifactDeployment", "environments": [] }""", "ArtifactDeployment")]
+    [TestCase("""{ "deploymentType": "SomethingNew", "environments": [] }""", null)]
     [TestCase("""{ "environments": [] }""", null)]
     public async Task GetDeploymentTypeAsync_GetsTheEnvironmentsWithApiKeyHeader(string json, string? expected)
     {

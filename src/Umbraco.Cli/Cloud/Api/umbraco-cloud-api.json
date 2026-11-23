@@ -128,6 +128,147 @@
         }
       }
     },
+    "/v2/projects/{projectId}/configuration": {
+      "get": {
+        "tags": [
+          "ProjectConfiguration",
+          "V2",
+          "Public"
+        ],
+        "summary": "Get the configuration for running a project locally",
+        "description": "Lists the environment variables to set, as-is, to run the project locally against one of its environments: the one named by environmentAlias, or the leftmost mainline environment when it is left out. The values include secrets (the Umbraco Deploy API key and the identity client secret), so keep them out of source control and logs.",
+        "operationId": "GetProjectConfigurationEndpoint",
+        "parameters": [
+          {
+            "name": "environmentAlias",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Umbraco-Cloud-Api-Key",
+            "in": "header",
+            "description": "The API key for the Umbraco Cloud public API.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConfigurationResponseV2"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConfigurationResponseV2"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConfigurationResponseV2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v2/projects/{projectId}/deployments/{deploymentId}": {
       "get": {
         "tags": [
@@ -239,6 +380,140 @@
         }
       }
     },
+    "/v2/projects/{projectId}/environments": {
+      "get": {
+        "tags": [
+          "ProjectEnvironment",
+          "V2",
+          "Public"
+        ],
+        "summary": "List the environments of a project",
+        "description": "Lists the project's environments with their alias, type and whether a deployment can target them, plus the latest artifact deployed to each through this API.",
+        "operationId": "GetProjectEnvironmentsEndpoint",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Umbraco-Cloud-Api-Key",
+            "in": "header",
+            "description": "The API key for the Umbraco Cloud public API.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEnvironmentsResponseV2"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEnvironmentsResponseV2"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEnvironmentsResponseV2"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Gone",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v2/projects/{projectId}/deployments": {
       "get": {
         "tags": [
@@ -247,7 +522,7 @@
           "Public"
         ],
         "summary": "Lists all deployments registered for a project",
-        "description": "Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target.",
+        "description": "Lists all deployments registered for a project by project-id. If no deployments are found, an empty list is returned. When take or skip is specified, both values must be specified. The parameter targetEnvironmentAlias can be used for to query on deployment target. By default only completed and failed deployments are listed; set includeActive to true to also list deployments in progress or awaiting a swap (at most one per environment, which can be swapped or rejected).",
         "operationId": "ListProjectDeploymentsByProjectIdEndpoint",
         "parameters": [
           {
@@ -284,6 +559,13 @@
           },
           {
             "name": "includenulldeployments",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "includeActive",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -369,7 +651,7 @@
           "Public"
         ],
         "summary": "Creates a new deployment to project left most environment or flexible environment",
-        "description": "Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. NOTE: The 'allowAnyTarget' request parameter is deprecated - configure this at the project level using deployment settings instead.",
+        "description": "Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. The 409 names the deployment blocking the environment and whether it is in progress or awaiting a swap; swap or reject it first. NOTE: The 'allowAnyTarget' request parameter is deprecated - configure this at the project level using deployment settings instead.",
         "operationId": "StartProjectDeploymentEndpoint",
         "parameters": [
           {
@@ -2021,7 +2303,7 @@
         }
       }
     },
-    "/v2/projects/{projectId}/deployments/{deploymentId}/reject": {
+    "/v2/projects/{projectId}/deployments/reject": {
       "post": {
         "tags": [
           "ProjectDeployment",
@@ -2029,18 +2311,9 @@
           "Public"
         ],
         "summary": "Reject a deployment in the deployment slot",
-        "description": "Rejects the deployment waiting in the deployment slot, so it is not swapped into production. Only a deployment in state AwaitingSwap can be rejected, otherwise a 409 Conflict is returned. The deployment ends as Failed, production is untouched and the environment accepts new deployments again. The deployment slot keeps the rejected deployment until the next deployment to the slot. A swap and a reject sent at nearly the same time can both be accepted; only the first one is carried out, so poll the deployment to confirm it ended as Failed.",
+        "description": "Rejects the deployment waiting in the deployment slot of the environment named by targetEnvironmentAlias, so it is not swapped into production. Optionally pass its deploymentId as a guard: if the deployment awaiting a swap on the environment is another one, a 409 Conflict is returned. A 409 Conflict is also returned when no deployment awaits a swap on the environment, or when its swap is already requested. On 202 Accepted the deployment is returned and the reject runs asynchronously: poll the deployment until it is Failed (production is untouched and the environment accepts new deployments again), and read failureReason. The deployment slot keeps the rejected deployment until the next deployment to the slot. A swap and a reject sent at nearly the same time can both be accepted; only the first one is carried out, so poll the deployment for the outcome.",
         "operationId": "RejectProjectDeploymentEndpoint",
         "parameters": [
-          {
-            "name": "deploymentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
           {
             "name": "projectId",
             "in": "path",
@@ -2060,12 +2333,48 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotDecisionBody"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotDecisionBody"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotDecisionBody"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
-            "description": "Accepted"
+            "description": "Accepted",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponseV2"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponseV2"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponseV2"
+                }
+              }
+            }
           },
-          "401": {
-            "description": "Unauthorized",
+          "400": {
+            "description": "Bad Request",
             "content": {
               "text/plain": {
                 "schema": {
@@ -2084,8 +2393,8 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "text/plain": {
                 "schema": {
@@ -2127,7 +2436,7 @@
         }
       }
     },
-    "/v2/projects/{projectId}/deployments/{deploymentId}/swap": {
+    "/v2/projects/{projectId}/deployments/swap": {
       "post": {
         "tags": [
           "ProjectDeployment",
@@ -2135,18 +2444,9 @@
           "Public"
         ],
         "summary": "Swap a deployment in the deployment slot into production",
-        "description": "Swaps the deployment slot holding this deployment with production. Only a deployment in state AwaitingSwap can be swapped, otherwise a 409 Conflict is returned. The swap runs asynchronously: poll the deployment until it is Completed (the deployment is live) or Failed. The status messages of a Failed deployment tell which deployment production is running. A swap and a reject sent at nearly the same time can both be accepted; only the first one is carried out, so poll the deployment for the outcome.",
+        "description": "Swaps the deployment slot of the environment named by targetEnvironmentAlias with production. The deployment waiting in the slot is the one swapped. Optionally pass its deploymentId as a guard: if the deployment awaiting a swap on the environment is another one, a 409 Conflict is returned. A 409 Conflict is also returned when no deployment awaits a swap on the environment, or when its swap is already requested. On 202 Accepted the deployment is returned and the swap runs asynchronously: poll the deployment until it is Completed (the deployment is live) or Failed, and read failureReason when it is Failed. A swap and a reject sent at nearly the same time can both be accepted; only the first one is carried out, so poll the deployment for the outcome.",
         "operationId": "SwapProjectDeploymentEndpoint",
         "parameters": [
-          {
-            "name": "deploymentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
           {
             "name": "projectId",
             "in": "path",
@@ -2166,12 +2466,48 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotDecisionBody"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotDecisionBody"
+              }
+            },
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlotDecisionBody"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
-            "description": "Accepted"
+            "description": "Accepted",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponseV2"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponseV2"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponseV2"
+                }
+              }
+            }
           },
-          "401": {
-            "description": "Unauthorized",
+          "400": {
+            "description": "Bad Request",
             "content": {
               "text/plain": {
                 "schema": {
@@ -2190,8 +2526,8 @@
               }
             }
           },
-          "404": {
-            "description": "Not Found",
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "text/plain": {
                 "schema": {
@@ -2346,6 +2682,38 @@
           },
           "cloudRepositoryUpdated": {
             "type": "boolean"
+          },
+          "artifactId": {
+            "type": "string",
+            "nullable": true
+          },
+          "commitMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "slotUrl": {
+            "type": "string",
+            "description": "URL of the deployment slot the deployment runs in. Set once the deployment reaches the deployment slot, and kept afterwards.",
+            "nullable": true
+          },
+          "swapExpiresUtc": {
+            "type": "string",
+            "description": "When the deployment waiting in the deployment slot expires if it is not swapped. Set once the deployment reaches the deployment slot, and kept afterwards.",
+            "format": "date-time",
+            "nullable": true
+          },
+          "swapRequested": {
+            "type": "boolean",
+            "description": "True once a swap into production has been requested. While the state is AwaitingSwap it means the swap is underway, and it stays true after the deployment ends."
+          },
+          "failureReason": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SlotFailureReason"
+              }
+            ],
+            "description": "Why a deployment-slot deployment failed, and so which deployment production runs. Null for deployments that did not fail in the deployment slot. Treat a value you do not know like SwapOutcomeUnknown.",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2390,6 +2758,46 @@
           }
         },
         "additionalProperties": false
+      },
+      "EnvironmentTypeV2": {
+        "enum": [
+          "Mainline",
+          "Flexible"
+        ],
+        "type": "string",
+        "description": "'Mainline' environments form the promotion chain ending in Live. 'Flexible' environments sit outside it."
+      },
+      "EnvironmentVariableV2": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LastCicdDeploymentV2": {
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "artifactId": {
+            "type": "string"
+          },
+          "completedUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "The latest completed artifact deployment made to this environment through this API. It does not reflect deployments between environments or deployments made from the Cloud portal, so it is not necessarily what the environment is running now. Null when there is none.",
+        "nullable": true
       },
       "NewProjectDeploymentDetails": {
         "required": [
@@ -2443,6 +2851,30 @@
           }
         },
         "additionalProperties": { }
+      },
+      "ProjectConfigurationResponseV2": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "environmentAlias": {
+            "type": "string"
+          },
+          "environmentVariables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVariableV2"
+            },
+            "description": "The environment variables to set, as-is, to run the project locally against this environment. Values include secrets: the Umbraco Deploy API key and the identity client secret."
+          }
+        },
+        "additionalProperties": false
       },
       "ProjectDeploymentArtifactModel": {
         "type": "object",
@@ -2672,6 +3104,98 @@
           }
         },
         "additionalProperties": false
+      },
+      "ProjectDeploymentTypeV2": {
+        "enum": [
+          "GitDeployment",
+          "ArtifactDeployment"
+        ],
+        "type": "string",
+        "description": "How the project receives deployments. 'GitDeployment' builds the site from source in the Cloud repository. 'ArtifactDeployment' deploys a published site uploaded as an artifact."
+      },
+      "ProjectEnvironmentV2": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "alias": {
+            "type": "string",
+            "description": "The alias used as targetEnvironmentAlias when starting a deployment."
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EnvironmentTypeV2"
+          },
+          "nextEnvironmentId": {
+            "type": "string",
+            "description": "The id of the mainline environment this one promotes to, e.g. Development to Staging. Null for the last mainline environment (Live).",
+            "format": "uuid",
+            "nullable": true
+          },
+          "canTarget": {
+            "type": "boolean",
+            "description": "Whether a deployment can target this environment, based on the project's deployment settings. Unless the project allows any target, only the leftmost mainline environment and flexible environments can be targeted."
+          },
+          "lastCicdDeployment": {
+            "$ref": "#/components/schemas/LastCicdDeploymentV2"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProjectEnvironmentsResponseV2": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deploymentType": {
+            "$ref": "#/components/schemas/ProjectDeploymentTypeV2"
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectEnvironmentV2"
+            },
+            "description": "Flexible environments ordered by alias, followed by mainline environments in promotion order (e.g. Development, Staging, Live), so the last environment is Live."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SlotDecisionBody": {
+        "required": [
+          "targetEnvironmentAlias"
+        ],
+        "type": "object",
+        "properties": {
+          "targetEnvironmentAlias": {
+            "minLength": 1,
+            "type": "string",
+            "description": "Alias of the environment whose deployment waits in the deployment slot"
+          },
+          "deploymentId": {
+            "type": "string",
+            "description": "Guard - Optional. When given, the decision is only accepted if this is the deployment waiting in the environment's deployment slot, otherwise a 409 Conflict is returned",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "SlotFailureReason": {
+        "enum": [
+          "Rejected",
+          "Expired",
+          "SwapFailed",
+          "SwapRolledBack",
+          "SwapRollbackFailed",
+          "SwapOutcomeUnknown"
+        ],
+        "type": "string"
       }
     }
   }

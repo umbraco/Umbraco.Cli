@@ -31,6 +31,16 @@ internal static class CloudApiMapping
         DetectedDeploymentType = artifact.DetectedDeploymentType,
     };
 
+    /// <summary>
+    /// Maps a project's deployment type to <see cref="DeploymentTypes" />, the values an Artifact's <c>detectedDeploymentType</c> also has; <see langword="null" /> when it's unknown.
+    /// </summary>
+    public static string? ToDeploymentType(ProjectDeploymentTypeV2? deploymentType) => deploymentType switch
+    {
+        ProjectDeploymentTypeV2.GitDeployment => DeploymentTypes.Git,
+        ProjectDeploymentTypeV2.ArtifactDeployment => DeploymentTypes.Artifact,
+        _ => null,
+    };
+
     public static ArtifactPage ToArtifactPage(ProjectDeploymentArtifactModelProjectDeploymentPagedResponse page) => new()
     {
         ProjectId = page.ProjectId?.ToString(),
