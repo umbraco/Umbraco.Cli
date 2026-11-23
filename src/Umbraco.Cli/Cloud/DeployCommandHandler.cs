@@ -93,6 +93,7 @@ internal sealed class DeployCommandHandler
             deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, cancellationToken);
         }
 
-        return DeploymentResultWriter.Write(deployment with { ArtifactId = uploadedArtifactId }, _output, _reporter);
+        bool? changes = await DeploymentChanges.GetAsync(_cloudApiClient, credentials, deployment, _reporter, cancellationToken);
+        return DeploymentResultWriter.Write(deployment with { ArtifactId = uploadedArtifactId }, changes, _output, _reporter);
     }
 }

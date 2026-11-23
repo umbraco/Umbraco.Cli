@@ -124,6 +124,24 @@ internal sealed class CloudApiClient : ICloudApiClient
         return CloudApiMapping.ToArtifact(artifact);
     }
 
+    public async Task<ArtifactPage> ListArtifactsAsync(CloudCredentials credentials, int skip, int take, CancellationToken cancellationToken)
+    {
+        RequestInformation requestInformation = Project(credentials).Deployments.Artifacts.ToGetRequestInformation(configuration =>
+        {
+            configuration.QueryParameters.Skip = skip;
+            configuration.QueryParameters.Take = take;
+        });
+
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        ProjectDeploymentArtifactModelProjectDeploymentPagedResponse page = await ReadAsync(
+            response,
+            ProjectDeploymentArtifactModelProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+        return CloudApiMapping.ToArtifactPage(page);
+    }
+
     public async Task<DeploymentResponse> StartDeploymentAsync(CloudCredentials credentials, StartDeploymentRequest request, CancellationToken cancellationToken)
     {
         RequestInformation requestInformation = Project(credentials).Deployments.ToPostRequestInformation(CloudApiMapping.ToBody(request));
@@ -201,24 +219,42 @@ internal sealed class CloudApiClient : ICloudApiClient
         }
     }
 
-    public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
+    public async Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, CancellationToken cancellationToken)
     {
-        // Deployments are listed newest first
         RequestInformation requestInformation = Project(credentials).Deployments.ToGetRequestInformation(configuration =>
         {
-            configuration.QueryParameters.Skip = 0;
-            configuration.QueryParameters.Take = 1;
+            // Umbraco Cloud includes Deployments that changed nothing by default too, but the CLI shows them as such, so it doesn't rely on the default
+            configuration.QueryParameters.Includenulldeployments = true;
+            configuration.QueryParameters.Skip = skip;
+            configuration.QueryParameters.Take = take;
             configuration.QueryParameters.TargetEnvironmentAlias = string.IsNullOrEmpty(environmentAlias) ? null : environmentAlias;
         });
 
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
         using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
         using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
-        ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse deployments = await ReadAsync(
+        ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse page = await ReadAsync(
             response,
             ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
             cancellationToken);
-        return deployments.Data?.FirstOrDefault()?.Id?.ToString();
+        return CloudApiMapping.ToDeploymentPage(page);
+    }
+
+    public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
+    {
+        // Deployments are listed newest first
+        DeploymentPage page = await ListDeploymentsAsync(credentials, skip: 0, take: 1, environmentAlias, cancellationToken);
+        return page.Deployments.FirstOrDefault()?.DeploymentId is { Length: > 0 } id ? id : null;
+    }
+
+    public async Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken)
+    {
+        RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
     }
 
     public async Task<IReadOnlyDictionary<string, string>> GetLocalDevelopmentValuesAsync(CloudCredentials credentials, CancellationToken cancellationToken)

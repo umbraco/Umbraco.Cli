@@ -32,7 +32,7 @@ internal sealed record DeploymentResponse
 
     public DateTimeOffset? ModifiedUtc { get; set; }
 
-    public bool CloudRepositoryUpdated { get; set; }
+    public bool? CloudRepositoryUpdated { get; set; }
 
     [JsonIgnore]
     public bool IsCompleted => DeploymentStates.IsCompleted(DeploymentState);

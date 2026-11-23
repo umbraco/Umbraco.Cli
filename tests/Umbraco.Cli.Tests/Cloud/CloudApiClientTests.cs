@@ -278,7 +278,8 @@ public class CloudApiClientTests
         Assert.That(deployment.DeploymentState, Is.EqualTo("Queued"));
         Assert.That(deployment.DeploymentStatusMessages, Is.Empty);
         Assert.That(deployment.CompletedUtc, Is.Null);
-        Assert.That(deployment.CloudRepositoryUpdated, Is.False);
+        // Unknown, not "no changes"
+        Assert.That(deployment.CloudRepositoryUpdated, Is.Null);
     }
 
     [Test]
@@ -328,6 +329,23 @@ public class CloudApiClientTests
         Assert.That(
             _handler.Requests.Single().Uri.ToString(),
             Is.EqualTo("https://api.test/cloud/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000001"));
+    }
+
+    [TestCase("""{ "projectId": "00000000-0000-0000-0000-000000000001", "deploymentType": "GitDeployment", "environments": [] }""", "GitDeployment")]
+    [TestCase("""{ "deploymentType": "ArtifactDeployment", "environments": [] }""", "ArtifactDeployment")]
+    [TestCase("""{ "deploymentType": "SomethingNew", "environments": [] }""", null)]
+    [TestCase("""{ "environments": [] }""", null)]
+    public async Task GetDeploymentTypeAsync_GetsTheEnvironmentsWithApiKeyHeader(string json, string? expected)
+    {
+        _handler.Respond(HttpStatusCode.OK, json);
+
+        string? deploymentType = await CreateClient().GetDeploymentTypeAsync(Credentials, CancellationToken.None);
+
+        Assert.That(deploymentType, Is.EqualTo(expected));
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/environments"));
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
     }
 
     [Test]

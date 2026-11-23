@@ -9,9 +9,12 @@ namespace Umbraco.Cli.Cloud;
 /// </summary>
 internal static class DeploymentResultWriter
 {
-    public static int Write(DeploymentResponse deployment, IOutput output, IReporter reporter)
+    /// <summary>
+    /// Writes the Deployment, with whether it changed its Environment (<c>null</c> when that isn't known, see <see cref="DeploymentChanges" />).
+    /// </summary>
+    public static int Write(DeploymentResponse deployment, bool? changes, IOutput output, IReporter reporter)
     {
-        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, FormatText);
+        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, result => FormatText(result, changes));
         if (deployment.IsFailed)
         {
             reporter.Error($"Deployment {deployment.DeploymentId} failed.", "See the status messages above, or run 'umbraco cloud deployments show' with the deployment ID.");
@@ -21,7 +24,7 @@ internal static class DeploymentResultWriter
         return ExitCodes.Success;
     }
 
-    private static string FormatText(DeploymentResponse deployment)
+    private static string FormatText(DeploymentResponse deployment, bool? changes)
     {
         string text = $"Deployment {deployment.DeploymentId}";
         if (string.IsNullOrEmpty(deployment.ArtifactId) is false)
@@ -40,6 +43,11 @@ internal static class DeploymentResultWriter
             text += $" in {Durations.Format(completed - created)}";
         }
 
-        return text + ".";
+        return text + changes switch
+        {
+            true => ". It changed the environment.",
+            false => ". It made no changes to the environment.",
+            null => ".",
+        };
     }
 }
