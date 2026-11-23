@@ -34,7 +34,8 @@ internal sealed class ShowCommandHandler
             ? await _waiter.WaitAsync(credentials, deploymentId, settings.Timeout, stopAtAwaitingSwap: true, cancellationToken)
             : await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
 
-        return DeploymentResultWriter.Write(deployment, _output, _reporter, DeploymentOutcome.Deployed, _timeProvider);
+        bool? changes = await DeploymentChanges.GetAsync(_cloudApiClient, credentials, deployment, _reporter, cancellationToken);
+        return DeploymentResultWriter.Write(deployment, changes, _output, _reporter, DeploymentOutcome.Deployed, _timeProvider);
     }
 
     private async Task<string> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)

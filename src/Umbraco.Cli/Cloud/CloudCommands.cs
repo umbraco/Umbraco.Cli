@@ -7,7 +7,7 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
+/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
 /// </summary>
 internal static class CloudCommands
 {
@@ -20,6 +20,8 @@ internal static class CloudCommands
             CreateShowCommand(services),
             CreateSlotDecisionCommand(services, SlotDecision.Swap),
             CreateSlotDecisionCommand(services, SlotDecision.Reject),
+            CreateListCommand(services),
+            CreateArtifactsCommand(services),
         };
 
         return new Command("cloud", "Work with Umbraco Cloud projects.") { Init.CloudInitCommand.Create(services), Prepare.CloudPrepareCommand.Create(services), deployments, Secrets.SecretsCommands.Create(services) };
@@ -225,6 +227,41 @@ internal static class CloudCommands
         return command;
     }
 
+    private static Command CreateListCommand(Func<IServiceProvider> services)
+    {
+        Option<string> projectId = CreateProjectIdOption(fromPath: false);
+        Option<string> config = CreateConfigOption(fromPath: false);
+        var environment = new Option<string>("--environment", "-e") { Description = "List only the deployments to the environment with this alias." };
+        PagingOptions paging = new("deployments");
+
+        var command = new Command("list", "List the deployments of the Umbraco Cloud project started through the CI/CD API, newest first.") { projectId, config, environment };
+        paging.AddTo(command);
+
+        command.SetAction((parseResult, cancellationToken) => services()
+            .GetRequiredService<ListCommandHandler>()
+            .HandleAsync(
+                new ListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), parseResult.GetValue(environment), paging.GetSettings(parseResult)),
+                cancellationToken));
+
+        return command;
+    }
+
+    private static Command CreateArtifactsCommand(Func<IServiceProvider> services)
+    {
+        Option<string> projectId = CreateProjectIdOption(fromPath: false);
+        Option<string> config = CreateConfigOption(fromPath: false);
+        PagingOptions paging = new("artifacts");
+
+        var command = new Command("artifacts", "List the artifacts uploaded to the Umbraco Cloud project, for example to find the ID to deploy with --artifact-id.") { projectId, config };
+        paging.AddTo(command);
+
+        command.SetAction((parseResult, cancellationToken) => services()
+            .GetRequiredService<ArtifactsCommandHandler>()
+            .HandleAsync(new ArtifactsCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), paging.GetSettings(parseResult)), cancellationToken));
+
+        return command;
+    }
+
     private static Option<string> CreateProjectIdOption(bool fromPath) => new("--project-id")
     {
         Description = fromPath
@@ -255,6 +292,41 @@ internal static class CloudCommands
 
         result.AddError($"'{value}' is not a valid maximum swap wait; use whole minutes from 1m to 24h, for example 90m or 2h.");
         return null;
+    }
+
+    /// <summary>
+    /// The options that choose a page of a listing.
+    /// </summary>
+    private sealed class PagingOptions(string items)
+    {
+        public Option<int?> Take { get; } = new("--take") { Description = $"The number of {items} to list (default: {PagingSettings.DefaultTake}, maximum: {PagingSettings.MaxTake})." };
+
+        public Option<int?> Skip { get; } = new("--skip") { Description = $"The number of {items} to skip (default: 0)." };
+
+        public void AddTo(Command command)
+        {
+            command.Options.Add(Take);
+            command.Options.Add(Skip);
+
+            command.Validators.Add(result =>
+            {
+                if (result.GetValue(Take) is < 1)
+                {
+                    result.AddError("--take must be at least 1.");
+                }
+                else if (result.GetValue(Take) is > PagingSettings.MaxTake)
+                {
+                    result.AddError($"--take can be at most {PagingSettings.MaxTake}; use --skip to page further.");
+                }
+                else if (result.GetValue(Skip) is < 0)
+                {
+                    result.AddError("--skip can't be negative.");
+                }
+            });
+        }
+
+        public PagingSettings GetSettings(ParseResult parseResult)
+            => new(parseResult.GetValue(Skip) ?? 0, parseResult.GetValue(Take) ?? PagingSettings.DefaultTake);
     }
 
     /// <summary>

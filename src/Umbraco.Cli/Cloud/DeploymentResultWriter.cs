@@ -10,9 +10,13 @@ namespace Umbraco.Cli.Cloud;
 /// </summary>
 internal static class DeploymentResultWriter
 {
-    public static int Write(DeploymentResponse deployment, IOutput output, IReporter reporter, DeploymentOutcome expected, TimeProvider timeProvider)
+    /// <summary>
+    /// Writes the Deployment, with whether it changed its Environment (<c>null</c> when that isn't known, see <see cref="DeploymentChanges" />),
+    /// and maps its state to the exit code for the outcome the command expects.
+    /// </summary>
+    public static int Write(DeploymentResponse deployment, bool? changes, IOutput output, IReporter reporter, DeploymentOutcome expected, TimeProvider timeProvider)
     {
-        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, deployment => FormatText(deployment, timeProvider));
+        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, result => FormatText(result, changes, timeProvider));
         if (expected == DeploymentOutcome.Swapped)
         {
             if (deployment.IsFailed)
@@ -69,7 +73,7 @@ internal static class DeploymentResultWriter
     public static string SwapOrRejectHint(string alias)
         => $"Run 'umbraco cloud deployments swap -e {alias}' to swap it into production, or 'umbraco cloud deployments reject -e {alias}' to reject it.";
 
-    private static string FormatText(DeploymentResponse deployment, TimeProvider timeProvider)
+    private static string FormatText(DeploymentResponse deployment, bool? changes, TimeProvider timeProvider)
     {
         string text = $"Deployment {deployment.DeploymentId}";
         if (string.IsNullOrEmpty(deployment.ArtifactId) is false)
@@ -93,7 +97,12 @@ internal static class DeploymentResultWriter
             text += $" in {Durations.Format(completed - created)}";
         }
 
-        text += ".";
+        text += changes switch
+        {
+            true => ". It changed the environment.",
+            false => ". It made no changes to the environment.",
+            null => ".",
+        };
         if (deployment.IsAwaitingSwap)
         {
             if (string.IsNullOrEmpty(deployment.SlotUrl) is false)

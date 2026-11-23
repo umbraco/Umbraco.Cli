@@ -32,7 +32,7 @@ internal sealed record DeploymentResponse
 
     public DateTimeOffset? ModifiedUtc { get; set; }
 
-    public bool CloudRepositoryUpdated { get; set; }
+    public bool? CloudRepositoryUpdated { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether a swap into production was requested for this Deployment awaiting a swap (it's then being swapped).

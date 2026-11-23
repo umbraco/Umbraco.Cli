@@ -91,7 +91,8 @@ internal sealed class SlotDecisionCommandHandler
             }
         }
 
-        return DeploymentResultWriter.Write(deployment, _output, _reporter, expected, _timeProvider);
+        bool? changes = await DeploymentChanges.GetAsync(_cloudApiClient, credentials, deployment, _reporter, cancellationToken);
+        return DeploymentResultWriter.Write(deployment, changes, _output, _reporter, expected, _timeProvider);
     }
 
     private async Task<DeploymentResponse> GetDeploymentAwaitingASwapAsync(CloudCredentials credentials, string environmentAlias, string? deploymentId, CancellationToken cancellationToken)

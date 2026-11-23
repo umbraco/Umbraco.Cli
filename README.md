@@ -5,7 +5,7 @@ A cross-platform command-line tool for Umbraco products and services in developm
 ```
 umbraco cloud init
 umbraco cloud prepare
-umbraco cloud deployments upload|deploy|show|swap|reject
+umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts
 umbraco cloud secrets init|pull
 umbraco deploy init
 umbraco deploy schema deploy|show
@@ -112,7 +112,10 @@ umbraco cloud deployments deploy --artifact-id "$artifactId" --environment stage
 umbraco cloud deployments show --wait
 ```
 
+- `deployments list` lists the deployments started through the CI/CD API, newest first (to the environment of `--environment`, when given), with the artifact each one deployed.
+- `deployments artifacts` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time, which is also the most `--take` allows; `--skip` pages further, and the text output says which `--skip` shows the next page.
 - `deployments show` shows the latest deployment (to the environment of `--environment`, when given), including one in progress or awaiting a swap, unless you pass a deployment ID.
+- For a project with Git deployments, `deployments list` (in a `Changes` column), `deployments show` and `deploy` say whether a completed deployment changed the environment, for example when it deployed a commit that was already there. Umbraco Cloud only reports this for Git deployments, so it isn't shown for artifact deployments. With `-o json`, it's `cloudRepositoryUpdated`.
 - `--path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.
 - A Git deployment needs the `.umbraco` file of your Umbraco Cloud repository at its root, unless you deploy with `--skip-preserve-umbraco-cloud-json`.

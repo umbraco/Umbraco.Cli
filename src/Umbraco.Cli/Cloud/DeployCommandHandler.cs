@@ -108,8 +108,10 @@ internal sealed class DeployCommandHandler
             deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, stopAtAwaitingSwap: true, cancellationToken);
         }
 
+        bool? changes = await DeploymentChanges.GetAsync(_cloudApiClient, credentials, deployment, _reporter, cancellationToken);
         return DeploymentResultWriter.Write(
             deployment with { ArtifactId = uploadedArtifactId ?? deployment.ArtifactId },
+            changes,
             _output,
             _reporter,
             settings.Slot ? DeploymentOutcome.AwaitingSwap : DeploymentOutcome.Deployed,

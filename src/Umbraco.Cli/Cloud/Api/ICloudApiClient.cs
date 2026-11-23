@@ -17,6 +17,11 @@ internal interface ICloudApiClient
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets a page of the Artifacts uploaded to the project, newest first, without their blob URLs.
+    /// </summary>
+    Task<ArtifactPage> ListArtifactsAsync(CloudCredentials credentials, int skip, int take, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Starts a Deployment of an Artifact to an Environment (never retried, as a retry could queue a second Deployment).
     /// </summary>
     Task<DeploymentResponse> StartDeploymentAsync(CloudCredentials credentials, StartDeploymentRequest request, CancellationToken cancellationToken);
@@ -25,6 +30,12 @@ internal interface ICloudApiClient
     /// Gets the status of a Deployment, retrying transient failures. When <c>lastModifiedUtc</c> is set, only status messages after this time are returned.
     /// </summary>
     Task<DeploymentResponse> GetDeploymentAsync(CloudCredentials credentials, string deploymentId, DateTimeOffset? lastModifiedUtc, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets a page of the Deployments started through the API, newest first (to the Environment with <c>environmentAlias</c>, when set).
+    /// Only completed and failed Deployments are listed, unless <c>includeActive</c> is set: then Deployments in progress or awaiting a swap are listed too.
+    /// </summary>
+    Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, bool includeActive, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the ID of the latest Deployment started through the API (to the Environment with <c>environmentAlias</c>, when set), or <c>null</c> when there's none.
@@ -43,6 +54,11 @@ internal interface ICloudApiClient
     /// </summary>
     /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when no (or another) Deployment awaits a swap, or a swap is already underway.</exception>
     Task<DeploymentResponse> RejectDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets how the project is deployed (<see cref="DeploymentTypes" />), or <c>null</c> when Umbraco Cloud doesn't say.
+    /// </summary>
+    Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the configuration values and secrets of the project for local development (provisional, see ADR 0010).
