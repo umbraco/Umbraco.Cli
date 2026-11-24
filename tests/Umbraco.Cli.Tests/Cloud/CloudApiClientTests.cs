@@ -408,6 +408,33 @@ public class CloudApiClientTests
         Assert.That(exception.Message, Does.Contain("No deployment awaits a swap on live"));
     }
 
+    [TestCase("""{ "title": "Conflict", "detail": "" }""", "Conflict.")]
+    [TestCase("""{ "title": "Conflict", "detail": "  " }""", "Conflict.")]
+    [TestCase("""{ "title": "", "detail": "" }""", "Umbraco Cloud refused the swap (409 Conflict).")]
+    public void SwapDeploymentAsync_ConflictWithoutDetail_FallsBackToTheTitle(string problem, string message)
+    {
+        _handler.Respond(HttpStatusCode.Conflict, problem);
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live" },
+            CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo(message));
+    }
+
+    [Test]
+    public void ListDeploymentsAsync_Timeout_IsAnError()
+    {
+        _handler.Hang();
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => new CloudApiClient(CreateHttpClient(), _timeProvider, Mock.Of<IReporter>()) { RequestTimeout = TimeSpan.FromMilliseconds(50) }
+            .ListDeploymentsAsync(Credentials, skip: 0, take: 1, "live", includeActive: true, CancellationToken.None))!;
+
+        Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Error));
+        Assert.That(exception.Message, Does.Contain("didn't respond within"));
+    }
+
     [Test]
     public void SwapDeploymentAsync_ServerError_IsNotRetried()
     {

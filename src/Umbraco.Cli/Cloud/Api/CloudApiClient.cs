@@ -133,8 +133,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         });
 
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "listing the artifacts", cancellationToken);
         ProjectDeploymentArtifactModelProjectDeploymentPagedResponse page = await ReadAsync(
             response,
             ProjectDeploymentArtifactModelProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
@@ -238,8 +237,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         });
 
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "listing the deployments", cancellationToken);
         ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse page = await ReadAsync(
             response,
             ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
@@ -258,8 +256,7 @@ internal sealed class CloudApiClient : ICloudApiClient
     {
         RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the environments", cancellationToken);
         ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
         return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
     }
@@ -270,8 +267,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         Guid projectId = ParseProjectId(credentials);
         using var request = new HttpRequestMessage(HttpMethod.Get, $"v2/projects/{projectId}/{LocalDevelopmentValuesPath}");
         request.Headers.Add(ApiKeyHeaderName, credentials.ApiKey);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the local development values", cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             _reporter.Verbose($"{request.Method} {request.RequestUri} responded 404 Not Found");
@@ -337,7 +333,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         if (response.StatusCode == HttpStatusCode.Conflict)
         {
             ProblemDetails? problem = await TryReadProblemAsync(response, cancellationToken);
-            string detail = (problem?.Detail ?? problem?.Title)?.Trim().TrimEnd('.') ?? $"Umbraco Cloud refused the {decision} (409 Conflict)";
+            string detail = GetProblemText(problem) ?? $"Umbraco Cloud refused the {decision} (409 Conflict)";
             throw new CloudApiException(response.StatusCode, $"{detail}.");
         }
 
@@ -349,9 +345,16 @@ internal sealed class CloudApiClient : ICloudApiClient
         => Guid.TryParse(value, out Guid id) ? id : throw new UsageException($"'{value}' isn't a valid {name}: Umbraco Cloud IDs are GUIDs.", hint);
 
     private static string FormatProblem(ProblemDetails? problem)
+        => GetProblemText(problem) is string text ? $" ({text})" : string.Empty;
+
+    /// <summary>
+    /// Gets the detail of a problem, or its title when the detail is blank, without a trailing full stop; <c>null</c> when both are blank.
+    /// </summary>
+    private static string? GetProblemText(ProblemDetails? problem)
     {
-        string? text = problem?.Detail ?? problem?.Title;
-        return string.IsNullOrWhiteSpace(text) ? string.Empty : $" ({text.Trim().TrimEnd('.')})";
+        string? text = string.IsNullOrWhiteSpace(problem?.Detail) ? problem?.Title : problem?.Detail;
+        string? trimmed = text?.Trim().TrimEnd('.');
+        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
     private static async Task<ProblemDetails?> TryReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -395,6 +398,22 @@ internal sealed class CloudApiClient : ICloudApiClient
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Sends a request that's safe to fail (it changes nothing) within the request timeout, which is an error rather than a cancellation, so it isn't reported as one.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendWithTimeoutAsync(HttpRequestMessage request, string action, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        try
+        {
+            return await _httpClient.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested is false)
+        {
+            throw new CliException($"Umbraco Cloud didn't respond within {RequestTimeout.TotalSeconds:0} seconds to {action}.", ExitCodes.Error, innerException: exception);
+        }
     }
 
     private CancellationTokenSource CreateTimeout(CancellationToken cancellationToken)

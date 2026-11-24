@@ -58,10 +58,13 @@ internal sealed class SlotDecisionCommandHandler
         catch (CloudApiException conflict) when (conflict.StatusCode == HttpStatusCode.Conflict && guard is not null)
         {
             // A re-run (or a race): the guarded deployment was already swapped, rejected or expired, or is being swapped,
-            // so carry on as if this request had been accepted, giving a re-run pipeline step the same exit code
+            // so carry on as if this request had been accepted, giving a re-run pipeline step the same exit code.
+            // Only a deployment that reached the slot can have had that outcome: any other finished deployment says nothing about this swap or reject
             deployment = await _cloudApiClient.GetDeploymentAsync(credentials, guard, lastModifiedUtc: null, cancellationToken);
             bool swapUnderway = DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested;
-            if ((deployment.IsTerminal is false && swapUnderway is false) || IsToAnotherEnvironment(deployment, settings.Environment))
+            if ((deployment.IsTerminal is false && swapUnderway is false)
+                || ReachedTheSlot(deployment) is false
+                || IsToAnotherEnvironment(deployment, settings.Environment))
             {
                 throw;
             }
@@ -79,7 +82,13 @@ internal sealed class SlotDecisionCommandHandler
             }
             else
             {
-                deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, stopAtAwaitingSwap: false, cancellationToken);
+                deployment = await _waiter.WaitAsync(
+                    credentials,
+                    deployment.DeploymentId,
+                    settings.Timeout,
+                    stopAtAwaitingSwap: false,
+                    cancellationToken,
+                    followUp: decision == SlotDecision.Swap ? null : $"Run 'umbraco cloud deployments show {deployment.DeploymentId}' to check it.");
             }
         }
 
@@ -133,6 +142,15 @@ internal sealed class SlotDecisionCommandHandler
     /// </summary>
     private static bool IsToAnotherEnvironment(DeploymentResponse deployment, string environmentAlias)
         => string.IsNullOrEmpty(deployment.EnvironmentAlias) is false && string.Equals(deployment.EnvironmentAlias, environmentAlias, StringComparison.OrdinalIgnoreCase) is false;
+
+    /// <summary>
+    /// Gets a value indicating whether the Deployment reached the deployment slot: Umbraco Cloud keeps its slot details, swap request and slot failure reason afterwards.
+    /// </summary>
+    private static bool ReachedTheSlot(DeploymentResponse deployment)
+        => deployment.SwapRequested
+            || string.IsNullOrEmpty(deployment.SlotUrl) is false
+            || deployment.SwapExpiresUtc is not null
+            || deployment.FailureReason is not null;
 
     private static string DescribeState(DeploymentResponse deployment)
         => DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested ? "being swapped into production" : deployment.DeploymentState;

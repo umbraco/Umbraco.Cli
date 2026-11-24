@@ -151,13 +151,30 @@ public class SlotDecisionCommandsTests
     {
         _handler
             .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""")
-            .Respond(HttpStatusCode.OK, Deployment("Completed"));
+            .Respond(HttpStatusCode.OK, Deployment("Completed", swapRequested: true));
 
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(_handler.Requests[0].BodyText)!["deploymentId"]!.GetValue<string>(), Is.EqualTo(DeploymentId));
         Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo($"{DeploymentsPath}/{DeploymentId}"));
+    }
+
+    [TestCase("swap", "Completed")]
+    [TestCase("swap", "Failed")]
+    [TestCase("reject", "Completed")]
+    [TestCase("reject", "Failed")]
+    public async Task SwapAndReject_DeploymentIdOfADeploymentThatNeverReachedTheSlot_ExitsWithTheConflict(string command, string state)
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""")
+            .Respond(HttpStatusCode.OK, Deployment(state));
+
+        CliResult result = await RunAsync("cloud", "deployments", command, "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No deployment awaits a swap on live."));
+        Assert.That(result.Stderr, Does.Not.Contain("unknown which deployment").And.Not.Contain("carried out before the reject"));
     }
 
     [Test]
@@ -217,13 +234,14 @@ public class SlotDecisionCommandsTests
     [Test]
     public async Task Reject_NoWait_SaysHowToCheckItWithoutWaiting()
     {
-        _handler.Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap"));
+        _handler.Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", extra: """, "slotUrl": "https://slot.example", "swapExpiresUtc": "2099-01-01T00:00:00Z" """));
 
         CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "live", "--no-wait", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments show {DeploymentId}'"));
         Assert.That(result.Stderr, Does.Not.Contain("--wait").And.Not.Contain("swap -e"));
+        Assert.That(result.Stdout, Does.Not.Contain("Check it at").And.Not.Contain("Expires:"));
     }
 
     [Test]

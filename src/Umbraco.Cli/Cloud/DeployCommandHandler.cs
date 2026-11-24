@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
@@ -132,7 +133,8 @@ internal sealed class DeployCommandHandler
                 blocking = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
             }
         }
-        catch (Exception exception) when (exception is CliException or HttpRequestException)
+        catch (Exception exception) when (exception is CliException or HttpRequestException or JsonException
+            || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false))
         {
             _reporter.Verbose($"Couldn't find the deployment that blocks {environmentAlias}: {exception.Message}");
         }

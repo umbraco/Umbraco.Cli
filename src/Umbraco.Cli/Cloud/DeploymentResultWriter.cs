@@ -16,7 +16,7 @@ internal static class DeploymentResultWriter
     /// </summary>
     public static int Write(DeploymentResponse deployment, bool? changes, IOutput output, IReporter reporter, DeploymentOutcome expected, TimeProvider timeProvider)
     {
-        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, result => FormatText(result, changes, timeProvider));
+        output.Write(deployment, CliJsonContext.Default.DeploymentResponse, result => FormatText(result, changes, expected, timeProvider));
         if (expected == DeploymentOutcome.Swapped)
         {
             if (deployment.IsFailed)
@@ -73,7 +73,7 @@ internal static class DeploymentResultWriter
     public static string SwapOrRejectHint(string alias)
         => $"Run 'umbraco cloud deployments swap -e {alias}' to swap it into production, or 'umbraco cloud deployments reject -e {alias}' to reject it.";
 
-    private static string FormatText(DeploymentResponse deployment, bool? changes, TimeProvider timeProvider)
+    private static string FormatText(DeploymentResponse deployment, bool? changes, DeploymentOutcome expected, TimeProvider timeProvider)
     {
         string text = $"Deployment {deployment.DeploymentId}";
         if (string.IsNullOrEmpty(deployment.ArtifactId) is false)
@@ -103,7 +103,8 @@ internal static class DeploymentResultWriter
             false => ". It made no changes to the environment.",
             null => ".",
         };
-        if (deployment.IsAwaitingSwap)
+        // A rejected deployment still reads as awaiting a swap until Umbraco Cloud carries out the reject, but it's no longer there to be checked
+        if (deployment.IsAwaitingSwap && expected != DeploymentOutcome.Rejected)
         {
             if (string.IsNullOrEmpty(deployment.SlotUrl) is false)
             {

@@ -692,6 +692,19 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Deploy_ConflictThatCantBeExplained_KeepsTheApiDetail()
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A deployment is in progress." }""")
+            .Respond(HttpStatusCode.OK, """{ "data": [""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("A deployment is in progress"));
+    }
+
+    [Test]
     public async Task Show_WritesDeploymentState()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "InProgress" }""");

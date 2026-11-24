@@ -140,6 +140,34 @@ public class DeploymentWaiterTests
     }
 
     [Test]
+    public void WaitAsync_Timeout_UsesTheGivenFollowUp()
+    {
+        _api.Setup(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Deployment("AwaitingSwap"));
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => TestHelpers.TimeAdvancer.RunAsync(
+            CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(1), stopAtAwaitingSwap: false, CancellationToken.None, followUp: "Run 'show d-1' to check it."),
+            _timeProvider,
+            TimeSpan.FromSeconds(5)))!;
+
+        Assert.That(exception.Hint, Is.EqualTo("Run 'show d-1' to check it."));
+    }
+
+    [Test]
+    public void WaitAsync_Cancelled_UsesTheGivenFollowUp()
+    {
+        using var cancellation = new CancellationTokenSource();
+        _api.Setup(x => x.GetDeploymentAsync(Credentials, "d-1", It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Deployment("AwaitingSwap"));
+
+        Task<DeploymentResponse> wait = CreateWaiter().WaitAsync(Credentials, "d-1", TimeSpan.FromMinutes(15), stopAtAwaitingSwap: false, cancellation.Token, followUp: "Run 'show d-1' to check it.");
+        cancellation.Cancel();
+
+        Assert.That(async () => await wait, Throws.InstanceOf<OperationCanceledException>());
+        Assert.That(_stderr.ToString(), Does.Contain("Run 'show d-1' to check it.").And.Not.Contain("--wait"));
+    }
+
+    [Test]
     public void WaitAsync_Cancelled_WarnsThatTheDeploymentContinues()
     {
         using var cancellation = new CancellationTokenSource();
