@@ -87,6 +87,31 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task StartDeploymentAsync_ToTheSlot_SendsDeployToSlotAndTheMaxWait()
+    {
+        _handler
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000002", "deploymentState": "Pending" }""");
+        CloudApiClient client = CreateClient();
+
+        await client.StartDeploymentAsync(
+            Credentials,
+            new StartDeploymentRequest { ArtifactId = "a-1", TargetEnvironmentAlias = "live", CommitMessage = "m", DeployToSlot = true, MaxSlotSwapWaitTimeMinutes = 90 },
+            CancellationToken.None);
+        await client.StartDeploymentAsync(
+            Credentials,
+            new StartDeploymentRequest { ArtifactId = "a-1", TargetEnvironmentAlias = "live", CommitMessage = "m" },
+            CancellationToken.None);
+
+        JsonNode slot = JsonNode.Parse(_handler.Requests[0].BodyText)!;
+        Assert.That(slot["deployToSlot"]!.GetValue<bool>(), Is.True);
+        Assert.That(slot["maxSlotSwapWaitTimeMinutes"]!.GetValue<int>(), Is.EqualTo(90));
+        JsonNode production = JsonNode.Parse(_handler.Requests[1].BodyText)!;
+        Assert.That(production["deployToSlot"]!.GetValue<bool>(), Is.False);
+        Assert.That(production["maxSlotSwapWaitTimeMinutes"], Is.Null);
+    }
+
+    [Test]
     public void StartDeploymentAsync_Conflict_ExplainsAnotherDeploymentIsRunning()
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A deployment is already running." }""");
@@ -253,7 +278,7 @@ public class CloudApiClientTests
     [Test]
     public void InvalidProjectId_IsAUsageErrorWithoutSendingTheKey()
     {
-        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetLatestDeploymentIdAsync(new CloudCredentials("my-project", "secret-key"), null, CancellationToken.None))!;
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetLatestDeploymentIdAsync(new CloudCredentials("my-project", "secret-key"), null, includeActive: false, CancellationToken.None))!;
 
         Assert.That(exception.Message, Does.Contain("'my-project' isn't a valid project ID"));
         Assert.That(exception.Hint, Does.Contain("CI/CD Flow"));
@@ -293,6 +318,170 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task GetDeploymentAsync_MapsTheSlotFields()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "deploymentId": "d0000000-0000-0000-0000-000000000001",
+              "deploymentState": "Failed",
+              "artifactId": "a-1",
+              "commitMessage": "Add the header",
+              "slotUrl": "https://slot.example",
+              "swapExpiresUtc": "2026-11-20T14:00:00Z",
+              "swapRequested": true,
+              "failureReason": "SwapRolledBack"
+            }
+            """);
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(deployment.CommitMessage, Is.EqualTo("Add the header"));
+        Assert.That(deployment.SlotUrl, Is.EqualTo("https://slot.example"));
+        Assert.That(deployment.SwapExpiresUtc, Is.EqualTo(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
+        Assert.That(deployment.SwapRequested, Is.True);
+        Assert.That(deployment.FailureReason, Is.EqualTo(SlotFailureReasons.SwapRolledBack));
+    }
+
+    [Test]
+    public async Task GetDeploymentAsync_UnknownFailureReason_IsNull()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Failed", "failureReason": "AddedLater" }""");
+
+        DeploymentResponse deployment = await CreateClient().GetDeploymentAsync(Credentials, "d0000000-0000-0000-0000-000000000001", null, CancellationToken.None);
+
+        Assert.That(deployment.FailureReason, Is.Null);
+        Assert.That(deployment.IsFailed, Is.True);
+    }
+
+    [Test]
+    public async Task GetLatestDeploymentIdAsync_IncludeActive_AsksTheApiForActiveDeployments()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [{ "id": "d0000000-0000-0000-0000-000000000009" }] }""")
+            .Respond(HttpStatusCode.OK, """{ "data": [] }""");
+        CloudApiClient client = CreateClient();
+
+        string? active = await client.GetLatestDeploymentIdAsync(Credentials, "live", includeActive: true, CancellationToken.None);
+        await client.GetLatestDeploymentIdAsync(Credentials, "live", includeActive: false, CancellationToken.None);
+
+        Assert.That(active, Is.EqualTo("d0000000-0000-0000-0000-000000000009"));
+        Assert.That(_handler.Requests[0].Uri.Query, Does.Contain("includeActive=true"));
+        Assert.That(_handler.Requests[1].Uri.Query, Does.Not.Contain("includeActive"));
+    }
+
+    [Test]
+    public async Task SwapDeploymentAsync_PostsTheEnvironmentAndGuard()
+    {
+        _handler.Respond(HttpStatusCode.Accepted, """{ "deploymentId": "d0000000-0000-0000-0000-00000000000a", "deploymentState": "AwaitingSwap", "swapRequested": true }""");
+
+        DeploymentResponse deployment = await CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live", DeploymentId = "D0000000-0000-0000-0000-00000000000A" },
+            CancellationToken.None);
+
+        Assert.That(deployment.SwapRequested, Is.True);
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/swap"));
+        JsonNode body = JsonNode.Parse(request.BodyText)!;
+        Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
+        Assert.That(body["deploymentId"]!.GetValue<string>(), Is.EqualTo("d0000000-0000-0000-0000-00000000000a"));
+    }
+
+    [Test]
+    public async Task RejectDeploymentAsync_PostsTheEnvironmentOnly()
+    {
+        _handler.Respond(HttpStatusCode.Accepted, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "AwaitingSwap" }""");
+
+        await CreateClient().RejectDeploymentAsync(Credentials, new SlotDecisionRequest { TargetEnvironmentAlias = "live" }, CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/reject"));
+        JsonNode body = JsonNode.Parse(request.BodyText)!;
+        Assert.That(body["targetEnvironmentAlias"]!.GetValue<string>(), Is.EqualTo("live"));
+        Assert.That(body["deploymentId"], Is.Null);
+    }
+
+    [Test]
+    public void SwapDeploymentAsync_Conflict_ThrowsWithTheApiDetail()
+    {
+        _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "No deployment awaits a swap on live." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live" },
+            CancellationToken.None))!;
+
+        Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+        Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Error));
+        Assert.That(exception.Message, Does.Contain("No deployment awaits a swap on live"));
+    }
+
+    [TestCase("""{ "title": "Conflict", "detail": "" }""", "Conflict.")]
+    [TestCase("""{ "title": "Conflict", "detail": "  " }""", "Conflict.")]
+    [TestCase("""{ "title": "", "detail": "" }""", "Umbraco Cloud refused the swap (409 Conflict).")]
+    public void SwapDeploymentAsync_ConflictWithoutDetail_FallsBackToTheTitle(string problem, string message)
+    {
+        _handler.Respond(HttpStatusCode.Conflict, problem);
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live" },
+            CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo(message));
+    }
+
+    [Test]
+    public void ListDeploymentsAsync_Timeout_IsAnError()
+    {
+        _handler.Hang();
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => new CloudApiClient(CreateHttpClient(), _timeProvider, Mock.Of<IReporter>()) { RequestTimeout = TimeSpan.FromMilliseconds(50) }
+            .ListDeploymentsAsync(Credentials, skip: 0, take: 1, "live", includeActive: true, CancellationToken.None))!;
+
+        Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Error));
+        Assert.That(exception.Message, Does.Contain("didn't respond within"));
+    }
+
+    [Test]
+    public void SwapDeploymentAsync_ServerError_IsNotRetried()
+    {
+        _handler.Respond(HttpStatusCode.ServiceUnavailable).Respond(HttpStatusCode.Accepted, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001" }""");
+
+        Assert.ThrowsAsync<CloudApiException>(() => CreateClient().SwapDeploymentAsync(Credentials, new SlotDecisionRequest { TargetEnvironmentAlias = "live" }, CancellationToken.None));
+
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void RejectDeploymentAsync_Timeout_MayHaveBeenAccepted()
+    {
+        _handler.Hang();
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => new CloudApiClient(CreateHttpClient(), _timeProvider, Mock.Of<IReporter>()) { RequestTimeout = TimeSpan.FromMilliseconds(50) }.RejectDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live" },
+            CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Contain("to the reject; it may have been accepted anyway"));
+        Assert.That(exception.Hint, Does.Contain("umbraco cloud deployments show -e live"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void SwapDeploymentAsync_DeploymentIdNotAGuid_IsAUsageError()
+    {
+        Assert.ThrowsAsync<UsageException>(() => CreateClient().SwapDeploymentAsync(
+            Credentials,
+            new SlotDecisionRequest { TargetEnvironmentAlias = "live", DeploymentId = "latest" },
+            CancellationToken.None));
+
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
     public async Task GetDeploymentAsync_ReadsStatesCaseInsensitively()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "inProgress" }""");
@@ -318,7 +507,7 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.OK, """{ "data": [] }""");
 
-        await CreateClient().GetLatestDeploymentIdAsync(Credentials, null, CancellationToken.None);
+        await CreateClient().GetLatestDeploymentIdAsync(Credentials, null, includeActive: false, CancellationToken.None);
 
         RecordedRequest request = _handler.Requests.Single();
         Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));

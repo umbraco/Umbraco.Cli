@@ -5,7 +5,7 @@ A cross-platform command-line tool for Umbraco products and services in developm
 ```
 umbraco cloud init
 umbraco cloud prepare
-umbraco cloud deployments upload|deploy|show|list|artifacts
+umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts
 umbraco cloud configuration init|pull
 umbraco deploy init
 umbraco deploy schema deploy|show
@@ -121,7 +121,7 @@ umbraco cloud deployments show --wait
 
 - `deployments list` lists the deployments started through the CI/CD API, newest first (to the environment of `--environment`, when given), with the artifact each one deployed.
 - `deployments artifacts` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time, which is also the most `--take` allows; `--skip` pages further, and the text output says which `--skip` shows the next page.
-- `deployments show` shows the latest deployment (to the environment of `--environment`, when given) unless you pass a deployment ID.
+- `deployments show` shows the latest deployment (to the environment of `--environment`, when given), including one in progress or awaiting a swap, unless you pass a deployment ID.
 - For a project with Git deployments, `deployments list` (in a `Changes` column), `deployments show` and `deploy` say whether a completed deployment changed the environment, for example when it deployed a commit that was already there. Umbraco Cloud only reports this for Git deployments, so it isn't shown for artifact deployments. With `-o json`, it's `cloudRepositoryUpdated`.
 - `--path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.
@@ -136,6 +136,46 @@ umbraco cloud deployments show --wait
   umbraco cloud deployments deploy --artifact-id <artifact-id> --environment live
   ```
 - Other options: `--no-build-and-restore`, `--skip-version-check`, `--skip-preserve-umbraco-cloud-json`, `--no-schema-extraction`, `--timeout <duration>` (default `15m`).
+
+### Deploy without downtime
+
+Deploy to the environment's deployment slot instead of production, check the site there, and then swap it into production or reject it:
+
+```sh
+umbraco cloud deployments deploy --environment live --slot
+# Deployment … to live: AwaitingSwap.
+#   Check it at: https://…
+#   Expires:     2026-11-20 14:00 (in 2h)
+
+umbraco cloud deployments swap -e live     # or: umbraco cloud deployments reject -e live
+```
+
+- `deploy --slot` waits until the deployment awaits a swap and exits with 0. If it completes in production instead, it wasn't checked, so the exit code is 1.
+- `--max-swap-wait <duration>` sets how long the deployment may await a swap before it expires: whole minutes, from `1m` to `24h` (default `2h`). It can only be used with `--slot`. An expired deployment is rejected: production keeps running the previous one.
+- `swap` shows what goes live (the deployment, its artifact and commit message, and how long ago it was deployed) and only swaps that deployment. It doesn't ask for confirmation, like `deploy`.
+- Both wait for the outcome (`--no-wait` returns once it's accepted, `--timeout` as for `deploy`). Neither is retried. If it's stopped while waiting, the swap or reject continues on Umbraco Cloud.
+- The deployment slot has the same basic authentication and IP allow-list as the site, when they're set up: the check needs the same credentials, or an allow-listed agent in a pipeline.
+
+In a pipeline, read the deployment ID and the slot URL from `-o json`, check the site, and pass the ID to `swap` or `reject` with `--deployment-id`. It then only acts on that deployment, so nothing that wasn't checked goes live, and a re-run of the step gets the same exit code once it has been carried out:
+
+```sh
+result=$(umbraco cloud deployments deploy --path publish --environment live --slot -o json)
+deploymentId=$(echo "$result" | jq -r .deploymentId)
+slotUrl=$(echo "$result" | jq -r .slotUrl)
+
+if ./check-site.sh "$slotUrl"; then
+  umbraco cloud deployments swap -e live --deployment-id "$deploymentId"
+else
+  umbraco cloud deployments reject -e live --deployment-id "$deploymentId"
+fi
+```
+
+| Command | Exit code 0 | Otherwise |
+|---|---|---|
+| `swap` | The deployment is live (`Completed`) | 3 when it wasn't swapped and production still runs the previous deployment; 1 when the swap failed and the deployment is or may be live. The error says why and what production runs (`failureReason` in `-o json`) |
+| `reject` | Production still runs the previous deployment: rejected, expired, or the swap failed before the reject | 1 when a swap was carried out before the reject, the deployment is or may be live, or (with `--no-wait`) its swap is underway |
+
+Without `--deployment-id`, `swap` and `reject` exit with 1 when no deployment awaits a swap on the environment, or its swap is already underway.
 
 For complete pipelines, see the [CI/CD pipeline examples](docs/examples/README.md).
 

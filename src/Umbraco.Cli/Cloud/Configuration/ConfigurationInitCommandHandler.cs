@@ -45,7 +45,7 @@ internal sealed class ConfigurationInitCommandHandler
 
         // Check the credentials before saving them, so a mistyped key isn't kept
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
-        await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, cancellationToken);
+        await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, includeActive: false, cancellationToken);
 
         LocalConfigurationPuller.SaveResult saved = await _puller.SaveAndPullAsync(credentials, _environment.CurrentDirectory, pull: noPull is false, cancellationToken);
 

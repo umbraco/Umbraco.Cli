@@ -131,8 +131,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         });
 
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "listing the artifacts", cancellationToken);
         ProjectDeploymentArtifactModelProjectDeploymentPagedResponse page = await ReadAsync(
             response,
             ProjectDeploymentArtifactModelProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
@@ -174,6 +173,12 @@ internal sealed class CloudApiClient : ICloudApiClient
         DeploymentResponseV2 deployment = await ReadAsync(response, DeploymentResponseV2.CreateFromDiscriminatorValue, cancellationToken);
         return CloudApiMapping.ToDeployment(deployment);
     }
+
+    public Task<DeploymentResponse> SwapDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken)
+        => SendSlotDecisionAsync(credentials, Project(credentials).Deployments.Swap.ToPostRequestInformation(ToBody(request)), "swap", request.TargetEnvironmentAlias, cancellationToken);
+
+    public Task<DeploymentResponse> RejectDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken)
+        => SendSlotDecisionAsync(credentials, Project(credentials).Deployments.Reject.ToPostRequestInformation(ToBody(request)), "reject", request.TargetEnvironmentAlias, cancellationToken);
 
     public async Task<DeploymentResponse> GetDeploymentAsync(CloudCredentials credentials, string deploymentId, DateTimeOffset? lastModifiedUtc, CancellationToken cancellationToken)
     {
@@ -217,7 +222,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         }
     }
 
-    public async Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, CancellationToken cancellationToken)
+    public async Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, bool includeActive, CancellationToken cancellationToken)
     {
         RequestInformation requestInformation = Project(credentials).Deployments.ToGetRequestInformation(configuration =>
         {
@@ -226,11 +231,11 @@ internal sealed class CloudApiClient : ICloudApiClient
             configuration.QueryParameters.Skip = skip;
             configuration.QueryParameters.Take = take;
             configuration.QueryParameters.TargetEnvironmentAlias = string.IsNullOrEmpty(environmentAlias) ? null : environmentAlias;
+            configuration.QueryParameters.IncludeActive = includeActive ? true : null;
         });
 
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "listing the deployments", cancellationToken);
         ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse page = await ReadAsync(
             response,
             ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse.CreateFromDiscriminatorValue,
@@ -238,10 +243,10 @@ internal sealed class CloudApiClient : ICloudApiClient
         return CloudApiMapping.ToDeploymentPage(page);
     }
 
-    public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
+    public async Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, bool includeActive, CancellationToken cancellationToken)
     {
         // Deployments are listed newest first
-        DeploymentPage page = await ListDeploymentsAsync(credentials, skip: 0, take: 1, environmentAlias, cancellationToken);
+        DeploymentPage page = await ListDeploymentsAsync(credentials, skip: 0, take: 1, environmentAlias, includeActive, cancellationToken);
         return page.Deployments.FirstOrDefault()?.DeploymentId is { Length: > 0 } id ? id : null;
     }
 
@@ -249,8 +254,7 @@ internal sealed class CloudApiClient : ICloudApiClient
     {
         RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the environments", cancellationToken);
         ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
         return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
     }
@@ -259,8 +263,7 @@ internal sealed class CloudApiClient : ICloudApiClient
     {
         RequestInformation requestInformation = Project(credentials).Configuration.ToGetRequestInformation(config => config.QueryParameters.EnvironmentAlias = environmentAlias);
         using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the configuration", cancellationToken);
 
         // The API answers 404 for an alias the project doesn't have (as well as for an unknown project, or one without a mainline environment)
         ProjectConfigurationResponseV2 configuration = await ReadAsync(
@@ -295,13 +298,59 @@ internal sealed class CloudApiClient : ICloudApiClient
             "project ID",
             $"Use the project ID from the Umbraco Cloud Portal (Configuration > CI/CD Flow), with --project-id or {CloudCredentialsResolver.ProjectIdVariable}.");
 
+    private static SlotDecisionBody ToBody(SlotDecisionRequest request) => new()
+    {
+        TargetEnvironmentAlias = request.TargetEnvironmentAlias,
+        DeploymentId = request.DeploymentId is null ? null : ParseId(request.DeploymentId, "deployment ID", "Use the ID of the deployment awaiting a swap, as shown when it was started."),
+    };
+
+    /// <summary>
+    /// Sends a swap or reject once: like starting a deployment, it's never retried, as a request that reached Umbraco Cloud may have been accepted.
+    /// </summary>
+    private async Task<DeploymentResponse> SendSlotDecisionAsync(CloudCredentials credentials, RequestInformation requestInformation, string decision, string environmentAlias, CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage message = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.SendAsync(message, timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested is false)
+        {
+            throw new CliException(
+                $"Umbraco Cloud didn't respond within {RequestTimeout.TotalSeconds:0} seconds to the {decision}; it may have been accepted anyway.",
+                ExitCodes.Error,
+                $"Run 'umbraco cloud deployments show -e {environmentAlias}' to check.",
+                exception);
+        }
+
+        using HttpResponseMessage ownedResponse = response;
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            ProblemDetails? problem = await TryReadProblemAsync(response, cancellationToken);
+            string detail = GetProblemText(problem) ?? $"Umbraco Cloud refused the {decision} (409 Conflict)";
+            throw new CloudApiException(response.StatusCode, $"{detail}.");
+        }
+
+        DeploymentResponseV2 deployment = await ReadAsync(response, DeploymentResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToDeployment(deployment);
+    }
+
     private static Guid ParseId(string value, string name, string hint)
         => Guid.TryParse(value, out Guid id) ? id : throw new UsageException($"'{value}' isn't a valid {name}: Umbraco Cloud IDs are GUIDs.", hint);
 
     private static string FormatProblem(ProblemDetails? problem)
+        => GetProblemText(problem) is string text ? $" ({text})" : string.Empty;
+
+    /// <summary>
+    /// Gets the detail of a problem, or its title when the detail is blank, without a trailing full stop; <c>null</c> when both are blank.
+    /// </summary>
+    private static string? GetProblemText(ProblemDetails? problem)
     {
-        string? text = problem?.Detail ?? problem?.Title;
-        return string.IsNullOrWhiteSpace(text) ? string.Empty : $" ({text.Trim().TrimEnd('.')})";
+        string? text = string.IsNullOrWhiteSpace(problem?.Detail) ? problem?.Title : problem?.Detail;
+        string? trimmed = text?.Trim().TrimEnd('.');
+        return string.IsNullOrWhiteSpace(trimmed) ? null : trimmed;
     }
 
     private static async Task<ProblemDetails?> TryReadProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -345,6 +394,22 @@ internal sealed class CloudApiClient : ICloudApiClient
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Sends a request that's safe to fail (it changes nothing) within the request timeout, which is an error rather than a cancellation, so it isn't reported as one.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendWithTimeoutAsync(HttpRequestMessage request, string action, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource timeout = CreateTimeout(cancellationToken);
+        try
+        {
+            return await _httpClient.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException exception) when (cancellationToken.IsCancellationRequested is false)
+        {
+            throw new CliException($"Umbraco Cloud didn't respond within {RequestTimeout.TotalSeconds:0} seconds to {action}.", ExitCodes.Error, innerException: exception);
+        }
     }
 
     private CancellationTokenSource CreateTimeout(CancellationToken cancellationToken)

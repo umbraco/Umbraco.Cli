@@ -33,6 +33,16 @@ internal sealed record DeployCommandSettings
 
     public bool NoSchemaExtraction { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether to deploy to the environment's deployment slot, to be swapped into production or rejected afterwards.
+    /// </summary>
+    public bool Slot { get; init; }
+
+    /// <summary>
+    /// Gets how long the Deployment may await a swap before it expires, in whole minutes (only with <see cref="Slot" />; when not set, the API's default).
+    /// </summary>
+    public TimeSpan? MaxSwapWait { get; init; }
+
     public bool NoWait { get; init; }
 
     public TimeSpan Timeout { get; init; } = DeploymentWaiter.DefaultTimeout;

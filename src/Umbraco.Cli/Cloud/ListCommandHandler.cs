@@ -26,7 +26,7 @@ internal sealed class ListCommandHandler
     public async Task<int> HandleAsync(ListCommandSettings settings, CancellationToken cancellationToken)
     {
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
-        DeploymentPage page = await _cloudApiClient.ListDeploymentsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, settings.Environment, cancellationToken);
+        DeploymentPage page = await _cloudApiClient.ListDeploymentsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, settings.Environment, includeActive: false, cancellationToken);
 
         bool gitDeployments = page.Deployments.Any(deployment => DeploymentChanges.NeedsDeploymentType(IsCompleted(deployment), deployment.CloudRepositoryUpdated))
             && await DeploymentChanges.HasGitDeploymentsAsync(_cloudApiClient, credentials, _reporter, cancellationToken);

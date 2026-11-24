@@ -11,7 +11,7 @@ namespace Umbraco.Cli.Cloud.Api;
 internal sealed record DeploymentResponse
 {
     /// <summary>
-    /// Gets the Artifact that was uploaded for this Deployment (only set by the CLI, when it uploaded the Artifact itself).
+    /// Gets the Artifact that was deployed (the one the CLI uploaded, when it did).
     /// </summary>
     [JsonPropertyOrder(-1)]
     public string? ArtifactId { get; set; }
@@ -34,6 +34,19 @@ internal sealed record DeploymentResponse
 
     public bool? CloudRepositoryUpdated { get; set; }
 
+    /// <summary>
+    /// Gets a value indicating whether a swap into production was requested for this Deployment awaiting a swap (it's then being swapped).
+    /// </summary>
+    public bool SwapRequested { get; set; }
+
+    public string? CommitMessage { get; set; }
+
+    public string? SlotUrl { get; set; }
+
+    public DateTimeOffset? SwapExpiresUtc { get; set; }
+
+    public string? FailureReason { get; set; }
+
     [JsonIgnore]
     public bool IsCompleted => DeploymentStates.IsCompleted(DeploymentState);
 
@@ -42,4 +55,10 @@ internal sealed record DeploymentResponse
 
     [JsonIgnore]
     public bool IsTerminal => IsCompleted || IsFailed;
+
+    /// <summary>
+    /// Gets a value indicating whether the Deployment is in the deployment slot, waiting for a swap or reject (and not already being swapped).
+    /// </summary>
+    [JsonIgnore]
+    public bool IsAwaitingSwap => DeploymentStates.IsAwaitingSwap(DeploymentState) && SwapRequested is false;
 }

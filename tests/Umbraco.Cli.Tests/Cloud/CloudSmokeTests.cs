@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using NUnit.Framework;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Tests.TestHelpers;
@@ -9,6 +10,7 @@ namespace Umbraco.Cli.Tests.Cloud;
 /// </summary>
 /// <remarks>
 /// The deployment test additionally needs UMBRACO_CLOUD_TEST_ARTIFACT (a zip that is valid for the project) and UMBRACO_CLOUD_TEST_ENVIRONMENT (the alias to deploy to).
+/// The deployment slot tests need UMBRACO_CLOUD_TEST_ARTIFACT and UMBRACO_CLOUD_TEST_SLOT_ENVIRONMENT (the alias of an environment with a deployment slot); each deploys there.
 /// UMBRACO_CLOUD_API_URL can point the tests at a non-production API.
 /// </remarks>
 [TestFixture]
@@ -62,5 +64,65 @@ public class CloudSmokeTests
             "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+    }
+
+    [Test]
+    public async Task DeployToSlot_ThenSwap_GoesLive()
+    {
+        (string environment, string deploymentId) = await DeployToSlotAsync();
+
+        CliResult swap = await CliRunner.RunAsync(_environment, null, "cloud", "deployments", "swap", "-e", environment, "--deployment-id", deploymentId, "--no-progress", "-o", "json");
+
+        Assert.That(swap.ExitCode, Is.EqualTo(ExitCodes.Success), swap.ToString());
+        Assert.That(JsonNode.Parse(swap.Stdout)!["deploymentState"]!.GetValue<string>(), Is.EqualTo("Completed"));
+    }
+
+    [Test]
+    public async Task DeployToSlot_ThenReject_LeavesProductionAsItWas()
+    {
+        (string environment, string deploymentId) = await DeployToSlotAsync();
+
+        CliResult reject = await CliRunner.RunAsync(_environment, null, "cloud", "deployments", "reject", "-e", environment, "--deployment-id", deploymentId, "--no-progress", "-o", "json");
+
+        Assert.That(reject.ExitCode, Is.EqualTo(ExitCodes.Success), reject.ToString());
+        JsonNode json = JsonNode.Parse(reject.Stdout)!;
+        Assert.That(json["deploymentState"]!.GetValue<string>(), Is.EqualTo("Failed"));
+        Assert.That(json["failureReason"]!.GetValue<string>(), Is.EqualTo("Rejected"));
+    }
+
+    /// <summary>
+    /// Deploys the test artifact to the deployment slot of the slot environment, and checks it awaits a swap with a URL to check it at.
+    /// </summary>
+    private async Task<(string Environment, string DeploymentId)> DeployToSlotAsync()
+    {
+        string? artifact = _environment.GetVariable("UMBRACO_CLOUD_TEST_ARTIFACT");
+        string? environment = _environment.GetVariable("UMBRACO_CLOUD_TEST_SLOT_ENVIRONMENT");
+        if (string.IsNullOrEmpty(artifact) || string.IsNullOrEmpty(environment))
+        {
+            Assert.Ignore("Set UMBRACO_CLOUD_TEST_ARTIFACT and UMBRACO_CLOUD_TEST_SLOT_ENVIRONMENT to run the deployment slot smoke tests.");
+        }
+
+        CliResult deploy = await CliRunner.RunAsync(
+            _environment,
+            null,
+            "cloud",
+            "deployments",
+            "deploy",
+            "--file",
+            artifact,
+            "--environment",
+            environment,
+            "--slot",
+            "--message",
+            "Umbraco CLI smoke test (deployment slot)",
+            "--no-progress",
+            "-o",
+            "json");
+
+        Assert.That(deploy.ExitCode, Is.EqualTo(ExitCodes.Success), deploy.ToString());
+        JsonNode json = JsonNode.Parse(deploy.Stdout)!;
+        Assert.That(json["deploymentState"]!.GetValue<string>(), Is.EqualTo("AwaitingSwap"));
+        Assert.That(json["slotUrl"]?.GetValue<string>(), Is.Not.Null.And.Not.Empty);
+        return (environment, json["deploymentId"]!.GetValue<string>());
     }
 }

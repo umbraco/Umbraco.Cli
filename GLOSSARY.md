@@ -55,6 +55,10 @@ _Avoid_: Binary deployment, publish deployment
 The act of applying one Artifact to one target Environment on Umbraco Cloud, tracked until it completes or fails.
 _Avoid_: Release, rollout, "deploy" as a noun
 
+**Deployment slot**:
+The inactive copy of an Environment that a Deployment can be made to, checked, and then swapped into production or rejected.
+_Avoid_: Staging slot, "slot" on its own
+
 ### Umbraco Deploy
 
 **Umbraco Deploy**:
