@@ -146,6 +146,24 @@ public class SlotDecisionCommandsTests
         Assert.That(result.Stderr, Does.Contain("production still runs the previous deployment"));
     }
 
+    [TestCase("SwapRollbackFailed")]
+    [TestCase("SwapOutcomeUnknown")]
+    [TestCase("AddedLater")]
+    public async Task Swap_Failed_ProductionMayRunIt_ExitsWithError(string failureReason)
+    {
+        AwaitingASwap();
+        _handler
+            .Respond(HttpStatusCode.Accepted, Deployment("AwaitingSwap", swapRequested: true))
+            .Respond(HttpStatusCode.OK, Deployment("Failed", extra: $$""", "failureReason": "{{failureReason}}" """));
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"The swap of deployment {DeploymentId} failed, and production may run it."));
+        Assert.That(result.Stderr, Does.Contain(SlotFailureReasons.Describe(failureReason)));
+        Assert.That(result.Stderr, Does.Not.Contain("wasn't swapped into production"));
+    }
+
     [Test]
     public async Task Swap_RerunWithDeploymentId_AfterItWentLive_Succeeds()
     {
@@ -205,6 +223,20 @@ public class SlotDecisionCommandsTests
     }
 
     [Test]
+    public async Task Swap_DeploymentIdNotFound_ExitsWithTheConflict()
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "Deployment d0000000-0000-0000-0000-000000000002 awaits a swap on live." }""")
+            .Respond(HttpStatusCode.NotFound, """{ "title": "Not Found", "detail": "The deployment was not found." }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("d0000000-0000-0000-0000-000000000002 awaits a swap on live"));
+        Assert.That(result.Stderr, Does.Not.Contain("was not found"));
+    }
+
+    [Test]
     public async Task Swap_DeploymentIdOfADeploymentToAnotherEnvironment_ExitsWithTheConflict()
     {
         _handler
@@ -242,6 +274,34 @@ public class SlotDecisionCommandsTests
         Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments show {DeploymentId}'"));
         Assert.That(result.Stderr, Does.Not.Contain("--wait").And.Not.Contain("swap -e"));
         Assert.That(result.Stdout, Does.Not.Contain("Check it at").And.Not.Contain("Expires:"));
+    }
+
+    [Test]
+    public async Task Reject_RerunWithDeploymentId_WhileTheSwapIsUnderway_NoWait_ExitsWithError()
+    {
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A swap is already requested." }""")
+            .Respond(HttpStatusCode.OK, Deployment("AwaitingSwap", swapRequested: true));
+
+        CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "live", "--deployment-id", DeploymentId, "--no-wait", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"Deployment {DeploymentId} is being swapped into production; it wasn't rejected."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public async Task Reject_RerunWithDeploymentId_WhileTheSwapIsUnderway_SucceedsWhenTheSwapFails()
+    {
+        // Waiting tells whether the swap went through: a swap that failed and was swapped back leaves production as it was
+        _handler
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Conflict", "detail": "A swap is already requested." }""")
+            .Respond(HttpStatusCode.OK, Deployment("AwaitingSwap", swapRequested: true))
+            .Respond(HttpStatusCode.OK, Deployment("Failed", swapRequested: true, extra: """, "failureReason": "SwapRolledBack" """));
+
+        CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
     }
 
     [Test]

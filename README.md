@@ -164,8 +164,8 @@ fi
 
 | Command | Exit code 0 | Otherwise |
 |---|---|---|
-| `swap` | The deployment is live (`Completed`) | 3 when it wasn't swapped: the error says why and what production runs (`failureReason` in `-o json`) |
-| `reject` | Production still runs the previous deployment: rejected, expired, or the swap failed before the reject | 1 when a swap was carried out before the reject, or the deployment is or may be live |
+| `swap` | The deployment is live (`Completed`) | 3 when it wasn't swapped and production still runs the previous deployment; 1 when the swap failed and the deployment is or may be live. The error says why and what production runs (`failureReason` in `-o json`) |
+| `reject` | Production still runs the previous deployment: rejected, expired, or the swap failed before the reject | 1 when a swap was carried out before the reject, the deployment is or may be live, or (with `--no-wait`) its swap is underway |
 
 Without `--deployment-id`, `swap` and `reject` exit with 1 when no deployment awaits a swap on the environment, or its swap is already underway.
 

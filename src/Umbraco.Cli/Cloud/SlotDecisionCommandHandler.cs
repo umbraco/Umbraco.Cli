@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -60,14 +61,22 @@ internal sealed class SlotDecisionCommandHandler
             // A re-run (or a race): the guarded deployment was already swapped, rejected or expired, or is being swapped,
             // so carry on as if this request had been accepted, giving a re-run pipeline step the same exit code.
             // Only a deployment that reached the slot can have had that outcome: any other finished deployment says nothing about this swap or reject
-            deployment = await _cloudApiClient.GetDeploymentAsync(credentials, guard, lastModifiedUtc: null, cancellationToken);
-            bool swapUnderway = DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested;
-            if ((deployment.IsTerminal is false && swapUnderway is false)
-                || ReachedTheSlot(deployment) is false
-                || IsToAnotherEnvironment(deployment, settings.Environment))
+            // A guard that can't be looked up (a typo, or a deployment of another project) keeps the conflict, which says what awaits the swap
+            DeploymentResponse? guarded = await TryGetDeploymentAsync(credentials, guard, cancellationToken);
+            if (guarded is null)
             {
                 throw;
             }
+
+            bool swapUnderway = DeploymentStates.IsAwaitingSwap(guarded.DeploymentState) && guarded.SwapRequested;
+            if ((guarded.IsTerminal is false && swapUnderway is false)
+                || ReachedTheSlot(guarded) is false
+                || IsToAnotherEnvironment(guarded, settings.Environment))
+            {
+                throw;
+            }
+
+            deployment = guarded;
         }
 
         DeploymentOutcome expected = decision == SlotDecision.Swap ? DeploymentOutcome.Swapped : DeploymentOutcome.Rejected;
@@ -113,6 +122,20 @@ internal sealed class SlotDecisionCommandHandler
         }
 
         return deployment;
+    }
+
+    private async Task<DeploymentResponse?> TryGetDeploymentAsync(CloudCredentials credentials, string deploymentId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
+        }
+        catch (Exception exception) when (exception is CliException or HttpRequestException or JsonException
+            || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false))
+        {
+            _reporter.Verbose($"Couldn't get deployment {deploymentId}: {exception.Message}");
+            return null;
+        }
     }
 
     private string DescribeWhatGoesLive(DeploymentResponse deployment, string environmentAlias)

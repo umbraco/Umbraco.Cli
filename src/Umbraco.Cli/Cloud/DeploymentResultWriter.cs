@@ -21,8 +21,15 @@ internal static class DeploymentResultWriter
         {
             if (deployment.IsFailed)
             {
-                reporter.Error($"Deployment {deployment.DeploymentId} wasn't swapped into production.", SlotFailureReasons.Describe(deployment.FailureReason));
-                return ExitCodes.DeploymentFailed;
+                // Only exit DeploymentFailed when production definitely doesn't run this deployment, like a reject only succeeds then
+                if (SlotFailureReasons.LeavesPreviousDeploymentLive(deployment.FailureReason))
+                {
+                    reporter.Error($"Deployment {deployment.DeploymentId} wasn't swapped into production.", SlotFailureReasons.Describe(deployment.FailureReason));
+                    return ExitCodes.DeploymentFailed;
+                }
+
+                reporter.Error($"The swap of deployment {deployment.DeploymentId} failed, and production may run it.", SlotFailureReasons.Describe(deployment.FailureReason));
+                return ExitCodes.Error;
             }
 
             return ExitCodes.Success;
@@ -34,6 +41,15 @@ internal static class DeploymentResultWriter
             if (deployment.IsCompleted)
             {
                 reporter.Error($"A swap was carried out before the reject; deployment {deployment.DeploymentId} is live.");
+                return ExitCodes.Error;
+            }
+
+            // Not waited for (--no-wait) while a swap is underway: the swap, not the reject, decides what production runs
+            if (DeploymentStates.IsAwaitingSwap(deployment.DeploymentState) && deployment.SwapRequested)
+            {
+                reporter.Error(
+                    $"Deployment {deployment.DeploymentId} is being swapped into production; it wasn't rejected.",
+                    $"Run 'umbraco cloud deployments show {deployment.DeploymentId} --wait' to follow the swap.");
                 return ExitCodes.Error;
             }
 
