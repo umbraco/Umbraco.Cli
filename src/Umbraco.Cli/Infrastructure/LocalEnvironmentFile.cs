@@ -15,11 +15,6 @@ internal static partial class LocalEnvironmentFile
     public const string FileName = ".env.umbraco";
 
     /// <summary>
-    /// Tells the user how to get the values that can be pulled from Umbraco Cloud.
-    /// </summary>
-    public const string PullHint = "For local development of an Umbraco Cloud project, run 'umbraco cloud configuration pull' to fetch it from Umbraco Cloud.";
-
-    /// <summary>
     /// The <c>.gitignore</c> rule for the file next to it.
     /// </summary>
     private const string GitignoreRule = "/" + FileName;
