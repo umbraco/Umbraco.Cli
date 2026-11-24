@@ -1,4 +1,5 @@
 using Umbraco.Cli.Cloud.Api.Generated.Models;
+using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Cloud.Api;
 
@@ -41,6 +42,27 @@ internal static class CloudApiMapping
         ProjectDeploymentTypeV2.ArtifactDeployment => DeploymentTypes.Artifact,
         _ => null,
     };
+
+    /// <summary>
+    /// Maps a project's configuration, keeping the variable names as Umbraco Cloud sends them (the last one wins when a name is repeated).
+    /// </summary>
+    /// <exception cref="CliException">A variable has no name.</exception>
+    public static ProjectConfiguration ToProjectConfiguration(ProjectConfigurationResponseV2 response)
+    {
+        var variables = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (EnvironmentVariableV2 variable in response.EnvironmentVariables ?? [])
+        {
+            // Never include the value in the message: it may be a secret
+            if (string.IsNullOrWhiteSpace(variable.Name))
+            {
+                throw new CliException("Umbraco Cloud returned a configuration value without a name.");
+            }
+
+            variables[variable.Name] = variable.Value ?? string.Empty;
+        }
+
+        return new ProjectConfiguration(string.IsNullOrWhiteSpace(response.EnvironmentAlias) ? null : response.EnvironmentAlias, variables);
+    }
 
     public static ArtifactPage ToArtifactPage(ProjectDeploymentArtifactModelProjectDeploymentPagedResponse page) => new()
     {

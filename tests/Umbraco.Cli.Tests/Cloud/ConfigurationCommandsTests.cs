@@ -15,7 +15,10 @@ namespace Umbraco.Cli.Tests.Cloud;
 [TestFixture]
 public class ConfigurationCommandsTests
 {
-    private const string Values = """{ "values": { "UMBRACO_DEPLOY_API_SECRET": "s3cr3t-value", "Umbraco:CMS:Identity:ClientSecret": "other-s3cr3t" } }""";
+    private const string Values = """
+        { "projectId": "00000000-0000-0000-0000-000000000001", "environmentAlias": "development",
+          "environmentVariables": [ { "name": "UMBRACO_DEPLOY_API_SECRET", "value": "s3cr3t-value" }, { "name": "Umbraco:CMS:Identity:ClientSecret", "value": "other-s3cr3t" } ] }
+        """;
 
     private const string NoDeployments = """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [], "totalItems": 0 }""";
 
@@ -61,7 +64,7 @@ public class ConfigurationCommandsTests
         Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Is.EqualTo("bin/\n\n# Local development configuration for Umbraco Cloud (umbraco cloud configuration init and pull)\n/.env.umbraco\n"));
         Assert.That(result.Stdout, Does.Contain("UMBRACO_DEPLOY_API_SECRET").And.Contain("Added /.env.umbraco to .gitignore"));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/local-development/values"));
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/configuration"));
     }
 
     [Test]
@@ -115,15 +118,72 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Pull_EndpointNotAvailable_FailsWithoutWritingAFile()
+    public async Task Pull_ProjectNotFound_FailsWithoutWritingAFile()
     {
-        _handler.Respond(HttpStatusCode.NotFound);
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Project was not found", "status": 404 }""");
 
         CliResult result = await RunAsync("cloud", "configuration", "pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("local development values"));
+        Assert.That(result.Stderr, Does.Contain("404").And.Contain("Project was not found"));
         Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.False);
+    }
+
+    [Test]
+    public async Task Pull_WritesTheEnvironmentVariablesAsTheyAre()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "environmentAlias": "development", "environmentVariables": [
+              { "name": "Umbraco__Cloud__Deploy__Settings__ApiKey", "value": "s3cr3t-value" },
+              { "name": "Umbraco__Licenses__Products__Umbraco.Deploy", "value": "UMBRACO-CLOUD" } ] }
+            """);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        IReadOnlyDictionary<string, string> written = ReadSavedFile();
+        Assert.That(written["Umbraco__Cloud__Deploy__Settings__ApiKey"], Is.EqualTo("s3cr3t-value"));
+        Assert.That(written["Umbraco__Licenses__Products__Umbraco.Deploy"], Is.EqualTo("UMBRACO-CLOUD"));
+        Assert.That(result.Stdout, Does.Contain("from the development environment"));
+        Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
+    }
+
+    [Test]
+    public async Task Pull_WithAnEnvironment_PullsThatEnvironment()
+    {
+        _handler.Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-e", "flex-1", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?environmentAlias=flex-1"));
+        Assert.That(JsonNode.Parse(result.Stdout)!["environment"]!.GetValue<string>(), Is.EqualTo("development"));
+    }
+
+    [Test]
+    public async Task Pull_UnknownEnvironment_FailsWithoutWritingAFile()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Environment was not found", "detail": "Project 00000000-0000-0000-0000-000000000001 has no environment with alias nope", "status": 404 }""");
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-e", "nope");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'nope'"));
+        Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.False);
+    }
+
+    [Test]
+    public async Task Init_PullsTheDefaultEnvironment()
+    {
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        RecordedRequest pull = _handler.Requests.Last();
+        Assert.That(pull.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/configuration"));
+        Assert.That(pull.Uri.Query, Is.Empty);
+        Assert.That(JsonNode.Parse(result.Stdout)!["environment"]!.GetValue<string>(), Is.EqualTo("development"));
     }
 
     [Test]
@@ -146,7 +206,7 @@ public class ConfigurationCommandsTests
         File.WriteAllText(
             Path.Combine(_directory, LocalEnvironmentFile.FileName),
             $"{CloudCredentialsResolver.ProjectIdVariable}=00000000-0000-0000-0000-000000000001\n{CloudCredentialsResolver.ApiKeyVariable}=key-1\nOLD_VALUE=stale\n");
-        _handler.Respond(HttpStatusCode.OK, $$"""{ "values": { "UMBRACO_DEPLOY_API_SECRET": "s3cr3t-value", "{{CloudCredentialsResolver.ApiKeyVariable}}": "pulled-key" } }""");
+        _handler.Respond(HttpStatusCode.OK, $$"""{ "environmentAlias": "development", "environmentVariables": [ { "name": "UMBRACO_DEPLOY_API_SECRET", "value": "s3cr3t-value" }, { "name": "{{CloudCredentialsResolver.ApiKeyVariable}}", "value": "pulled-key" } ] }""");
 
         CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");
 
@@ -176,7 +236,7 @@ public class ConfigurationCommandsTests
         Assert.That(written[CloudCredentialsResolver.ApiKeyVariable], Is.EqualTo("s3cr3t-key"));
         Assert.That(written["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t-value"));
         Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Does.Contain("/.env.umbraco"));
-        Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[] { "/v2/projects/00000000-0000-0000-0000-000000000001/deployments", "/v2/projects/00000000-0000-0000-0000-000000000001/local-development/values" }));
+        Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[] { "/v2/projects/00000000-0000-0000-0000-000000000001/deployments", "/v2/projects/00000000-0000-0000-0000-000000000001/configuration" }));
         Assert.That(result.Stdout, Does.Contain("Saved the project ID (00000000-0000-0000-0000-000000000001)").And.Contain("Pulled 2 configuration values"));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
     }

@@ -10,9 +10,14 @@ internal sealed record ConfigurationInitResult
     public required string ProjectId { get; init; }
 
     /// <summary>
-    /// Gets <c>pulled</c>, <c>failed</c> or <c>skipped</c> (<c>--no-pull</c>): whether the configuration were pulled after saving the credentials.
+    /// Gets <c>pulled</c>, <c>failed</c> or <c>skipped</c> (<c>--no-pull</c>): whether the configuration was pulled after saving the credentials.
     /// </summary>
     public required string Configuration { get; init; }
+
+    /// <summary>
+    /// Gets the alias of the environment the configuration was pulled from (the API's default), or <see langword="null" /> when it wasn't pulled or Umbraco Cloud doesn't say.
+    /// </summary>
+    public string? Environment { get; init; }
 
     /// <summary>
     /// Gets the names of the pulled values (empty when they weren't pulled).

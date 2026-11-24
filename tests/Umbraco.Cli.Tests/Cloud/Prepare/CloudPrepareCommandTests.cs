@@ -250,8 +250,8 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         _git.Setup(x => x.GetRepositoryRootAsync(_directory, It.IsAny<CancellationToken>())).ReturnsAsync(_directory);
         _git.Setup(x => x.IsIgnoredAsync(_directory, LocalEnvironmentFile.FileName, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _cloudApi
-            .Setup(x => x.GetLocalDevelopmentValuesAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == "project-1"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" });
+            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == "project-1"), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
 
         CliResult result = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
 
@@ -268,7 +268,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
         _cloudApi
-            .Setup(x => x.GetLocalDevelopmentValuesAsync(It.IsAny<CloudCredentials>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CloudApiException(System.Net.HttpStatusCode.NotFound, "Not available."));
 
         CliResult result = await RunAsync("cloud", "prepare", "--no-build");

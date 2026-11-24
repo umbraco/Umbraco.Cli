@@ -47,8 +47,10 @@ internal interface ICloudApiClient
     Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets the configuration values and secrets of the project for local development (provisional, see ADR 0010).
+    /// Gets the configuration of the project for local development against the environment with <paramref name="environmentAlias" />, or the API's default
+    /// (the leftmost mainline environment) when it's <see langword="null" /> (see ADR 0010).
     /// </summary>
-    /// <exception cref="CloudApiException">Umbraco Cloud doesn't provide them (yet), or rejected the request.</exception>
-    Task<IReadOnlyDictionary<string, string>> GetLocalDevelopmentValuesAsync(CloudCredentials credentials, CancellationToken cancellationToken);
+    /// <exception cref="Infrastructure.UsageException">The project has no environment with <paramref name="environmentAlias" />.</exception>
+    /// <exception cref="CloudApiException">Umbraco Cloud rejected the request.</exception>
+    Task<ProjectConfiguration> GetConfigurationAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken);
 }

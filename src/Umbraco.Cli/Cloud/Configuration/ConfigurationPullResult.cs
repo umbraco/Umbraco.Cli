@@ -7,6 +7,11 @@ internal sealed record ConfigurationPullResult
 {
     public required string File { get; init; }
 
+    /// <summary>
+    /// Gets the alias of the environment the configuration was pulled from, or <see langword="null" /> when Umbraco Cloud doesn't say.
+    /// </summary>
+    public string? Environment { get; init; }
+
     public required IReadOnlyList<string> Names { get; init; }
 
     /// <summary>

@@ -54,6 +54,7 @@ internal sealed class ConfigurationInitCommandHandler
             File = saved.File.Path,
             ProjectId = credentials.ProjectId,
             Configuration = saved.Configuration,
+            Environment = saved.Environment,
             Names = saved.Names,
             GitignoreUpdated = saved.GitignoreUpdated,
             InGitRepository = saved.File.RepositoryRoot is not null,
@@ -109,6 +110,11 @@ internal sealed class ConfigurationInitCommandHandler
         }
     }
 
+    /// <summary>
+    /// Describes where pulled values came from, for example <c> from the development environment</c> (empty when Umbraco Cloud doesn't say).
+    /// </summary>
+    internal static string FromEnvironment(string? environment) => environment is null ? string.Empty : $" from the {environment} environment";
+
     private static string FormatText(ConfigurationInitResult result)
     {
         var text = new StringBuilder();
@@ -122,7 +128,7 @@ internal sealed class ConfigurationInitCommandHandler
         {
             text.AppendLine(result.Names.Count == 0
                 ? "  Umbraco Cloud has no configuration for this project."
-                : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}: {string.Join(", ", result.Names)}.");
+                : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{FromEnvironment(result.Environment)}: {string.Join(", ", result.Names)}.");
         }
         else
         {

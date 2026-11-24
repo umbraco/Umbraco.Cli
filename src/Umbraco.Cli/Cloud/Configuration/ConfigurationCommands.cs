@@ -36,13 +36,22 @@ internal static class ConfigurationCommands
             Description = $"The Umbraco Cloud project ID [env: {CloudCredentialsResolver.ProjectIdVariable}] (default: the one saved by 'umbraco cloud configuration init', else Deploy:Project:Id in the umbraco-cloud.json of the Umbraco project in the repository).",
         };
 
+        var environment = new Option<string>("--environment", "-e")
+        {
+            Description = "The alias of the environment to pull the configuration of (default: the leftmost mainline environment, usually Development).",
+        };
+
         var pull = new Command(
             "pull",
             $"Pull the configuration values and secrets for local development from Umbraco Cloud into {Infrastructure.LocalEnvironmentFile.FileName} at the root of the repository (kept out of git), keeping the saved project ID and CI/CD API key. Needs the {CloudCredentialsResolver.ApiKeyVariable} environment variable, or 'umbraco cloud configuration init' first.")
         {
             projectId,
+            environment,
         };
-        pull.SetAction((parseResult, cancellationToken) => services().GetRequiredService<ConfigurationPullCommandHandler>().HandleAsync(parseResult.GetValue(projectId), cancellationToken));
+        pull.SetAction((parseResult, cancellationToken) => services().GetRequiredService<ConfigurationPullCommandHandler>().HandleAsync(
+            parseResult.GetValue(projectId),
+            parseResult.GetValue(environment),
+            cancellationToken));
 
         return new Command("configuration", "Work with the configuration of an Umbraco Cloud project for local development.") { init, pull };
     }

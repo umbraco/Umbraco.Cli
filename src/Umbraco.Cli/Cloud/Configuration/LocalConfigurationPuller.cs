@@ -40,22 +40,24 @@ internal sealed class LocalConfigurationPuller
     }
 
     /// <param name="credentials">The project and CI/CD API key.</param>
+    /// <param name="environmentAlias">The alias of the environment to pull the configuration of, or <see langword="null" /> for the API's default (the leftmost mainline environment).</param>
     /// <param name="directory">A directory in the repository (the file is written at the root of its git work tree, or in this directory without git, unless the CLI already uses a file above it).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <exception cref="CliException">The values couldn't be pulled, the file is tracked by git, or it's saved for another project.</exception>
-    public async Task<ConfigurationPullResult> PullAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
+    public async Task<ConfigurationPullResult> PullAsync(CloudCredentials credentials, string? environmentAlias, string directory, CancellationToken cancellationToken)
     {
         LocalFile file = await LocateAsync(directory, cancellationToken);
         EnsureSameProject(file, credentials);
 
         // Pull before touching any file, so a failed pull leaves everything as it was
-        IReadOnlyDictionary<string, string> values = await FetchAsync(credentials, cancellationToken);
+        (string? environment, IReadOnlyDictionary<string, string> values) = await FetchAsync(credentials, environmentAlias, cancellationToken);
         bool gitignoreUpdated = await EnsureIgnoredAsync(file, cancellationToken);
         WritePulled(file, values);
 
         return new ConfigurationPullResult
         {
             File = file.Path,
+            Environment = environment,
             Names = values.Keys.Order(StringComparer.Ordinal).ToList(),
             GitignoreUpdated = gitignoreUpdated,
             InGitRepository = file.RepositoryRoot is not null,
@@ -71,7 +73,7 @@ internal sealed class LocalConfigurationPuller
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-            ConfigurationPullResult result = await PullAsync(credentials, directory, cancellationToken);
+            ConfigurationPullResult result = await PullAsync(credentials, environmentAlias: null, directory, cancellationToken);
             return ("pulled", result.Names);
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
@@ -108,20 +110,20 @@ internal sealed class LocalConfigurationPuller
 
         if (pull is false)
         {
-            return new SaveResult(file, gitignoreUpdated, "skipped", []);
+            return new SaveResult(file, gitignoreUpdated, "skipped", null, []);
         }
 
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-            IReadOnlyDictionary<string, string> values = await FetchAsync(credentials, cancellationToken);
+            (string? environment, IReadOnlyDictionary<string, string> values) = await FetchAsync(credentials, environmentAlias: null, cancellationToken);
             WritePulled(file, values);
-            return new SaveResult(file, gitignoreUpdated, "pulled", values.Keys.Order(StringComparer.Ordinal).ToList());
+            return new SaveResult(file, gitignoreUpdated, "pulled", environment, values.Keys.Order(StringComparer.Ordinal).ToList());
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
         {
             _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud configuration pull' to try again.");
-            return new SaveResult(file, gitignoreUpdated, "failed", []);
+            return new SaveResult(file, gitignoreUpdated, "failed", null, []);
         }
     }
 
@@ -129,10 +131,12 @@ internal sealed class LocalConfigurationPuller
         => exception is CliException or HttpRequestException or IOException or UnauthorizedAccessException
             || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false);
 
-    private async Task<IReadOnlyDictionary<string, string>> FetchAsync(CloudCredentials credentials, CancellationToken cancellationToken)
+    /// <returns>The alias of the environment the configuration is for (when Umbraco Cloud says), and the values to write.</returns>
+    private async Task<(string? Environment, IReadOnlyDictionary<string, string> Values)> FetchAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
-        IReadOnlyDictionary<string, string> pulled = LocalEnvironmentFile.Normalize(await _cloudApiClient.GetLocalDevelopmentValuesAsync(credentials, cancellationToken));
-        return pulled.Where(pair => NotPulledVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal);
+        ProjectConfiguration configuration = await _cloudApiClient.GetConfigurationAsync(credentials, environmentAlias, cancellationToken);
+        IReadOnlyDictionary<string, string> pulled = LocalEnvironmentFile.Normalize(configuration.Variables);
+        return (configuration.EnvironmentAlias, pulled.Where(pair => NotPulledVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -222,6 +226,7 @@ internal sealed class LocalConfigurationPuller
     /// <param name="File">The file the credentials were saved in.</param>
     /// <param name="GitignoreUpdated">Whether the file was added to a <c>.gitignore</c>.</param>
     /// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>skipped</c>.</param>
+    /// <param name="Environment">The alias of the environment the configuration was pulled from, when it was pulled and Umbraco Cloud says.</param>
     /// <param name="Names">The names of the pulled values.</param>
-    internal sealed record SaveResult(LocalFile File, bool GitignoreUpdated, string Configuration, IReadOnlyList<string> Names);
+    internal sealed record SaveResult(LocalFile File, bool GitignoreUpdated, string Configuration, string? Environment, IReadOnlyList<string> Names);
 }
