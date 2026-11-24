@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
@@ -6,7 +7,7 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
+/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
 /// </summary>
 internal static class CloudCommands
 {
@@ -17,6 +18,8 @@ internal static class CloudCommands
             CreateUploadCommand(services),
             CreateDeployCommand(services),
             CreateShowCommand(services),
+            CreateSlotDecisionCommand(services, SlotDecision.Swap),
+            CreateSlotDecisionCommand(services, SlotDecision.Reject),
             CreateListCommand(services),
             CreateArtifactsCommand(services),
         };
@@ -63,6 +66,13 @@ internal static class CloudCommands
         var skipVersionCheck = new Option<bool>("--skip-version-check") { Description = "Allow deploying older package versions than the environment has." };
         var skipPreserve = new Option<bool>("--skip-preserve-umbraco-cloud-json") { Description = "Overwrite umbraco-cloud.json on Umbraco Cloud with the one in the artifact." };
         var noSchemaExtraction = new Option<bool>("--no-schema-extraction") { Description = "Don't run a schema extraction after the deployment." };
+        var slot = new Option<bool>("--slot") { Description = "Deploy to the environment's deployment slot instead of production; then swap or reject it." };
+        var maxSwapWait = new Option<TimeSpan?>("--max-swap-wait")
+        {
+            Description = "How long the deployment may await a swap or reject before it expires, for example 90m or 2h (default: 2h).",
+            CustomParser = ParseMaxSwapWait,
+            HelpName = "duration",
+        };
         var noWait = new Option<bool>("--no-wait") { Description = "Return as soon as the deployment has started." };
         Option<TimeSpan> timeout = CreateTimeoutOption();
 
@@ -77,6 +87,8 @@ internal static class CloudCommands
             skipVersionCheck,
             skipPreserve,
             noSchemaExtraction,
+            slot,
+            maxSwapWait,
             noWait,
             timeout,
         };
@@ -99,6 +111,11 @@ internal static class CloudCommands
                     }
                 }
             }
+
+            if (result.GetResult(maxSwapWait) is not null && result.GetValue(slot) is false)
+            {
+                result.AddError("--max-swap-wait can only be used with --slot.");
+            }
         });
 
         command.SetAction((parseResult, cancellationToken) =>
@@ -115,6 +132,8 @@ internal static class CloudCommands
                 SkipVersionCheck = parseResult.GetValue(skipVersionCheck),
                 SkipPreserveUmbracoCloudJson = parseResult.GetValue(skipPreserve),
                 NoSchemaExtraction = parseResult.GetValue(noSchemaExtraction),
+                Slot = parseResult.GetValue(slot),
+                MaxSwapWait = parseResult.GetValue(maxSwapWait),
                 NoWait = parseResult.GetValue(noWait),
                 Timeout = parseResult.GetValue(timeout),
             };
@@ -154,6 +173,53 @@ internal static class CloudCommands
                 parseResult.GetValue(environment));
 
             return services().GetRequiredService<ShowCommandHandler>().HandleAsync(settings, cancellationToken);
+        });
+
+        return command;
+    }
+
+    private static Command CreateSlotDecisionCommand(Func<IServiceProvider> services, SlotDecision decision)
+    {
+        Option<string> projectId = CreateProjectIdOption(fromPath: false);
+        Option<string> config = CreateConfigOption(fromPath: false);
+        var environment = new Option<string>("--environment", "-e")
+        {
+            Description = "The alias of the environment whose deployment awaits a swap.",
+            Required = true,
+        };
+        var deploymentId = new Option<string>("--deployment-id")
+        {
+            Description = decision == SlotDecision.Swap
+                ? "Only swap if this is the deployment awaiting a swap (for pipelines: swap only what was checked)."
+                : "Only reject if this is the deployment awaiting a swap.",
+        };
+        var noWait = new Option<bool>("--no-wait")
+        {
+            Description = decision == SlotDecision.Swap ? "Return as soon as the swap has been accepted." : "Return as soon as the reject has been accepted.",
+        };
+        Option<TimeSpan> timeout = CreateTimeoutOption();
+
+        Command command = decision == SlotDecision.Swap
+            ? new Command("swap", "Swap the deployment awaiting a swap on an environment into production.")
+            : new Command("reject", "Reject the deployment awaiting a swap on an environment; production is unchanged.");
+        command.Options.Add(projectId);
+        command.Options.Add(config);
+        command.Options.Add(environment);
+        command.Options.Add(deploymentId);
+        command.Options.Add(noWait);
+        command.Options.Add(timeout);
+
+        command.SetAction((parseResult, cancellationToken) =>
+        {
+            var settings = new SlotDecisionCommandSettings(
+                parseResult.GetRequiredValue(environment),
+                parseResult.GetValue(deploymentId),
+                parseResult.GetValue(projectId),
+                parseResult.GetValue(config),
+                parseResult.GetValue(noWait),
+                parseResult.GetValue(timeout));
+
+            return services().GetRequiredService<SlotDecisionCommandHandler>().HandleAsync(settings, decision, cancellationToken);
         });
 
         return command;
@@ -210,6 +276,21 @@ internal static class CloudCommands
 
     private static Option<TimeSpan> CreateTimeoutOption()
         => TimeoutOption.Create("How long to wait for the deployment, for example 90s, 15m or 1h.", DeploymentWaiter.DefaultTimeout);
+
+    /// <summary>
+    /// Parses <c>--max-swap-wait</c>: a duration in whole minutes, from 1 minute to 24 hours (the API takes minutes).
+    /// </summary>
+    private static TimeSpan? ParseMaxSwapWait(ArgumentResult result)
+    {
+        string value = result.Tokens[0].Value;
+        if (Durations.TryParse(value, out TimeSpan duration) && duration >= TimeSpan.FromMinutes(1) && duration <= TimeSpan.FromHours(24) && duration.Ticks % TimeSpan.TicksPerMinute == 0)
+        {
+            return duration;
+        }
+
+        result.AddError($"'{value}' is not a valid maximum swap wait; use whole minutes from 1m to 24h, for example 90m or 2h.");
+        return null;
+    }
 
     /// <summary>
     /// The options that choose a page of a listing.

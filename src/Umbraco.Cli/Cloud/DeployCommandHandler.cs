@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
@@ -26,6 +28,7 @@ internal sealed class DeployCommandHandler
     private readonly IGit _git;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
+    private readonly TimeProvider _timeProvider;
 
     public DeployCommandHandler(
         LocalFileEnvironment environment,
@@ -34,7 +37,8 @@ internal sealed class DeployCommandHandler
         DeploymentWaiter waiter,
         IGit git,
         IOutput output,
-        IReporter reporter)
+        IReporter reporter,
+        TimeProvider timeProvider)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -43,6 +47,7 @@ internal sealed class DeployCommandHandler
         _git = git;
         _output = output;
         _reporter = reporter;
+        _timeProvider = timeProvider;
     }
 
     public async Task<int> HandleAsync(DeployCommandSettings settings, CancellationToken cancellationToken)
@@ -82,18 +87,66 @@ internal sealed class DeployCommandHandler
             SkipVersionCheck = settings.SkipVersionCheck,
             SkipPreserveUmbracoCloudJson = settings.SkipPreserveUmbracoCloudJson,
             RunSchemaExtraction = settings.NoSchemaExtraction is false,
+            DeployToSlot = settings.Slot,
+            MaxSlotSwapWaitTimeMinutes = settings.MaxSwapWait is TimeSpan maxSwapWait ? (int)maxSwapWait.TotalMinutes : null,
             DockerImageTag = dockerImageTag,
         };
 
-        DeploymentResponse deployment = await _cloudApiClient.StartDeploymentAsync(credentials, request, cancellationToken);
+        DeploymentResponse deployment;
+        try
+        {
+            deployment = await _cloudApiClient.StartDeploymentAsync(credentials, request, cancellationToken);
+        }
+        catch (CloudApiException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
+        {
+            throw await ExplainConflictAsync(credentials, settings.Environment, exception, cancellationToken);
+        }
+
         _reporter.Info($"Deployment {deployment.DeploymentId} to {settings.Environment} started.");
 
         if (settings.NoWait is false && deployment.IsTerminal is false)
         {
-            deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, cancellationToken);
+            deployment = await _waiter.WaitAsync(credentials, deployment.DeploymentId, settings.Timeout, stopAtAwaitingSwap: true, cancellationToken);
         }
 
         bool? changes = await DeploymentChanges.GetAsync(_cloudApiClient, credentials, deployment, _reporter, cancellationToken);
-        return DeploymentResultWriter.Write(deployment with { ArtifactId = uploadedArtifactId }, changes, _output, _reporter);
+        return DeploymentResultWriter.Write(
+            deployment with { ArtifactId = uploadedArtifactId ?? deployment.ArtifactId },
+            changes,
+            _output,
+            _reporter,
+            settings.Slot ? DeploymentOutcome.AwaitingSwap : DeploymentOutcome.Deployed,
+            _timeProvider);
+    }
+
+    /// <summary>
+    /// Says which Deployment blocks the Environment when it awaits a swap, so it can be swapped or rejected first; otherwise keeps the API's error.
+    /// </summary>
+    private async Task<CloudApiException> ExplainConflictAsync(CloudCredentials credentials, string environmentAlias, CloudApiException conflict, CancellationToken cancellationToken)
+    {
+        DeploymentResponse? blocking = null;
+        try
+        {
+            string? deploymentId = await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: true, cancellationToken);
+            if (deploymentId is not null)
+            {
+                blocking = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (exception is CliException or HttpRequestException or JsonException
+            || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false))
+        {
+            _reporter.Verbose($"Couldn't find the deployment that blocks {environmentAlias}: {exception.Message}");
+        }
+
+        if (blocking is null || blocking.IsAwaitingSwap is false)
+        {
+            return conflict;
+        }
+
+        return new CloudApiException(
+            HttpStatusCode.Conflict,
+            $"The deployment could not be started, because deployment {blocking.DeploymentId} to {environmentAlias} is awaiting a swap.",
+            $"Run 'umbraco cloud deployments swap -e {environmentAlias}' or 'umbraco cloud deployments reject -e {environmentAlias}' first.");
     }
 }

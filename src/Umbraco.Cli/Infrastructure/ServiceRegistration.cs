@@ -68,6 +68,7 @@ internal static class ServiceRegistration
         services.AddTransient<UploadCommandHandler>();
         services.AddTransient<DeployCommandHandler>();
         services.AddTransient<ShowCommandHandler>();
+        services.AddTransient<SlotDecisionCommandHandler>();
         services.AddTransient<ListCommandHandler>();
         services.AddTransient<ArtifactsCommandHandler>();
 

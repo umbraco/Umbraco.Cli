@@ -33,13 +33,27 @@ internal interface ICloudApiClient
 
     /// <summary>
     /// Gets a page of the Deployments started through the API, newest first (to the Environment with <c>environmentAlias</c>, when set).
+    /// Only completed and failed Deployments are listed, unless <c>includeActive</c> is set: then Deployments in progress or awaiting a swap are listed too.
     /// </summary>
-    Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, CancellationToken cancellationToken);
+    Task<DeploymentPage> ListDeploymentsAsync(CloudCredentials credentials, int skip, int take, string? environmentAlias, bool includeActive, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the ID of the latest Deployment started through the API (to the Environment with <c>environmentAlias</c>, when set), or <c>null</c> when there's none.
+    /// Only completed and failed Deployments are listed, unless <c>includeActive</c> is set: then the latest can also be in progress or awaiting a swap.
     /// </summary>
-    Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken);
+    Task<string?> GetLatestDeploymentIdAsync(CloudCredentials credentials, string? environmentAlias, bool includeActive, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Swaps the Deployment awaiting a swap on an Environment into production (never retried); it's carried out after this returns.
+    /// </summary>
+    /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when no (or another) Deployment awaits a swap, or a swap is already underway.</exception>
+    Task<DeploymentResponse> SwapDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Rejects the Deployment awaiting a swap on an Environment (never retried); it's carried out after this returns.
+    /// </summary>
+    /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when no (or another) Deployment awaits a swap, or a swap is already underway.</exception>
+    Task<DeploymentResponse> RejectDeploymentAsync(CloudCredentials credentials, SlotDecisionRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets how the project is deployed (<see cref="DeploymentTypes" />), or <c>null</c> when Umbraco Cloud doesn't say.
