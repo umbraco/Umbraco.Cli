@@ -35,7 +35,7 @@ internal sealed record CloudInitResult
             FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Identity = settings.Identity,
             Built = finish.Built,
-            Secrets = finish.Secrets,
+            Configuration = finish.Configuration,
         };
 
     public required bool Created { get; init; }
@@ -73,8 +73,8 @@ internal sealed record CloudInitResult
     public required bool Built { get; init; }
 
     /// <summary>
-    /// Gets whether the local development values were pulled from Umbraco Cloud: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
+    /// Gets whether the configuration was pulled from Umbraco Cloud: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
     /// (the project ID or CI/CD API key environment variable isn't set).
     /// </summary>
-    public required string Secrets { get; init; }
+    public required string Configuration { get; init; }
 }

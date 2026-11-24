@@ -1,18 +1,18 @@
-namespace Umbraco.Cli.Cloud.Secrets;
+namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// The result of <c>umbraco cloud secrets init</c>, as written with <c>--output json</c>: the project ID and the names of the pulled values, never the CI/CD API key or the values.
+/// The result of <c>umbraco cloud configuration init</c>, as written with <c>--output json</c>: the project ID and the names of the pulled values, never the CI/CD API key or the values.
 /// </summary>
-internal sealed record SecretsInitResult
+internal sealed record ConfigurationInitResult
 {
     public required string File { get; init; }
 
     public required string ProjectId { get; init; }
 
     /// <summary>
-    /// Gets <c>pulled</c>, <c>failed</c> or <c>skipped</c> (<c>--no-pull</c>): whether the local development values were pulled after saving the credentials.
+    /// Gets <c>pulled</c>, <c>failed</c> or <c>skipped</c> (<c>--no-pull</c>): whether the configuration were pulled after saving the credentials.
     /// </summary>
-    public required string Secrets { get; init; }
+    public required string Configuration { get; init; }
 
     /// <summary>
     /// Gets the names of the pulled values (empty when they weren't pulled).

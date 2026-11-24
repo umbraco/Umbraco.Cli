@@ -1,6 +1,6 @@
 using NuGet.Versioning;
 using Umbraco.Cli.Cloud.Api;
-using Umbraco.Cli.Cloud.Secrets;
+using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
@@ -9,13 +9,13 @@ using Umbraco.Cli.Releases;
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// The packages and settings, restore and build, and local development values that make an Umbraco project ready for Umbraco Cloud.
+/// The packages and settings, restore and build, and local development configuration that make an Umbraco project ready for Umbraco Cloud.
 /// Shared by <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
 internal sealed class CloudReadiness(
     IDotnetCli dotnetCli,
     PackageVersionResolver versionResolver,
-    LocalSecretsPuller secretsPuller,
+    LocalConfigurationPuller configurationPuller,
     IPrompter prompter,
     IEnvironment environment,
     TimeProvider timeProvider,
@@ -80,13 +80,13 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Restores and builds the project, then pulls the local development values from Umbraco Cloud when they are configured.
+    /// Restores and builds the project, then pulls the configuration from Umbraco Cloud when the project ID and CI/CD API key are set.
     /// </summary>
     public async Task<CloudFinishOutcome> FinishAsync(string projectPath, string repositoryRoot, bool noBuild, CancellationToken cancellationToken)
     {
         bool built = await RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
-        string secrets = await PullSecretsAsync(repositoryRoot, cancellationToken);
-        return new CloudFinishOutcome(built, secrets);
+        string configuration = await PullConfigurationAsync(repositoryRoot, cancellationToken);
+        return new CloudFinishOutcome(built, configuration);
     }
 
     private async Task<IReadOnlyList<string>> SelectProductsAsync(ProductCatalog catalog, IReadOnlyDictionary<string, string> referenced, CancellationToken cancellationToken)
@@ -183,11 +183,11 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Pulls the local development values from Umbraco Cloud when the project ID and CI/CD API key environment variables are set.
+    /// Pulls the configuration from Umbraco Cloud when the project ID and CI/CD API key environment variables are set.
     /// A failure doesn't fail the command: the project is ready, and the values can be pulled later.
     /// </summary>
     /// <returns><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</returns>
-    private async Task<string> PullSecretsAsync(string repositoryRoot, CancellationToken cancellationToken)
+    private async Task<string> PullConfigurationAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         string? projectId = environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable);
         string? apiKey = environment.GetVariable(CloudCredentialsResolver.ApiKeyVariable);
@@ -196,8 +196,8 @@ internal sealed class CloudReadiness(
             return "not-configured";
         }
 
-        (string secrets, _) = await secretsPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
-        return secrets;
+        (string configuration, _) = await configurationPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
+        return configuration;
     }
 }
 
@@ -212,5 +212,5 @@ internal sealed record CloudSettingsOutcome(IReadOnlyList<CloudInitPackage> Pack
 /// What <see cref="CloudReadiness.FinishAsync"/> did.
 /// </summary>
 /// <param name="Built">Whether the project was built (not only restored).</param>
-/// <param name="Secrets"><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</param>
-internal sealed record CloudFinishOutcome(bool Built, string Secrets);
+/// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</param>
+internal sealed record CloudFinishOutcome(bool Built, string Configuration);

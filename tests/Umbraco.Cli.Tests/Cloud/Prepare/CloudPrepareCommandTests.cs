@@ -242,7 +242,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Secrets_Configured_PullsThemIntoTheRepository()
+    public async Task Configuration_Configured_PullsThemIntoTheRepository()
     {
         CreateExistingProject(("Umbraco.Cms", "17.7.0"));
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
@@ -256,13 +256,13 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(JsonNode.Parse(result.Stdout)!["secrets"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
         Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
     }
 
     [Test]
-    public async Task Secrets_PullFails_OnlyWarns()
+    public async Task Configuration_PullFails_OnlyWarns()
     {
         CreateExistingProject(("Umbraco.Cms", "17.7.0"));
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
@@ -274,7 +274,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "prepare", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Couldn't pull the local development values").And.Contain("umbraco cloud secrets pull"));
-        Assert.That(result.Stdout, Does.Contain("1. Pull the local development values from Umbraco Cloud"));
+        Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration").And.Contain("umbraco cloud configuration pull"));
+        Assert.That(result.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
     }
 }

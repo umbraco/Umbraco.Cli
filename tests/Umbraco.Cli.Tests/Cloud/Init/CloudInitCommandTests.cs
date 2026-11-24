@@ -497,18 +497,18 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Secrets_NotConfigured_GuidesToSaveTheCredentialsAndPull()
+    public async Task Configuration_NotConfigured_GuidesToSaveTheCredentialsAndPull()
     {
         CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain("1. Save the project's ID and CI/CD API key"));
-        Assert.That(result.Stdout, Does.Contain("umbraco cloud secrets init").And.Contain("4. Deploy"));
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init").And.Contain("4. Deploy"));
         Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.False);
     }
 
     [Test]
-    public async Task Secrets_Configured_PullsThemIntoTheRepository()
+    public async Task Configuration_Configured_PullsThemIntoTheRepository()
     {
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
@@ -521,13 +521,13 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(JsonNode.Parse(result.Stdout)!["secrets"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
         Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
     }
 
     [Test]
-    public async Task Secrets_PullFails_OnlyWarns()
+    public async Task Configuration_PullFails_OnlyWarns()
     {
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
@@ -538,8 +538,8 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Couldn't pull the local development values").And.Contain("umbraco cloud secrets pull"));
-        Assert.That(result.Stdout, Does.Contain("1. Pull the local development values from Umbraco Cloud"));
+        Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration").And.Contain("umbraco cloud configuration pull"));
+        Assert.That(result.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
     }
 
     private void UseSubdirectory(string name)
