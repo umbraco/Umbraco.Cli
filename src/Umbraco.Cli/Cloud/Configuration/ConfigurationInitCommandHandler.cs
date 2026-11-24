@@ -115,6 +115,17 @@ internal sealed class ConfigurationInitCommandHandler
     /// </summary>
     internal static string FromEnvironment(string? environment) => environment is null ? string.Empty : $" from the {environment} environment";
 
+    /// <summary>
+    /// Lists the names of the pulled values, one per line, so a long list stays readable.
+    /// </summary>
+    internal static void AppendNames(StringBuilder text, IReadOnlyList<string> names, string indent)
+    {
+        foreach (string name in names)
+        {
+            text.AppendLine($"{indent}- {name}");
+        }
+    }
+
     private static string FormatText(ConfigurationInitResult result)
     {
         var text = new StringBuilder();
@@ -128,7 +139,8 @@ internal sealed class ConfigurationInitCommandHandler
         {
             text.AppendLine(result.Names.Count == 0
                 ? "  Umbraco Cloud has no configuration for this project."
-                : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{FromEnvironment(result.Environment)}: {string.Join(", ", result.Names)}.");
+                : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{FromEnvironment(result.Environment)}:");
+            AppendNames(text, result.Names, "    ");
         }
         else
         {

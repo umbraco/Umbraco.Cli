@@ -38,7 +38,8 @@ internal sealed class ConfigurationPullCommandHandler
         var text = new StringBuilder();
         text.AppendLine(result.Names.Count == 0
             ? $"Umbraco Cloud has no configuration for this project{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)}; wrote an empty {result.File}."
-            : $"Wrote {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)} to {result.File}: {string.Join(", ", result.Names)}.");
+            : $"Wrote {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)} to {result.File}:");
+        ConfigurationInitCommandHandler.AppendNames(text, result.Names, "  ");
         if (result.GitignoreUpdated)
         {
             text.AppendLine($"  Added /{LocalEnvironmentFile.FileName} to .gitignore, so it isn't committed.");

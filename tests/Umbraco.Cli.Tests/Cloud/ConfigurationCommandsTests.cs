@@ -489,6 +489,38 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
+    public async Task Pull_ListsEachNameOnItsOwnLine()
+    {
+        _handler.Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
+        {
+            $"Wrote 2 configuration values from the development environment to {Path.Combine(_directory, LocalEnvironmentFile.FileName)}:",
+            "  - UMBRACO_DEPLOY_API_SECRET",
+            "  - Umbraco__CMS__Identity__ClientSecret",
+        }));
+    }
+
+    [Test]
+    public async Task Init_ListsEachNameOnItsOwnLine()
+    {
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
+        {
+            "  Pulled 2 configuration values from the development environment:",
+            "    - UMBRACO_DEPLOY_API_SECRET",
+            "    - Umbraco__CMS__Identity__ClientSecret",
+        }));
+    }
+
+    [Test]
     public async Task Secrets_NoLongerExists()
     {
         CliResult result = await RunAsync("cloud", "secrets", "pull");
@@ -496,6 +528,8 @@ public class ConfigurationCommandsTests
         Assert.That(result.ExitCode, Is.Not.EqualTo(ExitCodes.Success));
         Assert.That(_handler.Requests, Is.Empty);
     }
+
+    private static string[] Lines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
 
     private void WriteSavedFile(string projectId, string apiKey)
         => File.WriteAllText(
