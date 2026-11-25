@@ -257,6 +257,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(JsonNode.Parse(result.Stdout)!["configurationEnvironment"]!.GetValue<string>(), Is.EqualTo("development"));
         Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
     }

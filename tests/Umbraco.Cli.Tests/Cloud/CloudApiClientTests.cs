@@ -596,7 +596,8 @@ public class CloudApiClientTests
         CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetConfigurationAsync(Credentials, "nope", CancellationToken.None))!;
 
         Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That(exception.Message, Does.Not.Contain("nope"));
+        Assert.That(exception.Message, Does.Not.Contain("nope").And.Contain("Could not find project"));
+        Assert.That(exception.Hint, Does.Contain("Check the project ID"));
     }
 
     [Test]
@@ -607,6 +608,8 @@ public class CloudApiClientTests
         CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetConfigurationAsync(Credentials, null, CancellationToken.None))!;
 
         Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(exception.Message, Does.Contain("has no mainline environment"));
+        Assert.That(exception.Hint, Does.Contain("--environment"));
     }
 
     [Test]

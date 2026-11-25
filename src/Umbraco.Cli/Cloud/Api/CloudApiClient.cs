@@ -270,11 +270,18 @@ internal sealed class CloudApiClient : ICloudApiClient
             response,
             ProjectConfigurationResponseV2.CreateFromDiscriminatorValue,
             cancellationToken,
-            (statusCode, problem) => environmentAlias is not null && statusCode == HttpStatusCode.NotFound && problem?.Title == EnvironmentNotFoundTitle
-                ? new UsageException(
-                    $"Umbraco Cloud project {credentials.ProjectId} has no environment '{environmentAlias}'.",
-                    "Check the alias of the environment in the Umbraco Cloud Portal.")
-                : null);
+            (statusCode, problem) => statusCode != HttpStatusCode.NotFound
+                ? null
+                : environmentAlias is not null && problem?.Title == EnvironmentNotFoundTitle
+                    ? new UsageException(
+                        $"Umbraco Cloud project {credentials.ProjectId} has no environment '{environmentAlias}'.",
+                        "Check the alias of the environment in the Umbraco Cloud Portal.")
+                    : new CloudApiException(
+                        statusCode,
+                        $"Umbraco Cloud responded 404 Not Found{FormatProblem(problem)}.",
+                        environmentAlias is null
+                            ? $"Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable}); a project without a mainline environment needs --environment."
+                            : $"Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable})."));
         return CloudApiMapping.ToProjectConfiguration(configuration);
     }
 

@@ -138,7 +138,7 @@ internal sealed class ConfigurationInitCommandHandler
         if (result.Configuration == "pulled")
         {
             text.AppendLine(result.Names.Count == 0
-                ? "  Umbraco Cloud has no configuration for this project."
+                ? $"  Umbraco Cloud has no configuration for this project{FromEnvironment(result.Environment)}."
                 : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{FromEnvironment(result.Environment)}:");
             AppendNames(text, result.Names, "    ");
         }

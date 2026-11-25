@@ -85,8 +85,8 @@ internal sealed class CloudReadiness(
     public async Task<CloudFinishOutcome> FinishAsync(string projectPath, string repositoryRoot, bool noBuild, CancellationToken cancellationToken)
     {
         bool built = await RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
-        string configuration = await PullConfigurationAsync(repositoryRoot, cancellationToken);
-        return new CloudFinishOutcome(built, configuration);
+        (string configuration, string? configurationEnvironment) = await PullConfigurationAsync(repositoryRoot, cancellationToken);
+        return new CloudFinishOutcome(built, configuration, configurationEnvironment);
     }
 
     private async Task<IReadOnlyList<string>> SelectProductsAsync(ProductCatalog catalog, IReadOnlyDictionary<string, string> referenced, CancellationToken cancellationToken)
@@ -186,18 +186,17 @@ internal sealed class CloudReadiness(
     /// Pulls the configuration from Umbraco Cloud when the project ID and CI/CD API key environment variables are set.
     /// A failure doesn't fail the command: the project is ready, and the values can be pulled later.
     /// </summary>
-    /// <returns><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</returns>
-    private async Task<string> PullConfigurationAsync(string repositoryRoot, CancellationToken cancellationToken)
+    /// <returns><c>pulled</c>, <c>failed</c> or <c>not-configured</c>, and the alias of the environment the configuration was pulled from (when it was pulled and Umbraco Cloud says).</returns>
+    private async Task<(string Configuration, string? Environment)> PullConfigurationAsync(string repositoryRoot, CancellationToken cancellationToken)
     {
         string? projectId = environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable);
         string? apiKey = environment.GetVariable(CloudCredentialsResolver.ApiKeyVariable);
         if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(apiKey))
         {
-            return "not-configured";
+            return ("not-configured", null);
         }
 
-        (string configuration, _) = await configurationPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
-        return configuration;
+        return await configurationPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
     }
 }
 
@@ -213,4 +212,5 @@ internal sealed record CloudSettingsOutcome(IReadOnlyList<CloudInitPackage> Pack
 /// </summary>
 /// <param name="Built">Whether the project was built (not only restored).</param>
 /// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</param>
-internal sealed record CloudFinishOutcome(bool Built, string Configuration);
+/// <param name="ConfigurationEnvironment">The alias of the environment the configuration was pulled from (the API's default), when it was pulled and Umbraco Cloud says.</param>
+internal sealed record CloudFinishOutcome(bool Built, string Configuration, string? ConfigurationEnvironment);

@@ -45,7 +45,9 @@ internal static class CloudInitText
         text.AppendLine(result.Built ? "  Restored and built the project." : "  Restored the project.");
         if (result.Configuration == "pulled")
         {
-            text.AppendLine($"  Pulled the configuration from Umbraco Cloud into {LocalEnvironmentFile.FileName}.");
+            text.AppendLine(result.ConfigurationEnvironment is null
+                ? $"  Pulled the configuration from Umbraco Cloud into {LocalEnvironmentFile.FileName}."
+                : $"  Pulled the configuration from the {result.ConfigurationEnvironment} environment into {LocalEnvironmentFile.FileName}.");
         }
 
         text.AppendLine();

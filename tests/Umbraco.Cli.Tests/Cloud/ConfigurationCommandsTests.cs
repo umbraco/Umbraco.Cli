@@ -520,6 +520,28 @@ public class ConfigurationCommandsTests
         }));
     }
 
+    [TestCase("")]
+    [TestCase(" ")]
+    public async Task Pull_BlankEnvironment_IsAUsageError(string alias)
+    {
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-e", alias);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--environment"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Init_NoConfiguration_NamesTheEnvironment()
+    {
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, """{ "environmentAlias": "development", "environmentVariables": [] }""");
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("Umbraco Cloud has no configuration for this project from the development environment."));
+    }
+
     [Test]
     public async Task Secrets_NoLongerExists()
     {

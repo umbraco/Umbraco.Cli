@@ -67,19 +67,19 @@ internal sealed class LocalConfigurationPuller
     /// <summary>
     /// Pulls the values, warning instead of failing when they can't be pulled (the credentials stay saved, and the values can be pulled later).
     /// </summary>
-    /// <returns><c>pulled</c> or <c>failed</c>, and the names of the pulled values.</returns>
-    public async Task<(string Configuration, IReadOnlyList<string> Names)> TryPullAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
+    /// <returns><c>pulled</c> or <c>failed</c>, and the alias of the environment the configuration was pulled from (when it was pulled and Umbraco Cloud says).</returns>
+    public async Task<(string Configuration, string? Environment)> TryPullAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
     {
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
             ConfigurationPullResult result = await PullAsync(credentials, environmentAlias: null, directory, cancellationToken);
-            return ("pulled", result.Names);
+            return ("pulled", result.Environment);
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
         {
             _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud configuration pull' to try again.");
-            return ("failed", []);
+            return ("failed", null);
         }
     }
 

@@ -80,7 +80,7 @@ umbraco cloud configuration init --project-id <project-id>
 - `.env.umbraco` is added to `.gitignore` if git doesn't ignore it yet, and is never deployed. When git already tracks it, the CLI refuses to write secrets into it until it's removed from git. Outside a git repository, it's written to the current directory (or the `.env.umbraco` the CLI already uses above it) and added to the `.gitignore` next to it, so it's ignored once you run `git init`. Only the names of the values are printed, never the values or the API key.
 - When the CLI runs in the repository, it reads environment variables it needs from `.env.umbraco` too; variables set in the environment take precedence (as in CI/CD pipelines). So each repository uses its own project and key, without setting them when switching between projects.
 - Run `umbraco cloud configuration pull` to update the values. It replaces the pulled values and keeps the saved project ID and API key. It refuses to pull another project's values into a file saved for one project.
-- The configuration is per environment. Without `-e`, Umbraco Cloud picks the leftmost mainline environment (usually Development). To work against another environment, such as a flexible environment (which isn't connected for Umbraco Deploy content transfer), pull its configuration:
+- The configuration is per environment. Without `-e`, Umbraco Cloud picks the leftmost mainline environment (usually Development), so a project without a mainline environment needs `-e`. To work against another environment, such as a flexible environment (which isn't connected for Umbraco Deploy content transfer), pull its configuration:
 
   ```sh
   umbraco cloud configuration pull -e <environment-alias>

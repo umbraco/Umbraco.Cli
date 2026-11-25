@@ -36,6 +36,7 @@ internal sealed record CloudInitResult
             Identity = settings.Identity,
             Built = finish.Built,
             Configuration = finish.Configuration,
+            ConfigurationEnvironment = finish.ConfigurationEnvironment,
         };
 
     public required bool Created { get; init; }
@@ -77,4 +78,9 @@ internal sealed record CloudInitResult
     /// (the project ID or CI/CD API key environment variable isn't set).
     /// </summary>
     public required string Configuration { get; init; }
+
+    /// <summary>
+    /// Gets the alias of the environment the configuration was pulled from (the API's default), or <see langword="null" /> when it wasn't pulled or Umbraco Cloud doesn't say.
+    /// </summary>
+    public string? ConfigurationEnvironment { get; init; }
 }

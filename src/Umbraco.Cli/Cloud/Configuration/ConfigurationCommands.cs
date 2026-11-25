@@ -48,6 +48,14 @@ internal static class ConfigurationCommands
             projectId,
             environment,
         };
+        pull.Validators.Add(result =>
+        {
+            // A script passing an unset variable would otherwise pull the default environment, not the one it meant
+            if (result.GetValue(environment) is string alias && string.IsNullOrWhiteSpace(alias))
+            {
+                result.AddError("--environment needs the alias of an environment.");
+            }
+        });
         pull.SetAction((parseResult, cancellationToken) => services().GetRequiredService<ConfigurationPullCommandHandler>().HandleAsync(
             parseResult.GetValue(projectId),
             parseResult.GetValue(environment),
