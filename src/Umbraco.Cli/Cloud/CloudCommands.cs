@@ -7,7 +7,7 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud secrets</c>).
+/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud configuration</c>).
 /// </summary>
 internal static class CloudCommands
 {
@@ -24,7 +24,7 @@ internal static class CloudCommands
             CreateArtifactsCommand(services),
         };
 
-        return new Command("cloud", "Work with Umbraco Cloud projects.") { Init.CloudInitCommand.Create(services), Prepare.CloudPrepareCommand.Create(services), deployments, Secrets.SecretsCommands.Create(services) };
+        return new Command("cloud", "Work with Umbraco Cloud projects.") { Init.CloudInitCommand.Create(services), Prepare.CloudPrepareCommand.Create(services), deployments, Configuration.ConfigurationCommands.Create(services) };
     }
 
     private static Command CreateUploadCommand(Func<IServiceProvider> services)

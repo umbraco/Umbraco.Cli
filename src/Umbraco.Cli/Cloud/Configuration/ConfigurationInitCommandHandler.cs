@@ -3,13 +3,13 @@ using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
-namespace Umbraco.Cli.Cloud.Secrets;
+namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// <c>umbraco cloud secrets init</c>: saves the project ID and CI/CD API key from the Umbraco Cloud Portal in the <see cref="LocalEnvironmentFile" />,
-/// so the commands run in the repository use them, then pulls the local development values with them (see ADR 0010).
+/// <c>umbraco cloud configuration init</c>: saves the project ID and CI/CD API key from the Umbraco Cloud Portal in the <see cref="LocalEnvironmentFile" />,
+/// so the commands run in the repository use them, then pulls the configuration with them (see ADR 0010).
 /// </summary>
-internal sealed class SecretsInitCommandHandler
+internal sealed class ConfigurationInitCommandHandler
 {
     private const string ProjectIdQuestion = "Umbraco Cloud project ID:";
 
@@ -17,12 +17,12 @@ internal sealed class SecretsInitCommandHandler
 
     private readonly LocalFileEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
-    private readonly LocalSecretsPuller _puller;
+    private readonly LocalConfigurationPuller _puller;
     private readonly IPrompter _prompter;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public SecretsInitCommandHandler(LocalFileEnvironment environment, ICloudApiClient cloudApiClient, LocalSecretsPuller puller, IPrompter prompter, IOutput output, IReporter reporter)
+    public ConfigurationInitCommandHandler(LocalFileEnvironment environment, ICloudApiClient cloudApiClient, LocalConfigurationPuller puller, IPrompter prompter, IOutput output, IReporter reporter)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -47,18 +47,19 @@ internal sealed class SecretsInitCommandHandler
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
         await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, includeActive: false, cancellationToken);
 
-        LocalSecretsPuller.SaveResult saved = await _puller.SaveAndPullAsync(credentials, _environment.CurrentDirectory, pull: noPull is false, cancellationToken);
+        LocalConfigurationPuller.SaveResult saved = await _puller.SaveAndPullAsync(credentials, _environment.CurrentDirectory, pull: noPull is false, cancellationToken);
 
-        var result = new SecretsInitResult
+        var result = new ConfigurationInitResult
         {
             File = saved.File.Path,
             ProjectId = credentials.ProjectId,
-            Secrets = saved.Secrets,
+            Configuration = saved.Configuration,
+            Environment = saved.Environment,
             Names = saved.Names,
             GitignoreUpdated = saved.GitignoreUpdated,
             InGitRepository = saved.File.RepositoryRoot is not null,
         };
-        _output.Write(result, CliJsonContext.Default.SecretsInitResult, _ => FormatText(result));
+        _output.Write(result, CliJsonContext.Default.ConfigurationInitResult, _ => FormatText(result));
         return ExitCodes.Success;
     }
 
@@ -109,7 +110,23 @@ internal sealed class SecretsInitCommandHandler
         }
     }
 
-    private static string FormatText(SecretsInitResult result)
+    /// <summary>
+    /// Describes where pulled values came from, for example <c> from the development environment</c> (empty when Umbraco Cloud doesn't say).
+    /// </summary>
+    internal static string FromEnvironment(string? environment) => environment is null ? string.Empty : $" from the {environment} environment";
+
+    /// <summary>
+    /// Lists the names of the pulled values, one per line, so a long list stays readable.
+    /// </summary>
+    internal static void AppendNames(StringBuilder text, IReadOnlyList<string> names, string indent)
+    {
+        foreach (string name in names)
+        {
+            text.AppendLine($"{indent}- {name}");
+        }
+    }
+
+    private static string FormatText(ConfigurationInitResult result)
     {
         var text = new StringBuilder();
         text.AppendLine($"Saved the project ID ({result.ProjectId}) and CI/CD API key to {result.File}.");
@@ -118,15 +135,16 @@ internal sealed class SecretsInitCommandHandler
             text.AppendLine($"  Added /{LocalEnvironmentFile.FileName} to .gitignore, so it isn't committed.");
         }
 
-        if (result.Secrets == "pulled")
+        if (result.Configuration == "pulled")
         {
             text.AppendLine(result.Names.Count == 0
-                ? "  Umbraco Cloud has no local development values for this project."
-                : $"  Pulled {result.Names.Count} local development value{(result.Names.Count == 1 ? string.Empty : "s")}: {string.Join(", ", result.Names)}.");
+                ? $"  Umbraco Cloud has no configuration for this project{FromEnvironment(result.Environment)}."
+                : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{FromEnvironment(result.Environment)}:");
+            AppendNames(text, result.Names, "    ");
         }
         else
         {
-            text.AppendLine("  Pull the local development values with 'umbraco cloud secrets pull'.");
+            text.AppendLine("  Pull the configuration with 'umbraco cloud configuration pull'.");
         }
 
         text.Append("  The CLI uses these values in this repository; environment variables that are set take precedence.");

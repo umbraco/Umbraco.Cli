@@ -5,7 +5,7 @@ namespace Umbraco.Cli.Infrastructure;
 
 /// <summary>
 /// The <c>.env.umbraco</c> file at the root of a repository: environment variables for local development, such as the Umbraco Cloud project ID and
-/// CI/CD API key saved with <c>umbraco cloud secrets init</c> and the values pulled with <c>umbraco cloud secrets pull</c>, kept out of git (see ADR 0010).
+/// CI/CD API key saved with <c>umbraco cloud configuration init</c> and the values pulled with <c>umbraco cloud configuration pull</c>, kept out of git (see ADR 0010).
 /// </summary>
 /// <remarks>
 /// Lines are <c>NAME=value</c>, without quotes or escapes; blank lines and lines starting with <c>#</c> are ignored.
@@ -13,11 +13,6 @@ namespace Umbraco.Cli.Infrastructure;
 internal static partial class LocalEnvironmentFile
 {
     public const string FileName = ".env.umbraco";
-
-    /// <summary>
-    /// Tells the user how to get the values that can be pulled from Umbraco Cloud.
-    /// </summary>
-    public const string PullHint = "For local development of an Umbraco Cloud project, run 'umbraco cloud secrets pull' to fetch it from Umbraco Cloud.";
 
     /// <summary>
     /// The <c>.gitignore</c> rule for the file next to it.
@@ -69,7 +64,7 @@ internal static partial class LocalEnvironmentFile
         }
 
         string separator = existing.Length == 0 ? string.Empty : existing.EndsWith('\n') ? "\n" : "\n\n";
-        File.AppendAllText(gitignore, $"{separator}# Local development values for Umbraco Cloud (umbraco cloud secrets init and pull)\n{GitignoreRule}\n");
+        File.AppendAllText(gitignore, $"{separator}# Local development configuration for Umbraco Cloud (umbraco cloud configuration init and pull)\n{GitignoreRule}\n");
         return true;
     }
 
@@ -97,8 +92,8 @@ internal static partial class LocalEnvironmentFile
     public static void Write(string path, IReadOnlyDictionary<string, string> values)
     {
         var text = new StringBuilder();
-        text.Append("# Environment variables for local development, written by 'umbraco cloud secrets init' and 'umbraco cloud secrets pull'.\n");
-        text.Append("# They contain secrets: never commit this file (it's in .gitignore). Run 'umbraco cloud secrets pull' again to update them.\n");
+        text.Append("# Environment variables for local development, written by 'umbraco cloud configuration init' and 'umbraco cloud configuration pull'.\n");
+        text.Append("# They contain secrets: never commit this file (it's in .gitignore). Run 'umbraco cloud configuration pull' again to update them.\n");
         foreach ((string name, string value) in values.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             text.Append(name).Append('=').Append(value).Append('\n');

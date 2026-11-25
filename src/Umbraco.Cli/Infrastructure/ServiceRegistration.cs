@@ -5,7 +5,7 @@ using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Cloud.Prepare;
-using Umbraco.Cli.Cloud.Secrets;
+using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Deploy;
 using Umbraco.Cli.Deploy.Configuration;
 using Umbraco.Cli.Deploy.ProjectDetection;
@@ -84,10 +84,10 @@ internal static class ServiceRegistration
         services.AddTransient<CloudInitCommandHandler>();
         services.AddTransient<CloudPrepareCommandHandler>();
 
-        // umbraco cloud secrets
-        services.AddTransient<LocalSecretsPuller>();
-        services.AddTransient<SecretsInitCommandHandler>();
-        services.AddTransient<SecretsPullCommandHandler>();
+        // umbraco cloud configuration
+        services.AddTransient<LocalConfigurationPuller>();
+        services.AddTransient<ConfigurationInitCommandHandler>();
+        services.AddTransient<ConfigurationPullCommandHandler>();
 
         // Umbraco Deploy (secrets are only generated for Umbraco Deploy On-Premises; Umbraco Cloud provisions its own)
         services.AddSingleton<Func<string>>(ApiSecret.Generate);

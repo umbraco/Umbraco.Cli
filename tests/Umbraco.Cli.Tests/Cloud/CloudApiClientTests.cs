@@ -15,6 +15,13 @@ public class CloudApiClientTests
 {
     private static readonly CloudCredentials Credentials = new("00000000-0000-0000-0000-000000000001", "secret-key");
 
+    private const string Configuration = """
+        { "projectId": "00000000-0000-0000-0000-000000000001", "environmentId": "00000000-0000-0000-0000-0000000000e1", "environmentAlias": "development",
+          "environmentVariables": [
+            { "name": "Umbraco__Cloud__Deploy__Settings__ApiKey", "value": "s3cr3t-value" },
+            { "name": "Umbraco__Licenses__Products__Umbraco.Deploy", "value": "UMBRACO-CLOUD" } ] }
+        """;
+
     private FakeHttpMessageHandler _handler = null!;
     private FakeTimeProvider _timeProvider = null!;
 
@@ -541,28 +548,78 @@ public class CloudApiClientTests
     }
 
     [Test]
-    public async Task GetLocalDevelopmentValuesAsync_GetsTheValuesWithApiKeyHeader()
+    public async Task GetConfigurationAsync_WithoutAnEnvironment_GetsTheDefault()
     {
-        _handler.Respond(HttpStatusCode.OK, """{ "values": { "UMBRACO_DEPLOY_API_SECRET": "s3cr3t" } }""");
+        _handler.Respond(HttpStatusCode.OK, Configuration);
 
-        IReadOnlyDictionary<string, string> values = await CreateClient().GetLocalDevelopmentValuesAsync(Credentials, CancellationToken.None);
+        ProjectConfiguration configuration = await CreateClient().GetConfigurationAsync(Credentials, null, CancellationToken.None);
 
-        Assert.That(values, Is.EquivalentTo(new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
+        Assert.That(configuration.EnvironmentAlias, Is.EqualTo("development"));
+        Assert.That(configuration.Variables, Is.EquivalentTo(new Dictionary<string, string>
+        {
+            ["Umbraco__Cloud__Deploy__Settings__ApiKey"] = "s3cr3t-value",
+            ["Umbraco__Licenses__Products__Umbraco.Deploy"] = "UMBRACO-CLOUD",
+        }));
         RecordedRequest request = _handler.Requests.Single();
         Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
-        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/local-development/values"));
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/configuration"));
+        Assert.That(request.Uri.Query, Is.Empty);
         Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
     }
 
     [Test]
-    public void GetLocalDevelopmentValuesAsync_NotFound_ThrowsCloudApiException()
+    public async Task GetConfigurationAsync_WithAnEnvironment_SendsTheAlias()
     {
-        _handler.Respond(HttpStatusCode.NotFound);
+        _handler.Respond(HttpStatusCode.OK, Configuration);
 
-        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetLocalDevelopmentValuesAsync(Credentials, CancellationToken.None))!;
+        await CreateClient().GetConfigurationAsync(Credentials, "flex-1", CancellationToken.None);
+
+        Assert.That(_handler.Requests.Single().Uri.Query, Is.EqualTo("?environmentAlias=flex-1"));
+    }
+
+    [Test]
+    public void GetConfigurationAsync_UnknownEnvironment_ThrowsUsageError()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Environment was not found", "detail": "Project 00000000-0000-0000-0000-000000000001 has no environment with alias nope", "status": 404 }""");
+
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetConfigurationAsync(Credentials, "nope", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud project 00000000-0000-0000-0000-000000000001 has no environment 'nope'."));
+        Assert.That(exception.Hint, Does.Contain("Umbraco Cloud Portal"));
+    }
+
+    [Test]
+    public void GetConfigurationAsync_ProjectNotFound_IsNotReportedAsAnUnknownEnvironment()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Project was not found", "detail": "Could not find project 00000000-0000-0000-0000-000000000001", "status": 404 }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetConfigurationAsync(Credentials, "nope", CancellationToken.None))!;
 
         Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        Assert.That(exception.Message, Does.Contain("local development values"));
+        Assert.That(exception.Message, Does.Not.Contain("nope").And.Contain("Could not find project"));
+        Assert.That(exception.Hint, Does.Contain("Check the project ID"));
+    }
+
+    [Test]
+    public void GetConfigurationAsync_NoMainlineEnvironment_ThrowsCloudApiException()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Environment was not found", "detail": "Project 00000000-0000-0000-0000-000000000001 has no mainline environment", "status": 404 }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetConfigurationAsync(Credentials, null, CancellationToken.None))!;
+
+        Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(exception.Message, Does.Contain("has no mainline environment"));
+        Assert.That(exception.Hint, Does.Contain("--environment"));
+    }
+
+    [Test]
+    public void GetConfigurationAsync_VariableWithoutAName_Throws()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "environmentAlias": "development", "environmentVariables": [ { "name": "", "value": "s3cr3t-value" } ] }""");
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => CreateClient().GetConfigurationAsync(Credentials, null, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Not.Contain("s3cr3t"));
     }
 
     [TestCase(1, 5)]

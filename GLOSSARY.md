@@ -109,6 +109,6 @@ _Avoid_: Baseline key, shared key, restore key
 The Umbraco Cloud credential, scoped to one Cloud project, used to upload Artifacts and start Deployments.
 _Avoid_: ApiKey
 
-**Local development values**:
-The configuration values and secrets of a Cloud project that Umbraco Cloud provides for running it locally, pulled with `umbraco cloud secrets pull` into the repository's gitignored `.env.umbraco`.
-_Avoid_: Local secrets, dev secrets, local config
+**Local development configuration**:
+The configuration values and secrets of a Cloud project that Umbraco Cloud provides for running it locally against one of its environments, pulled with `umbraco cloud configuration pull` into the repository's gitignored `.env.umbraco`.
+_Avoid_: Local secrets, dev secrets, local config, local development values

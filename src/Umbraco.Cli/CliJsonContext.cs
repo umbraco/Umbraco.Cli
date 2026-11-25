@@ -1,7 +1,7 @@
 using System.Text.Json.Serialization;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Init;
-using Umbraco.Cli.Cloud.Secrets;
+using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Deploy.Configuration;
 using Umbraco.Cli.Deploy.Schema;
 
@@ -21,8 +21,8 @@ namespace Umbraco.Cli;
 [JsonSerializable(typeof(DeploymentPage))]
 [JsonSerializable(typeof(InitResult))]
 [JsonSerializable(typeof(CloudInitResult))]
-[JsonSerializable(typeof(SecretsInitResult))]
-[JsonSerializable(typeof(SecretsPullResult))]
+[JsonSerializable(typeof(ConfigurationInitResult))]
+[JsonSerializable(typeof(ConfigurationPullResult))]
 [JsonSerializable(typeof(SchemaDeploymentResult))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {

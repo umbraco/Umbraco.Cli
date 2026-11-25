@@ -1,9 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Authentication;
 using Microsoft.Kiota.Abstractions.Serialization;
@@ -29,9 +27,9 @@ internal sealed class CloudApiClient : ICloudApiClient
     public const string DefaultBaseAddress = "https://api.cloud.umbraco.com/";
 
     /// <summary>
-    /// The path (relative to the project) of the local development values: provisional, as the endpoint isn't available yet (see ADR 0010).
+    /// The title of the problem the configuration endpoint answers with when the project has no environment with the alias asked for.
     /// </summary>
-    public const string LocalDevelopmentValuesPath = "local-development/values";
+    private const string EnvironmentNotFoundTitle = "Environment was not found";
 
     /// <summary>
     /// Gets the base address of the API: the default, or an override that must use HTTPS (HTTP only for localhost), because every request carries the API key.
@@ -261,25 +259,30 @@ internal sealed class CloudApiClient : ICloudApiClient
         return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
     }
 
-    public async Task<IReadOnlyDictionary<string, string>> GetLocalDevelopmentValuesAsync(CloudCredentials credentials, CancellationToken cancellationToken)
+    public async Task<ProjectConfiguration> GetConfigurationAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
-        // Not in the OpenAPI document yet (see ADR 0010), so this request is written by hand
-        Guid projectId = ParseProjectId(credentials);
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"v2/projects/{projectId}/{LocalDevelopmentValuesPath}");
-        request.Headers.Add(ApiKeyHeaderName, credentials.ApiKey);
-        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the local development values", cancellationToken);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-        {
-            _reporter.Verbose($"{request.Method} {request.RequestUri} responded 404 Not Found");
-            throw new CloudApiException(
-                response.StatusCode,
-                "Umbraco Cloud doesn't provide the local development values for this project (404 Not Found).",
-                "Check the project ID; the endpoint for local development values may not be available yet.");
-        }
+        RequestInformation requestInformation = Project(credentials).Configuration.ToGetRequestInformation(config => config.QueryParameters.EnvironmentAlias = environmentAlias);
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the configuration", cancellationToken);
 
-        await ThrowIfFailedAsync(response, cancellationToken);
-        LocalDevelopmentValuesResponse? values = await response.Content.ReadFromJsonAsync(CloudJsonContext.Default.LocalDevelopmentValuesResponse, cancellationToken);
-        return values?.Values ?? throw EmptyResponse(response);
+        // The API answers 404 for an alias the project doesn't have (as well as for an unknown project, or one without a mainline environment)
+        ProjectConfigurationResponseV2 configuration = await ReadAsync(
+            response,
+            ProjectConfigurationResponseV2.CreateFromDiscriminatorValue,
+            cancellationToken,
+            (statusCode, problem) => statusCode != HttpStatusCode.NotFound
+                ? null
+                : environmentAlias is not null && problem?.Title == EnvironmentNotFoundTitle
+                    ? new UsageException(
+                        $"Umbraco Cloud project {credentials.ProjectId} has no environment '{environmentAlias}'.",
+                        "Check the alias of the environment in the Umbraco Cloud Portal.")
+                    : new CloudApiException(
+                        statusCode,
+                        $"Umbraco Cloud responded 404 Not Found{FormatProblem(problem)}.",
+                        environmentAlias is null
+                            ? $"Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable}); a project without a mainline environment needs --environment."
+                            : $"Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable})."));
+        return CloudApiMapping.ToProjectConfiguration(configuration);
     }
 
     /// <summary>
@@ -434,14 +437,21 @@ internal sealed class CloudApiClient : ICloudApiClient
         return request;
     }
 
-    private async Task<T> ReadAsync<T>(HttpResponseMessage response, ParsableFactory<T> factory, CancellationToken cancellationToken)
+    private async Task<T> ReadAsync<T>(
+        HttpResponseMessage response,
+        ParsableFactory<T> factory,
+        CancellationToken cancellationToken,
+        Func<HttpStatusCode, ProblemDetails?, Exception?>? mapError = null)
         where T : IParsable
     {
-        await ThrowIfFailedAsync(response, cancellationToken);
+        await ThrowIfFailedAsync(response, cancellationToken, mapError);
         return await ReadModelAsync(response, factory, cancellationToken) ?? throw EmptyResponse(response);
     }
 
-    private async Task ThrowIfFailedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    /// <param name="response">The response.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="mapError">Gives the exception for a failure the endpoint reports in its own way (the problem is read only once), or <see langword="null" /> for the usual one.</param>
+    private async Task ThrowIfFailedAsync(HttpResponseMessage response, CancellationToken cancellationToken, Func<HttpStatusCode, ProblemDetails?, Exception?>? mapError = null)
     {
         _reporter.Verbose($"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath} responded {(int)response.StatusCode} {response.ReasonPhrase}");
 
@@ -451,6 +461,11 @@ internal sealed class CloudApiClient : ICloudApiClient
         }
 
         ProblemDetails? problem = await TryReadProblemAsync(response, cancellationToken);
+        if (mapError?.Invoke(response.StatusCode, problem) is Exception mapped)
+        {
+            throw mapped;
+        }
+
         throw response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => new CloudApiException(

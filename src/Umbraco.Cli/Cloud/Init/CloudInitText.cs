@@ -43,24 +43,26 @@ internal static class CloudInitText
         }
 
         text.AppendLine(result.Built ? "  Restored and built the project." : "  Restored the project.");
-        if (result.Secrets == "pulled")
+        if (result.Configuration == "pulled")
         {
-            text.AppendLine($"  Pulled the local development values from Umbraco Cloud into {LocalEnvironmentFile.FileName}.");
+            text.AppendLine(result.ConfigurationEnvironment is null
+                ? $"  Pulled the configuration from Umbraco Cloud into {LocalEnvironmentFile.FileName}."
+                : $"  Pulled the configuration from the {result.ConfigurationEnvironment} environment into {LocalEnvironmentFile.FileName}.");
         }
 
         text.AppendLine();
         text.AppendLine("Next steps:");
         int step = 1;
-        if (result.Secrets == "not-configured")
+        if (result.Configuration == "not-configured")
         {
             text.AppendLine($"  {step++}. Save the project's ID and CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
-            text.AppendLine("     and pull the local development values from Umbraco Cloud:");
-            text.AppendLine("       umbraco cloud secrets init");
+            text.AppendLine("     and pull the configuration from Umbraco Cloud:");
+            text.AppendLine("       umbraco cloud configuration init");
         }
-        else if (result.Secrets == "failed")
+        else if (result.Configuration == "failed")
         {
-            text.AppendLine($"  {step++}. Pull the local development values from Umbraco Cloud:");
-            text.AppendLine("       umbraco cloud secrets pull");
+            text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud:");
+            text.AppendLine("       umbraco cloud configuration pull");
         }
 
         text.AppendLine($"  {step++}. Optionally configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret):");
