@@ -1,4 +1,5 @@
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -11,15 +12,17 @@ internal sealed class ShowCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly DeploymentWaiter _waiter;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
 
-    public ShowCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, DeploymentWaiter waiter, IOutput output, IReporter reporter, TimeProvider timeProvider)
+    public ShowCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, DeploymentWaiter waiter, IOutput output, IReporter reporter, TimeProvider timeProvider)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
+        _explainer = explainer;
         _waiter = waiter;
         _output = output;
         _reporter = reporter;
@@ -44,6 +47,12 @@ internal sealed class ShowCommandHandler
         string target = environmentAlias is null ? string.Empty : $" to {environmentAlias}";
         if (deploymentId is null)
         {
+            // Nothing to an alias the project doesn't have is a typo, not an empty history
+            if (string.IsNullOrEmpty(environmentAlias) is false && await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken) is { } explained)
+            {
+                throw explained;
+            }
+
             throw new CliException($"Umbraco Cloud has no deployments{target} for this project.", ExitCodes.Error, "Only deployments started through the CI/CD API are listed.");
         }
 
