@@ -99,6 +99,12 @@ These commands use the [Umbraco Cloud CI/CD API](https://docs.umbraco.com/umbrac
 
 When neither gives the project ID, it's read from `Deploy:Project:Id` in `umbraco-cloud.json` (`umbraco deploy init --project-id` sets it): `--config` points at the file or a folder containing it, and defaults to the uploaded `--path` (at its root for published output, or in the Umbraco project that its `.umbraco` file points at for source code), else to the Umbraco project of the git repository you run the command in (found from the current directory up to the repository root, or as the single project with an `umbraco-cloud.json` below it). So in the repository of your site, the project ID never needs to be given.
 
+`umbraco cloud environments list` lists the environments of the project in promotion order (for example `dev`, `stage`, `live`, then the flexible ones), with the alias that `--environment` takes, whether a deployment can target it, and the latest artifact deployed to it through the CI/CD API. In a pipeline, `-o json` gives the same list:
+
+```sh
+umbraco cloud environments list -o json | jq -r '.environments[] | select(.canTarget) | .alias'
+```
+
 Deploy source code (a Git deployment) or published output (an Artifact deployment) in one step, waiting until the deployment completes or fails:
 
 ```sh

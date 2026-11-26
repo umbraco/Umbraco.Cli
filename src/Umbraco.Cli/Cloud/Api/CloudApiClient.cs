@@ -259,6 +259,15 @@ internal sealed class CloudApiClient : ICloudApiClient
         return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
     }
 
+    public async Task<ProjectEnvironmentList> ListEnvironmentsAsync(CloudCredentials credentials, CancellationToken cancellationToken)
+    {
+        RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the environments", cancellationToken);
+        ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
+        return CloudApiMapping.ToEnvironmentList(environments);
+    }
+
     public async Task<ProjectConfiguration> GetConfigurationAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
         RequestInformation requestInformation = Project(credentials).Configuration.ToGetRequestInformation(config => config.QueryParameters.EnvironmentAlias = environmentAlias);

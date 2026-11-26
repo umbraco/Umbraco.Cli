@@ -530,6 +530,48 @@ public class CloudApiClientTests
             Is.EqualTo("https://api.test/cloud/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000001"));
     }
 
+    [Test]
+    public async Task ListEnvironmentsAsync_MapsTheEnvironments()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "projectId": "00000000-0000-0000-0000-000000000001",
+              "deploymentType": "ArtifactDeployment",
+              "environments": [
+                { "id": "E0000000-0000-0000-0000-000000000001", "alias": "dev", "displayName": "Development", "type": "Mainline", "nextEnvironmentId": "E0000000-0000-0000-0000-000000000002", "canTarget": true, "lastCicdDeployment": null },
+                { "id": "e0000000-0000-0000-0000-000000000003", "alias": "flex1", "displayName": "Feature", "type": "Flexible", "nextEnvironmentId": null, "canTarget": true,
+                  "lastCicdDeployment": { "deploymentId": "d0000000-0000-0000-0000-000000000001", "artifactId": "a-1", "completedUtc": "2026-11-20T10:00:00Z" } },
+                { "type": "Mainline" }
+              ]
+            }
+            """);
+
+        ProjectEnvironmentList list = await CreateClient().ListEnvironmentsAsync(Credentials, CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/environments"));
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
+        Assert.That(list.ProjectId, Is.EqualTo("00000000-0000-0000-0000-000000000001"));
+        Assert.That(list.Environments.Select(environment => environment.Alias), Is.EqualTo(new[] { "dev", "flex1", string.Empty }));
+
+        ProjectEnvironment dev = list.Environments[0];
+        Assert.That(dev.Id, Is.EqualTo("e0000000-0000-0000-0000-000000000001"));
+        Assert.That(dev.DisplayName, Is.EqualTo("Development"));
+        Assert.That(dev.Type, Is.EqualTo(EnvironmentTypes.Mainline));
+        Assert.That(dev.NextEnvironmentId, Is.EqualTo("e0000000-0000-0000-0000-000000000002"));
+        Assert.That(dev.CanTarget, Is.True);
+        Assert.That(dev.LastCicdDeployment, Is.Null);
+
+        ProjectEnvironment flex = list.Environments[1];
+        Assert.That(flex.Type, Is.EqualTo(EnvironmentTypes.Flexible));
+        Assert.That(flex.NextEnvironmentId, Is.Null);
+        Assert.That(flex.LastCicdDeployment!.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(flex.LastCicdDeployment.DeploymentId, Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
+        Assert.That(flex.LastCicdDeployment.CompletedUtc, Is.EqualTo(new DateTimeOffset(2026, 11, 20, 10, 0, 0, TimeSpan.Zero)));
+
+        Assert.That(list.Environments[2].CanTarget, Is.False);
+    }
+
     [TestCase("""{ "projectId": "00000000-0000-0000-0000-000000000001", "deploymentType": "GitDeployment", "environments": [] }""", "GitDeployment")]
     [TestCase("""{ "deploymentType": "ArtifactDeployment", "environments": [] }""", "ArtifactDeployment")]
     [TestCase("""{ "deploymentType": "SomethingNew", "environments": [] }""", null)]

@@ -19,6 +19,7 @@ namespace Umbraco.Cli;
 [JsonSerializable(typeof(ArtifactPage))]
 [JsonSerializable(typeof(DeploymentResponse))]
 [JsonSerializable(typeof(DeploymentPage))]
+[JsonSerializable(typeof(ProjectEnvironmentList))]
 [JsonSerializable(typeof(InitResult))]
 [JsonSerializable(typeof(CloudInitResult))]
 [JsonSerializable(typeof(ConfigurationInitResult))]

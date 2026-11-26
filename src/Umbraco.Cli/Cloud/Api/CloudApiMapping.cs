@@ -46,6 +46,31 @@ internal static class CloudApiMapping
     };
 
     /// <summary>
+    /// Maps a project's Environments, in the order Umbraco Cloud sends them.
+    /// </summary>
+    public static ProjectEnvironmentList ToEnvironmentList(ProjectEnvironmentsResponseV2 response) => new()
+    {
+        ProjectId = response.ProjectId?.ToString(),
+        Environments = [.. (response.Environments ?? []).Select(environment => new ProjectEnvironment
+        {
+            Id = environment.Id?.ToString(),
+            Alias = environment.Alias ?? string.Empty,
+            DisplayName = environment.DisplayName,
+            Type = environment.Type switch
+            {
+                EnvironmentTypeV2.Mainline => EnvironmentTypes.Mainline,
+                EnvironmentTypeV2.Flexible => EnvironmentTypes.Flexible,
+                _ => null,
+            },
+            NextEnvironmentId = environment.NextEnvironmentId?.ToString(),
+            CanTarget = environment.CanTarget ?? false,
+            LastCicdDeployment = environment.LastCicdDeployment is { } last
+                ? new LastCicdDeployment { DeploymentId = last.DeploymentId?.ToString(), ArtifactId = last.ArtifactId, CompletedUtc = last.CompletedUtc }
+                : null,
+        })],
+    };
+
+    /// <summary>
     /// Maps a project's configuration, keeping the variable names as Umbraco Cloud sends them (the last one wins when a name is repeated).
     /// </summary>
     /// <exception cref="CliException">A variable has no name.</exception>

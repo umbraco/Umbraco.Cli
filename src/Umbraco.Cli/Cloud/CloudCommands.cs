@@ -7,7 +7,7 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c> and <c>umbraco cloud configuration</c>).
+/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c>, <c>umbraco cloud environments</c> and <c>umbraco cloud configuration</c>).
 /// </summary>
 internal static class CloudCommands
 {
@@ -24,7 +24,14 @@ internal static class CloudCommands
             CreateArtifactsCommand(services),
         };
 
-        return new Command("cloud", "Work with Umbraco Cloud projects.") { Init.CloudInitCommand.Create(services), Prepare.CloudPrepareCommand.Create(services), deployments, Configuration.ConfigurationCommands.Create(services) };
+        return new Command("cloud", "Work with Umbraco Cloud projects.")
+        {
+            Init.CloudInitCommand.Create(services),
+            Prepare.CloudPrepareCommand.Create(services),
+            Environments.EnvironmentsCommands.Create(services),
+            deployments,
+            Configuration.ConfigurationCommands.Create(services),
+        };
     }
 
     private static Command CreateUploadCommand(Func<IServiceProvider> services)
@@ -260,14 +267,14 @@ internal static class CloudCommands
         return command;
     }
 
-    private static Option<string> CreateProjectIdOption(bool fromPath) => new("--project-id")
+    internal static Option<string> CreateProjectIdOption(bool fromPath) => new("--project-id")
     {
         Description = fromPath
             ? $"The Umbraco Cloud project ID [env: {CloudCredentialsResolver.ProjectIdVariable}] (default: Deploy:Project:Id in the umbraco-cloud.json of --config, --path or the Umbraco project in the repository)."
             : $"The Umbraco Cloud project ID [env: {CloudCredentialsResolver.ProjectIdVariable}] (default: Deploy:Project:Id in the umbraco-cloud.json of --config or the Umbraco project in the repository).",
     };
 
-    private static Option<string> CreateConfigOption(bool fromPath) => new("--config")
+    internal static Option<string> CreateConfigOption(bool fromPath) => new("--config")
     {
         Description = fromPath
             ? "The umbraco-cloud.json to read the project ID from, or a folder containing it (default: the one in --path, else the one of the Umbraco project in the repository)."
