@@ -12,9 +12,6 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
     internal partial class ProjectDeploymentStartRequestBody : IParsable
     #pragma warning restore CS1591
     {
-        /// <summary>DEPRECATED: Use project-level deployment settings instead. Enables the possibility to run a deployment with any environment as target (also staging or live) - Optional</summary>
-        [Obsolete("")]
-        public bool? AllowAnyTarget { get; set; }
         /// <summary>Identifier of the artifact to deploy. This must reference an existing, previously built artifact.</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -77,7 +74,6 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
         {
             return new Dictionary<string, Action<IParseNode>>
             {
-                { "allowAnyTarget", n => { AllowAnyTarget = n.GetBoolValue(); } },
                 { "artifactId", n => { ArtifactId = n.GetStringValue(); } },
                 { "commitMessage", n => { CommitMessage = n.GetStringValue(); } },
                 { "deployToSlot", n => { DeployToSlot = n.GetBoolValue(); } },
@@ -97,7 +93,6 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
         public virtual void Serialize(ISerializationWriter writer)
         {
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
-            writer.WriteBoolValue("allowAnyTarget", AllowAnyTarget);
             writer.WriteStringValue("artifactId", ArtifactId);
             writer.WriteStringValue("commitMessage", CommitMessage);
             writer.WriteBoolValue("deployToSlot", DeployToSlot);

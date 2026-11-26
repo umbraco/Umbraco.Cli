@@ -651,7 +651,7 @@
           "Public"
         ],
         "summary": "Creates a new deployment to project left most environment or flexible environment",
-        "description": "Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned. If there is a deployment in progress for the project, a 409 Conflict will be returned. The 409 names the deployment blocking the environment and whether it is in progress or awaiting a swap; swap or reject it first. NOTE: The 'allowAnyTarget' request parameter is deprecated - configure this at the project level using deployment settings instead.",
+        "description": "Creates a new deployment to project left most environment or flexible environment. Deployment is created and identifier is returned to caller. Deployment information will be populated with additional information before being able to start. If there is no environment with provided target environment alias, a 400 Bad Request will be returned. If the specified environment is not the leftmost or flexible environment, a 400 Bad Request will be returned, unless AllowAnyTarget is enabled in the project's deployment settings. If there is a deployment in progress for the project, a 409 Conflict will be returned. The 409 names the deployment blocking the environment and whether it is in progress or awaiting a swap; swap or reject it first.",
         "operationId": "StartProjectDeploymentEndpoint",
         "parameters": [
           {
@@ -2718,6 +2718,65 @@
         },
         "additionalProperties": false
       },
+      "DeploymentSlotDeploymentV2": {
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "artifactId": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeploymentSlotStateV2"
+          },
+          "createdUtc": {
+            "type": "string",
+            "description": "When the deployment was created, including any time it was queued before it went to the slot.",
+            "format": "date-time"
+          },
+          "swapExpiresUtc": {
+            "type": "string",
+            "description": "When the deployment expires if it is not swapped. Null while it is still warming up.",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false,
+        "description": "The deployment warming up or waiting in the deployment slot. Null when no deployment is in the slot: once a deployment is swapped, rejected or expired, see the deployment itself for its outcome.",
+        "nullable": true
+      },
+      "DeploymentSlotStateV2": {
+        "enum": [
+          "WarmingUp",
+          "AwaitingSwap",
+          "Swapping"
+        ],
+        "type": "string",
+        "description": "'WarmingUp': the deployment is being deployed to and warmed up in the slot. 'AwaitingSwap': it is ready and waits to be swapped or rejected. 'Swapping': a swap into production has been requested and is underway."
+      },
+      "DeploymentSlotV2": {
+        "type": "object",
+        "properties": {
+          "slotName": {
+            "type": "string",
+            "nullable": true
+          },
+          "previewUrl": {
+            "type": "string",
+            "description": "URL of the site running in the deployment slot.",
+            "nullable": true
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/DeploymentSlotDeploymentV2"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The environment's deployment slot, where a deployment started with deployToSlot warms up before it is swapped into production. Null when the environment has no deployment slot enabled, when the project uses git deployments, or when the slot could not be read.",
+        "nullable": true
+      },
       "DeploymentState": {
         "enum": [
           "Created",
@@ -3066,12 +3125,6 @@
             "description": "Set to skip the versions check operation - Optional",
             "nullable": true
           },
-          "allowAnyTarget": {
-            "type": "boolean",
-            "description": "DEPRECATED: Use project-level deployment settings instead. Enables the possibility to run a deployment with any environment as target (also staging or live) - Optional",
-            "nullable": true,
-            "deprecated": true
-          },
           "skipPreserveUmbracoCloudJson": {
             "type": "boolean",
             "description": "Set to true to allow the incoming umbraco-cloud.json to be deployed - Optional",
@@ -3142,6 +3195,9 @@
           },
           "lastCicdDeployment": {
             "$ref": "#/components/schemas/LastCicdDeploymentV2"
+          },
+          "deploymentSlot": {
+            "$ref": "#/components/schemas/DeploymentSlotV2"
           }
         },
         "additionalProperties": false
