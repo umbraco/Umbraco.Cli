@@ -433,6 +433,19 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
+    public async Task Pull_FileSavedForAnotherProjectWithAnEnvironment_KeepsThatErrorWithoutAskingUmbracoCloud()
+    {
+        // A failure before the configuration is requested says nothing about the alias
+        WriteSavedFile("00000000-0000-0000-0000-000000000012", "other-key");
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-e", "stage");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("00000000-0000-0000-0000-000000000012").And.Not.Contain("has no environment"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
     public async Task InitAndPull_FileTrackedByGit_RefuseToWriteSecretsIntoIt()
     {
         File.WriteAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName), "COMMITTED=1\n");

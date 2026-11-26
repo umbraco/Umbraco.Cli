@@ -22,8 +22,9 @@ internal sealed class EnvironmentAliasExplainer
     }
 
     /// <summary>
-    /// Gets a value indicating whether an API error with this status code may be caused by the alias: a client error that isn't about the credentials,
-    /// or a conflict (which is about an Environment that exists).
+    /// Gets a value indicating whether an API error with this status code may be caused by the alias: a client error that isn't about the credentials
+    /// or a conflict. Starting a Deployment answers 409 about an Environment that exists; swap and reject, which also answer 409 when nothing awaits a swap,
+    /// check a conflict themselves.
     /// </summary>
     public static bool MayBeTheAlias(HttpStatusCode statusCode)
         => (int)statusCode is >= 400 and < 500 && statusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Conflict);

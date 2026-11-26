@@ -72,24 +72,24 @@ internal sealed class SlotDecisionCommandHandler
                 throw;
             }
 
+            // A guard to another environment than --environment may mean the alias is the typo
+            if (IsToAnotherEnvironment(guarded, settings.Environment))
+            {
+                throw await ExplainAliasAsync(credentials, settings.Environment, conflict, cancellationToken);
+            }
+
             bool swapUnderway = DeploymentStates.IsAwaitingSwap(guarded.DeploymentState) && guarded.SwapRequested;
-            if ((guarded.IsTerminal is false && swapUnderway is false)
-                || ReachedTheSlot(guarded) is false
-                || IsToAnotherEnvironment(guarded, settings.Environment))
+            if ((guarded.IsTerminal is false && swapUnderway is false) || ReachedTheSlot(guarded) is false)
             {
                 throw;
             }
 
             deployment = guarded;
         }
-        catch (CloudApiException exception) when (EnvironmentAliasExplainer.MayBeTheAlias(exception.StatusCode))
+        catch (CloudApiException exception) when (EnvironmentAliasExplainer.MayBeTheAlias(exception.StatusCode) || exception.StatusCode == HttpStatusCode.Conflict)
         {
-            if (await _explainer.ExplainAsync(credentials, settings.Environment, deploying: false, cancellationToken) is { } explained)
-            {
-                throw explained;
-            }
-
-            throw;
+            // The API also answers 409 when nothing awaits a swap on the environment, which is what an alias it doesn't have looks like
+            throw await ExplainAliasAsync(credentials, settings.Environment, exception, cancellationToken);
         }
 
         DeploymentOutcome expected = decision == SlotDecision.Swap ? DeploymentOutcome.Swapped : DeploymentOutcome.Rejected;
@@ -137,6 +137,12 @@ internal sealed class SlotDecisionCommandHandler
 
         return deployment;
     }
+
+    /// <summary>
+    /// Gets the error that says the project has no Environment with the alias, when that's the case; otherwise the API's error.
+    /// </summary>
+    private async Task<CliException> ExplainAliasAsync(CloudCredentials credentials, string environmentAlias, CloudApiException error, CancellationToken cancellationToken)
+        => await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken) ?? (CliException)error;
 
     private async Task<DeploymentResponse?> TryGetDeploymentAsync(CloudCredentials credentials, string deploymentId, CancellationToken cancellationToken)
     {
