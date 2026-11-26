@@ -55,13 +55,22 @@
   </Target>
 
   <!--
-    A pull request build pushed to the pre-release feed gets its own package version, computed in devops/azure-pipelines.yml.
-    It's set after Nerdbank.GitVersioning, which would otherwise overwrite a PackageVersion given on the command line.
+    A pull request build in Azure Pipelines gets its own version, such as 0.1.1-alpha.0.pr.5.48213: the 0 sorts it below every develop build,
+    so it's never picked as the newest pre-release, and the build ID sorts the builds of one pull request. The pull request number and build ID
+    come from the pipeline's environment variables, and other builds keep Nerdbank.GitVersioning's version.
+    It's applied to the build as well as the package, so the version the tool shows is the package version with the commit ID (such as
+    0.1.1-alpha.0.pr.5.48213+a0a9017). It's set after Nerdbank.GitVersioning, which would otherwise overwrite these properties.
   -->
-  <Target Name="UsePullRequestPackageVersion" AfterTargets="GetBuildVersion" Condition="'$(PullRequestPackageVersion)' != ''">
+  <Target Name="UsePullRequestVersion" AfterTargets="GetBuildVersion" Condition="'$(BUILD_REASON)' == 'PullRequest' and '$(SYSTEM_PULLREQUEST_PULLREQUESTNUMBER)' != '' and '$(BUILD_BUILDID)' != ''">
     <PropertyGroup>
-      <PackageVersion>$(PullRequestPackageVersion)</PackageVersion>
+      <!-- The label of the prerelease version (such as alpha in -alpha.43), followed by 0 -->
+      <_PullRequestVersionLabel>0.pr</_PullRequestVersionLabel>
+      <_PullRequestVersionLabel Condition="'$(PrereleaseVersion)' != ''">$([System.Text.RegularExpressions.Regex]::Match('$(PrereleaseVersion)', '[^.-]+')).0.pr</_PullRequestVersionLabel>
+      <PullRequestVersion>$(BuildVersion3Components)-$(_PullRequestVersionLabel).$(SYSTEM_PULLREQUEST_PULLREQUESTNUMBER).$(BUILD_BUILDID)</PullRequestVersion>
+      <PackageVersion>$(PullRequestVersion)</PackageVersion>
+      <AssemblyInformationalVersion>$(PullRequestVersion)$(SemVerBuildSuffix)</AssemblyInformationalVersion>
     </PropertyGroup>
+    <Message Importance="high" Text="Versioning the pull request build as $(PullRequestVersion)" />
   </Target>
 
   <!-- The Product catalogue used by umbraco cloud init and umbraco cloud prepare, and the Cloud scaffold files used by umbraco cloud init -->

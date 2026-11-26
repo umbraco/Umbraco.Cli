@@ -127,24 +127,9 @@ stages:
             displayName: Check release version
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
 
-          # Pack (a pull request build gets a version with the pull request number, such as 0.1.1-alpha.0.pr.5.48213: the 0 sorts it below
-          # every develop build, so it's never picked as the newest pre-release, and the build ID sorts the pushes of one pull request)
-          - script: |
-              set -euo pipefail
-              version_options=()
-              if [ "$BUILD_REASON" = "PullRequest" ]; then
-                core="${NBGV_NUGETPACKAGEVERSION%%-*}"
-                prerelease="${NBGV_PRERELEASEVERSION#-}"
-                label=0.pr
-                if [ -n "$prerelease" ]; then
-                  label="${prerelease%%.*}.0.pr"
-                fi
-                version="$core-$label.$SYSTEM_PULLREQUEST_PULLREQUESTNUMBER.$BUILD_BUILDID"
-                echo "Packing the pull request build as $version"
-                # Applied after Nerdbank.GitVersioning by the UsePullRequestPackageVersion target in Umbraco.Cli.csproj
-                version_options=("-p:PullRequestPackageVersion=$version")
-              fi
-              dotnet pack $(ProjectFile) --configuration $(buildConfiguration) --no-build --output $(Build.ArtifactStagingDirectory)/nupkg "${version_options[@]}"
+          # Pack (a pull request build gets a version with the pull request number, such as 0.1.1-alpha.0.pr.5.48213, from the
+          # UsePullRequestVersion target in Umbraco.Cli.csproj: it's applied by dotnet build too, so umbraco --version shows the same version)
+          - script: dotnet pack $(ProjectFile) --configuration $(buildConfiguration) --no-build --output $(Build.ArtifactStagingDirectory)/nupkg
             displayName: Run dotnet pack
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
