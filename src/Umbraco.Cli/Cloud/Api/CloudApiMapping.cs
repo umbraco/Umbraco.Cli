@@ -67,6 +67,23 @@ internal static class CloudApiMapping
             LastCicdDeployment = environment.LastCicdDeployment is { } last
                 ? new LastCicdDeployment { DeploymentId = last.DeploymentId?.ToString(), ArtifactId = last.ArtifactId, CompletedUtc = last.CompletedUtc }
                 : null,
+            DeploymentSlot = environment.DeploymentSlot is { } slot
+                ? new DeploymentSlot
+                {
+                    SlotName = slot.SlotName,
+                    PreviewUrl = slot.PreviewUrl,
+                    Deployment = slot.Deployment is { } deployment
+                        ? new DeploymentSlotDeployment
+                        {
+                            DeploymentId = deployment.DeploymentId?.ToString(),
+                            ArtifactId = deployment.ArtifactId,
+                            State = deployment.State?.ToString(),
+                            CreatedUtc = deployment.CreatedUtc,
+                            SwapExpiresUtc = deployment.SwapExpiresUtc,
+                        }
+                        : null,
+                }
+                : null,
         })],
     };
 

@@ -44,6 +44,52 @@ internal sealed record ProjectEnvironment
     /// The latest completed Deployment to this Environment through the CI/CD API (not necessarily what it runs now), or <see langword="null" /> when there's none.
     /// </summary>
     public LastCicdDeployment? LastCicdDeployment { get; set; }
+
+    /// <summary>
+    /// The Environment's deployment slot, where a Deployment with <c>--slot</c> warms up before it's swapped into production; <see langword="null" /> when it has none,
+    /// when the project uses Git deployments, or when Umbraco Cloud couldn't read it.
+    /// </summary>
+    public DeploymentSlot? DeploymentSlot { get; set; }
+}
+
+/// <summary>
+/// The deployment slot of an Environment.
+/// </summary>
+internal sealed record DeploymentSlot
+{
+    public string? SlotName { get; set; }
+
+    /// <summary>
+    /// The URL of the site running in the slot.
+    /// </summary>
+    public string? PreviewUrl { get; set; }
+
+    /// <summary>
+    /// The Deployment warming up or waiting in the slot; <see langword="null" /> when the slot is empty.
+    /// </summary>
+    public DeploymentSlotDeployment? Deployment { get; set; }
+}
+
+/// <summary>
+/// The Deployment warming up or waiting in a deployment slot.
+/// </summary>
+internal sealed record DeploymentSlotDeployment
+{
+    public string? DeploymentId { get; set; }
+
+    public string? ArtifactId { get; set; }
+
+    /// <summary>
+    /// <c>WarmingUp</c>, <c>AwaitingSwap</c> or <c>Swapping</c>; <see langword="null" /> when Umbraco Cloud doesn't say.
+    /// </summary>
+    public string? State { get; set; }
+
+    public DateTimeOffset? CreatedUtc { get; set; }
+
+    /// <summary>
+    /// When the Deployment expires if it isn't swapped; <see langword="null" /> while it's still warming up.
+    /// </summary>
+    public DateTimeOffset? SwapExpiresUtc { get; set; }
 }
 
 /// <summary>

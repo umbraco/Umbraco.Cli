@@ -67,6 +67,60 @@ public class EnvironmentsCommandsTests
         Assert.That(lines[2], Does.StartWith("stage ").And.Contains("Staging").And.Contains("no").And.EndWith("-"));
         Assert.That(lines[3], Does.StartWith("live ").And.Contains("Live").And.Contains("no"));
         Assert.That(lines[4], Does.StartWith("flex1 ").And.Contains("Feature").And.Contains("Flexible").And.Contains("yes"));
+
+        // No environment has a deployment slot (or Umbraco Cloud doesn't say), so there's no column of dashes
+        Assert.That(lines[0], Does.Not.Contain("Slot"));
+    }
+
+    [Test]
+    public async Task List_DeploymentSlots_ShowWhatIsInThem()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "environments": [
+                { "id": "e0000000-0000-0000-0000-000000000001", "alias": "dev", "type": "Mainline", "nextEnvironmentId": "e0000000-0000-0000-0000-000000000002", "canTarget": true,
+                  "deploymentSlot": { "slotName": "warmup", "previewUrl": "https://dev-warmup.example.com", "deployment": null } },
+                { "id": "e0000000-0000-0000-0000-000000000002", "alias": "stage", "type": "Mainline", "nextEnvironmentId": "e0000000-0000-0000-0000-000000000003", "canTarget": true,
+                  "deploymentSlot": { "slotName": "warmup", "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000002", "state": "WarmingUp", "createdUtc": "2026-11-26T10:00:00Z" } } },
+                { "id": "e0000000-0000-0000-0000-000000000003", "alias": "live", "type": "Mainline", "nextEnvironmentId": null, "canTarget": true,
+                  "deploymentSlot": { "slotName": "warmup", "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000001", "state": "AwaitingSwap",
+                    "createdUtc": "2026-11-26T10:00:00Z", "swapExpiresUtc": "2026-11-26T12:00:00Z" } } },
+                { "id": "e0000000-0000-0000-0000-000000000004", "alias": "flex1", "type": "Flexible", "canTarget": true, "deploymentSlot": null }
+              ]
+            }
+            """);
+
+        CliResult result = await RunAsync("cloud", "environments", "list");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        string[] lines = result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n');
+        Assert.That(lines[0], Does.Contain("Slot"));
+        Assert.That(lines[1], Does.StartWith("dev ").And.Contains("empty"));
+        Assert.That(lines[2], Does.StartWith("stage ").And.Contains("WarmingUp"));
+        Assert.That(lines[3], Does.StartWith("live ").And.Contains("AwaitingSwap (expires 26-11-2026 12:00)"));
+        Assert.That(lines[4], Does.StartWith("flex1 ").And.Not.Contains("empty"));
+    }
+
+    [Test]
+    public async Task List_Json_IncludesTheDeploymentSlot()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "environments": [
+                { "alias": "live", "type": "Mainline", "canTarget": true,
+                  "deploymentSlot": { "slotName": "warmup", "previewUrl": "https://live-warmup.example.com",
+                    "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000001", "state": "AwaitingSwap", "createdUtc": "2026-11-26T10:00:00Z", "swapExpiresUtc": "2026-11-26T12:00:00Z" } } }
+              ]
+            }
+            """);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode slot = JsonNode.Parse(result.Stdout)!["environments"]![0]!["deploymentSlot"]!;
+        Assert.That(slot["previewUrl"]!.GetValue<string>(), Is.EqualTo("https://live-warmup.example.com"));
+        Assert.That(slot["deployment"]!["state"]!.GetValue<string>(), Is.EqualTo("AwaitingSwap"));
+        Assert.That(slot["deployment"]!["deploymentId"]!.GetValue<string>(), Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
     }
 
     [Test]

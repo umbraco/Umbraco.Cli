@@ -570,6 +570,38 @@ public class CloudApiClientTests
         Assert.That(flex.LastCicdDeployment.CompletedUtc, Is.EqualTo(new DateTimeOffset(2026, 11, 20, 10, 0, 0, TimeSpan.Zero)));
 
         Assert.That(list.Environments[2].CanTarget, Is.False);
+        Assert.That(list.Environments.Select(environment => environment.DeploymentSlot), Is.All.Null);
+    }
+
+    [Test]
+    public async Task ListEnvironmentsAsync_MapsTheDeploymentSlot()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            {
+              "environments": [
+                { "alias": "live", "type": "Mainline", "canTarget": true,
+                  "deploymentSlot": { "slotName": "warmup", "previewUrl": "https://live-warmup.example.com",
+                    "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000001", "artifactId": "a-1", "state": "AwaitingSwap",
+                      "createdUtc": "2026-11-26T10:00:00Z", "swapExpiresUtc": "2026-11-26T12:00:00Z" } } },
+                { "alias": "dev", "type": "Mainline", "canTarget": true, "deploymentSlot": { "slotName": "warmup", "previewUrl": null, "deployment": null } }
+              ]
+            }
+            """);
+
+        ProjectEnvironmentList list = await CreateClient().ListEnvironmentsAsync(Credentials, CancellationToken.None);
+
+        DeploymentSlot live = list.Environments[0].DeploymentSlot!;
+        Assert.That(live.SlotName, Is.EqualTo("warmup"));
+        Assert.That(live.PreviewUrl, Is.EqualTo("https://live-warmup.example.com"));
+        Assert.That(live.Deployment!.DeploymentId, Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
+        Assert.That(live.Deployment.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(live.Deployment.State, Is.EqualTo("AwaitingSwap"));
+        Assert.That(live.Deployment.CreatedUtc, Is.EqualTo(new DateTimeOffset(2026, 11, 26, 10, 0, 0, TimeSpan.Zero)));
+        Assert.That(live.Deployment.SwapExpiresUtc, Is.EqualTo(new DateTimeOffset(2026, 11, 26, 12, 0, 0, TimeSpan.Zero)));
+
+        DeploymentSlot dev = list.Environments[1].DeploymentSlot!;
+        Assert.That(dev.Deployment, Is.Null);
+        Assert.That(dev.PreviewUrl, Is.Null);
     }
 
     [TestCase("""{ "projectId": "00000000-0000-0000-0000-000000000001", "deploymentType": "GitDeployment", "environments": [] }""", "GitDeployment")]
