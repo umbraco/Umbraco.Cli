@@ -107,13 +107,18 @@ public class SlotDecisionCommandsTests
     [Test]
     public async Task Swap_NoDeployments_SendsNothing()
     {
-        _handler.Respond(HttpStatusCode.OK, """{ "data": [] }""");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [] }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
 
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
         Assert.That(result.Stderr, Does.Contain("No deployment awaits a swap on live."));
-        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+
+        // Only the environments are looked up (to check the alias); nothing is swapped
+        Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Does.EndWith("/environments"));
     }
 
     [Test]
@@ -399,6 +404,47 @@ public class SlotDecisionCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Swap_UnknownEnvironment_ListsTheAliases()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [] }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "test", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("The available aliases are: dev, live."));
+    }
+
+    [Test]
+    public async Task Reject_UnknownEnvironment_ListsTheAliases()
+    {
+        _handler
+            .Respond(HttpStatusCode.NotFound, """{ "title": "Not Found" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "test", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'"));
+        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/environments"));
+    }
+
+    [Test]
+    public async Task Swap_UntargetableEnvironment_IsNotAnError()
+    {
+        // A deployment can't target live, but a swap on live is what the slot is for, so the API's error stands
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Nothing to swap" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--deployment-id", DeploymentId, "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Nothing to swap").And.Not.Contain("can't be deployed to"));
     }
 
     private static string Deployment(string state, bool swapRequested = false, string extra = "")

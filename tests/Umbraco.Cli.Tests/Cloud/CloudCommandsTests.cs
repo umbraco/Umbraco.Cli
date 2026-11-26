@@ -348,6 +348,7 @@ public class CloudCommandsTests
         Assert.That(body["commitMessage"]!.GetValue<string>(), Is.EqualTo("Add the header"));
         Assert.That(body["noBuildAndRestore"]!.GetValue<bool>(), Is.True);
         Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000001"));
+        Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Has.None.EndsWith("/environments"));
     }
 
     [Test]
@@ -791,6 +792,75 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
         Assert.That(result.Stderr, Does.Contain("A deployment is in progress"));
+    }
+
+    [Test]
+    public async Task Deploy_UnknownEnvironment_ListsTheAliases()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "The target environment was not found." }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "test", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("The available aliases are: dev, live."));
+        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/environments"));
+    }
+
+    [Test]
+    public async Task Deploy_UntargetableEnvironment_ListsTheTargetableOnes()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "The environment can't be targeted." }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("can't be deployed to").And.Contain("Deploy to one of: dev."));
+    }
+
+    [Test]
+    public async Task Deploy_File_UnknownEnvironment_SaysTheArtifactWasUploaded()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+            .Respond(HttpStatusCode.NotFound, """{ "title": "Not Found" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "-e", "test", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("Artifact a-9 was uploaded; retry with --artifact-id a-9."));
+    }
+
+    [Test]
+    public async Task Deploy_ValidEnvironment_KeepsTheApiError()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Artifact not found" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "dev", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Artifact not found").And.Not.Contain("available aliases"));
+    }
+
+    [Test]
+    public async Task Deploy_EnvironmentsLookupFails_KeepsTheApiError()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Bad alias" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.Malformed);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "test", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Bad alias"));
     }
 
     [Test]

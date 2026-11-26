@@ -1,5 +1,6 @@
 using System.Text;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -12,13 +13,15 @@ internal sealed class ConfigurationPullCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly LocalConfigurationPuller _puller;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public ConfigurationPullCommandHandler(IEnvironment environment, LocalConfigurationPuller puller, IOutput output, IReporter reporter)
+    public ConfigurationPullCommandHandler(IEnvironment environment, LocalConfigurationPuller puller, EnvironmentAliasExplainer explainer, IOutput output, IReporter reporter)
     {
         _environment = environment;
         _puller = puller;
+        _explainer = explainer;
         _output = output;
         _reporter = reporter;
     }
@@ -28,7 +31,21 @@ internal sealed class ConfigurationPullCommandHandler
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(projectId, _environment);
 
         _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-        ConfigurationPullResult result = await _puller.PullAsync(credentials, environmentAlias, _environment.CurrentDirectory, cancellationToken);
+        ConfigurationPullResult result;
+        try
+        {
+            result = await _puller.PullAsync(credentials, environmentAlias, _environment.CurrentDirectory, cancellationToken);
+        }
+        catch (CliException exception) when (environmentAlias is not null && exception.ExitCode != ExitCodes.AuthenticationFailed)
+        {
+            // Only now are the environments looked up, to name the available aliases when the alias is what's wrong
+            if (await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken) is { } explained)
+            {
+                throw explained;
+            }
+
+            throw;
+        }
         _output.Write(result, CliJsonContext.Default.ConfigurationPullResult, _ => FormatText(result));
         return ExitCodes.Success;
     }

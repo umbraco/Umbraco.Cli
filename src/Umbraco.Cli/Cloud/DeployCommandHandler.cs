@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
@@ -25,6 +26,7 @@ internal sealed class DeployCommandHandler
     private readonly ICloudApiClient _cloudApiClient;
     private readonly ArtifactUploader _uploader;
     private readonly DeploymentWaiter _waiter;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly IGit _git;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
@@ -35,6 +37,7 @@ internal sealed class DeployCommandHandler
         ICloudApiClient cloudApiClient,
         ArtifactUploader uploader,
         DeploymentWaiter waiter,
+        EnvironmentAliasExplainer explainer,
         IGit git,
         IOutput output,
         IReporter reporter,
@@ -44,6 +47,7 @@ internal sealed class DeployCommandHandler
         _cloudApiClient = cloudApiClient;
         _uploader = uploader;
         _waiter = waiter;
+        _explainer = explainer;
         _git = git;
         _output = output;
         _reporter = reporter;
@@ -100,6 +104,17 @@ internal sealed class DeployCommandHandler
         catch (CloudApiException exception) when (exception.StatusCode == HttpStatusCode.Conflict)
         {
             throw await ExplainConflictAsync(credentials, settings.Environment, exception, cancellationToken);
+        }
+        catch (CloudApiException exception) when (EnvironmentAliasExplainer.MayBeTheAlias(exception.StatusCode))
+        {
+            // Only now are the environments looked up, to say when the alias is what's wrong
+            string? retry = uploadedArtifactId is null ? null : $"Artifact {uploadedArtifactId} was uploaded; retry with --artifact-id {uploadedArtifactId}.";
+            if (await _explainer.ExplainAsync(credentials, settings.Environment, deploying: true, cancellationToken, retry) is { } explained)
+            {
+                throw explained;
+            }
+
+            throw;
         }
 
         _reporter.Info($"Deployment {deployment.DeploymentId} to {settings.Environment} started.");

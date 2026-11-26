@@ -163,13 +163,28 @@ public class ConfigurationCommandsTests
     [Test]
     public async Task Pull_UnknownEnvironment_FailsWithoutWritingAFile()
     {
-        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Environment was not found", "detail": "Project 00000000-0000-0000-0000-000000000001 has no environment with alias nope", "status": 404 }""");
+        _handler
+            .Respond(HttpStatusCode.NotFound, """{ "title": "Environment was not found", "detail": "Project 00000000-0000-0000-0000-000000000001 has no environment with alias nope", "status": 404 }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
 
         CliResult result = await RunAsync("cloud", "configuration", "pull", "-e", "nope");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("has no environment 'nope'"));
+        Assert.That(result.Stderr, Does.Contain("has no environment 'nope'").And.Contain("The available aliases are: dev, live."));
         Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.False);
+    }
+
+    [Test]
+    public async Task Pull_UnknownEnvironment_EnvironmentsLookupFails_KeepsTheMessage()
+    {
+        _handler
+            .Respond(HttpStatusCode.NotFound, """{ "title": "Environment was not found", "status": 404 }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.Malformed);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-e", "nope");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'nope'").And.Contain("Check the alias of the environment in the Umbraco Cloud Portal."));
     }
 
     [Test]

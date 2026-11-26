@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -14,6 +15,7 @@ internal sealed class SlotDecisionCommandHandler
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly DeploymentWaiter _waiter;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
@@ -22,6 +24,7 @@ internal sealed class SlotDecisionCommandHandler
         IEnvironment environment,
         ICloudApiClient cloudApiClient,
         DeploymentWaiter waiter,
+        EnvironmentAliasExplainer explainer,
         IOutput output,
         IReporter reporter,
         TimeProvider timeProvider)
@@ -29,6 +32,7 @@ internal sealed class SlotDecisionCommandHandler
         _environment = environment;
         _cloudApiClient = cloudApiClient;
         _waiter = waiter;
+        _explainer = explainer;
         _output = output;
         _reporter = reporter;
         _timeProvider = timeProvider;
@@ -78,6 +82,15 @@ internal sealed class SlotDecisionCommandHandler
 
             deployment = guarded;
         }
+        catch (CloudApiException exception) when (EnvironmentAliasExplainer.MayBeTheAlias(exception.StatusCode))
+        {
+            if (await _explainer.ExplainAsync(credentials, settings.Environment, deploying: false, cancellationToken) is { } explained)
+            {
+                throw explained;
+            }
+
+            throw;
+        }
 
         DeploymentOutcome expected = decision == SlotDecision.Swap ? DeploymentOutcome.Swapped : DeploymentOutcome.Rejected;
         if (deployment.IsTerminal is false)
@@ -108,7 +121,8 @@ internal sealed class SlotDecisionCommandHandler
     private async Task<DeploymentResponse> GetDeploymentAwaitingASwapAsync(CloudCredentials credentials, string environmentAlias, CancellationToken cancellationToken)
     {
         string deploymentId = await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: true, cancellationToken)
-            ?? throw new CliException($"No deployment awaits a swap on {environmentAlias}.");
+            ?? throw (await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken)
+                ?? new CliException($"No deployment awaits a swap on {environmentAlias}."));
 
         DeploymentResponse deployment = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
         if (IsToAnotherEnvironment(deployment, environmentAlias))
