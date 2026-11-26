@@ -260,13 +260,32 @@ public class SlotDecisionCommandsTests
     {
         _handler
             .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
-            .Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "dev", "deploymentState": "AwaitingSwap" }""");
+            .Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "dev", "deploymentState": "AwaitingSwap" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
 
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"Deployment {DeploymentId} is to dev, not live."));
-        Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+
+        // live exists, so only the environments are looked up; nothing is swapped
+        Assert.That(_handler.Requests, Has.Count.EqualTo(3));
+        Assert.That(_handler.Requests[2].Uri.AbsolutePath, Does.EndWith("/environments"));
+    }
+
+    [Test]
+    public async Task Swap_TheLatestDeploymentIsToAnotherEnvironment_RenamedAlias_ListsTheAliases()
+    {
+        // After a rename, the deployments listed for the old alias carry the new one
+        _handler
+            .Respond(HttpStatusCode.OK, $$"""{ "data": [{ "id": "{{DeploymentId}}" }] }""")
+            .Respond(HttpStatusCode.OK, $$"""{ "deploymentId": "{{DeploymentId}}", "environmentAlias": "live", "deploymentState": "AwaitingSwap" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "production", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'production'").And.Contain("The available aliases are: dev, live."));
     }
 
     [Test]

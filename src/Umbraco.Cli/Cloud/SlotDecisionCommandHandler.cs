@@ -127,7 +127,9 @@ internal sealed class SlotDecisionCommandHandler
         DeploymentResponse deployment = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
         if (IsToAnotherEnvironment(deployment, environmentAlias))
         {
-            throw new CliException($"Deployment {deployment.DeploymentId} is to {deployment.EnvironmentAlias}, not {environmentAlias}.");
+            // As in a guarded conflict: after a rename, the deployments listed for the old alias carry the new one
+            throw await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken)
+                ?? new CliException($"Deployment {deployment.DeploymentId} is to {deployment.EnvironmentAlias}, not {environmentAlias}.");
         }
 
         if (deployment.IsAwaitingSwap is false)

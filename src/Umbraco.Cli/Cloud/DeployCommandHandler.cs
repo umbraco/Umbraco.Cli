@@ -111,6 +111,8 @@ internal sealed class DeployCommandHandler
             string? retry = uploadedArtifactId is null ? null : $"Artifact {uploadedArtifactId} was uploaded; retry with --artifact-id {uploadedArtifactId}.";
             if (await _explainer.ExplainAsync(credentials, settings.Environment, deploying: true, cancellationToken, retry) is { } explained)
             {
+                // The explanation replaces the API's error, which --verbose keeps in case the alias wasn't the whole story
+                _reporter.Verbose(exception.Message);
                 throw explained;
             }
 

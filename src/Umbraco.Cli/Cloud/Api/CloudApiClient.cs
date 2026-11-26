@@ -251,22 +251,10 @@ internal sealed class CloudApiClient : ICloudApiClient
     }
 
     public async Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken)
-    {
-        RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
-        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the environments", cancellationToken);
-        ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
-        return CloudApiMapping.ToDeploymentType(environments.DeploymentType);
-    }
+        => CloudApiMapping.ToDeploymentType((await GetEnvironmentsAsync(credentials, cancellationToken)).DeploymentType);
 
     public async Task<ProjectEnvironmentList> ListEnvironmentsAsync(CloudCredentials credentials, CancellationToken cancellationToken)
-    {
-        RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
-        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the environments", cancellationToken);
-        ProjectEnvironmentsResponseV2 environments = await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
-        return CloudApiMapping.ToEnvironmentList(environments);
-    }
+        => CloudApiMapping.ToEnvironmentList(await GetEnvironmentsAsync(credentials, cancellationToken));
 
     public async Task<ProjectConfiguration> GetConfigurationAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
@@ -292,6 +280,17 @@ internal sealed class CloudApiClient : ICloudApiClient
                             ? $"Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable}); a project without a mainline environment needs --environment."
                             : $"Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable})."));
         return CloudApiMapping.ToProjectConfiguration(configuration);
+    }
+
+    /// <summary>
+    /// Gets the project's Environments and deployment type (<c>GET /v2/projects/{projectId}/environments</c>).
+    /// </summary>
+    private async Task<ProjectEnvironmentsResponseV2> GetEnvironmentsAsync(CloudCredentials credentials, CancellationToken cancellationToken)
+    {
+        RequestInformation requestInformation = Project(credentials).Environments.ToGetRequestInformation();
+        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
+        using HttpResponseMessage response = await SendWithTimeoutAsync(request, "getting the environments", cancellationToken);
+        return await ReadAsync(response, ProjectEnvironmentsResponseV2.CreateFromDiscriminatorValue, cancellationToken);
     }
 
     /// <summary>

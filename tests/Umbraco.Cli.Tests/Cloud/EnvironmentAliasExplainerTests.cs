@@ -91,6 +91,19 @@ public class EnvironmentAliasExplainerTests
         Assert.That(exception!.Hint, Is.EqualTo("No environment of this project can be deployed to."));
     }
 
+    [Test]
+    public async Task ControlCharactersInAliases_AreNotWritten()
+    {
+        // The aliases come from Umbraco Cloud and reach the terminal or CI log, like the table's cells
+        Returns(Mainline("e1", "dev\u001b[2J", next: null, canTarget: false));
+
+        UsageException? unknown = await ExplainAsync("test", deploying: false);
+        UsageException? untargetable = await ExplainAsync("dev\u001b[2J", deploying: true);
+
+        Assert.That(unknown!.Hint, Is.EqualTo("The available aliases are: dev[2J."));
+        Assert.That(untargetable!.Message, Is.EqualTo($"Environment 'dev[2J' of Umbraco Cloud project {ProjectId} can't be deployed to."));
+    }
+
     [TestCaseSource(nameof(LookupFailures))]
     public async Task LookupFails_ReturnsNullAndReportsVerbose(Exception failure)
     {

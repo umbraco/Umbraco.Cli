@@ -60,7 +60,7 @@ internal sealed class EnvironmentAliasExplainer
         {
             ProjectEnvironment[] targets = [.. environments.Where(environment => environment.CanTarget)];
             return new UsageException(
-                $"Environment '{environment.Alias}' of Umbraco Cloud project {credentials.ProjectId} can't be deployed to.",
+                $"Environment '{TextTable.Cell(environment.Alias)}' of Umbraco Cloud project {credentials.ProjectId} can't be deployed to.",
                 Hint(targets.Length == 0 ? "No environment of this project can be deployed to." : $"Deploy to one of: {EnvironmentOrder.JoinAliases(targets)}.", extraHint));
         }
 

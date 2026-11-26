@@ -1,4 +1,5 @@
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Infrastructure.Output;
 
 namespace Umbraco.Cli.Cloud.Environments;
 
@@ -33,9 +34,9 @@ internal static class EnvironmentOrder
     }
 
     /// <summary>
-    /// Joins the aliases of the Environments, for example <c>dev, stage, live</c>.
+    /// Joins the aliases of the Environments, for example <c>dev, stage, live</c>, without control characters (they come from Umbraco Cloud, see <see cref="TextTable.Cell" />).
     /// </summary>
-    public static string JoinAliases(IEnumerable<ProjectEnvironment> environments) => string.Join(", ", environments.Select(environment => environment.Alias));
+    public static string JoinAliases(IEnumerable<ProjectEnvironment> environments) => string.Join(", ", environments.Select(environment => TextTable.Cell(environment.Alias)));
 
     private static bool IsMainline(ProjectEnvironment environment) => environment.Type == EnvironmentTypes.Mainline;
 }

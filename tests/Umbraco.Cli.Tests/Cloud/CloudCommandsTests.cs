@@ -825,6 +825,20 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Deploy_UntargetableEnvironment_Verbose_WritesTheApiError()
+    {
+        // The explanation replaces the API's error, so --verbose keeps it in case the alias wasn't the whole story
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Docker image tag 9.9 doesn't exist." }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m", "--verbose");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("can't be deployed to").And.Contain("Umbraco Cloud responded 400 Bad Request (Docker image tag 9.9 doesn't exist)"));
+    }
+
+    [Test]
     public async Task Deploy_File_UnknownEnvironment_SaysTheArtifactWasUploaded()
     {
         string zip = Path.Combine(_directory, "site.zip");
