@@ -83,7 +83,8 @@ public class EnvironmentsCommandsTests
                 { "id": "e0000000-0000-0000-0000-000000000002", "alias": "stage", "type": "Mainline", "nextEnvironmentId": "e0000000-0000-0000-0000-000000000003", "canTarget": true,
                   "deploymentSlot": { "slotName": "warmup", "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000002", "state": "WarmingUp", "createdUtc": "2026-11-26T10:00:00Z" } } },
                 { "id": "e0000000-0000-0000-0000-000000000003", "alias": "live", "type": "Mainline", "nextEnvironmentId": null, "canTarget": true,
-                  "deploymentSlot": { "slotName": "warmup", "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000001", "state": "AwaitingSwap",
+                  "lastCicdDeployment": { "deploymentId": "d0000000-0000-0000-0000-000000000009", "artifactId": "a-1", "completedUtc": "2026-11-23T14:24:00Z" },
+                  "deploymentSlot": { "slotName": "warmup", "deployment": { "deploymentId": "d0000000-0000-0000-0000-000000000001", "artifactId": "a-2", "state": "AwaitingSwap",
                     "createdUtc": "2026-11-26T10:00:00Z", "swapExpiresUtc": "2026-11-26T12:00:00Z" } } },
                 { "id": "e0000000-0000-0000-0000-000000000004", "alias": "flex1", "type": "Flexible", "canTarget": true, "deploymentSlot": null }
               ]
@@ -94,11 +95,13 @@ public class EnvironmentsCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] lines = result.Stdout.ReplaceLineEndings("\n").Trim().Split('\n');
-        Assert.That(lines[0], Does.Contain("Slot"));
-        Assert.That(lines[1], Does.StartWith("dev ").And.Contains("empty"));
-        Assert.That(lines[2], Does.StartWith("stage ").And.Contains("WarmingUp"));
-        Assert.That(lines[3], Does.StartWith("live ").And.Contains("AwaitingSwap (expires 26-11-2026 12:00)"));
-        Assert.That(lines[4], Does.StartWith("flex1 ").And.Not.Contains("empty"));
+
+        // The slot follows the latest deployment, so what production got and what awaits the swap read side by side
+        Assert.That(lines[0], Does.Match(@"Last CLI deployment +Slot$"));
+        Assert.That(lines[1], Does.StartWith("dev ").And.EndWith("empty"));
+        Assert.That(lines[2], Does.StartWith("stage ").And.EndWith("WarmingUp"));
+        Assert.That(lines[3], Does.StartWith("live ").And.Contains("a-1 (23-11-2026 14:24)").And.EndWith("a-2 (AwaitingSwap, expires 26-11-2026 12:00)"));
+        Assert.That(lines[4], Does.StartWith("flex1 ").And.EndWith("-"));
     }
 
     [Test]
