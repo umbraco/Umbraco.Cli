@@ -19,6 +19,11 @@ internal interface IReporter
     Task<T> TrackUploadAsync<T>(string description, long totalBytes, Func<IProgress<long>, Task<T>> action);
 
     /// <summary>
+    /// Shows byte-level progress while <paramref name="action" /> works through <paramref name="totalBytes" /> bytes locally, such as files being zipped.
+    /// </summary>
+    Task<T> TrackProgressAsync<T>(string description, long totalBytes, Func<IProgress<long>, Task<T>> action);
+
+    /// <summary>
     /// Shows that the CLI is waiting while <paramref name="action" /> runs, printing the states and messages it reports.
     /// </summary>
     Task<T> TrackWaitAsync<T>(string description, Func<IStatusSink, Task<T>> action);

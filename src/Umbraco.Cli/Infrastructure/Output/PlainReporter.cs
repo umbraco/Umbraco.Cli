@@ -53,6 +53,13 @@ internal sealed class PlainReporter : IReporter
         return await action(progress);
     }
 
+    public async Task<T> TrackProgressAsync<T>(string description, long totalBytes, Func<IProgress<long>, Task<T>> action)
+    {
+        WriteTimestamped(_timeProvider.GetUtcNow(), $"{description}: {ByteSize.Format(totalBytes)}");
+        var progress = new PercentageProgress(totalBytes, percentage => WriteTimestamped(_timeProvider.GetUtcNow(), $"{description}: {percentage}%"));
+        return await action(progress);
+    }
+
     public async Task<T> TrackWaitAsync<T>(string description, Func<IStatusSink, Task<T>> action)
     {
         WriteTimestamped(_timeProvider.GetUtcNow(), $"Waiting for {description}");

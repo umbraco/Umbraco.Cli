@@ -78,17 +78,21 @@ internal sealed class ArtifactUploader
             return new ArtifactPackage(Path.GetFullPath(source.File), type: null, hasDotUmbraco: true, isTemporary: false);
         }
 
-        _reporter.Verbose($"Creating the artifact from '{source.Directory}'.");
-        ArtifactPackage package = await _zipBuilder.CreateAsync(source.Directory!, source.Type, cancellationToken);
-        string kind = package.Type == DeploymentType.Git ? "a Git deployment (source code)" : "an Artifact deployment (published output)";
-        _reporter.Info($"Zipped '{source.Directory}' for {kind}: {ByteSize.Format(package.Length)}.");
-        if (package.ExcludedFiles.Count > 0)
+        // Finding the files can take a while in a large directory, and zipping them longer, so both are reported before they run
+        _reporter.Info($"Finding the files to deploy in '{source.Directory}'.");
+        ArtifactFiles files = await _zipBuilder.ListAsync(source.Directory!, source.Type, cancellationToken);
+        string kind = files.Type == DeploymentType.Git ? "a Git deployment (source code)" : "an Artifact deployment (published output)";
+        string count = files.Files.Count == 1 ? "1 file" : $"{files.Files.Count} files";
+        _reporter.Info($"Zipping '{source.Directory}' for {kind}: {count}, {ByteSize.Format(files.TotalBytes)}.");
+        if (files.ExcludedFiles.Count > 0)
         {
             const int listed = 5;
-            string more = package.ExcludedFiles.Count > listed ? $" and {package.ExcludedFiles.Count - listed} more" : string.Empty;
-            _reporter.Info($"Left out files that are never deployed (environment files, local databases, logs and temporary files): {string.Join(", ", package.ExcludedFiles.Take(listed))}{more}.");
+            string more = files.ExcludedFiles.Count > listed ? $" and {files.ExcludedFiles.Count - listed} more" : string.Empty;
+            _reporter.Info($"Left out files that are never deployed (environment files, local databases, logs and temporary files): {string.Join(", ", files.ExcludedFiles.Take(listed))}{more}.");
         }
 
+        ArtifactPackage package = await _reporter.TrackProgressAsync("Zipping", files.TotalBytes, progress => _zipBuilder.ZipAsync(files, progress, cancellationToken));
+        _reporter.Info($"Zipped to {ByteSize.Format(package.Length)}.");
         return package;
     }
 }

@@ -64,6 +64,28 @@ public class PlainReporterTests
     }
 
     [Test]
+    public async Task TrackProgressAsync_WritesEveryTenPercentOnceWithoutAwaitingAResponse()
+    {
+        var reporter = new PlainReporter(_stderr, _timeProvider, verbose: false);
+
+        string result = await reporter.TrackProgressAsync("Zipping", 100, progress =>
+        {
+            foreach (long done in new long[] { 5, 30, 100 })
+            {
+                progress.Report(done);
+            }
+
+            return Task.FromResult("zipped");
+        });
+
+        Assert.That(result, Is.EqualTo("zipped"));
+        Assert.That(_stderr.ToString(), Is.EqualTo(
+            "[14:02:11] Zipping: 100 B\n" +
+            "[14:02:11] Zipping: 30%\n" +
+            "[14:02:11] Zipping: 100%\n"));
+    }
+
+    [Test]
     public async Task TrackWaitAsync_WritesStatesAndMessagesWithTheirTimestamps()
     {
         var reporter = new PlainReporter(_stderr, _timeProvider, verbose: false);
