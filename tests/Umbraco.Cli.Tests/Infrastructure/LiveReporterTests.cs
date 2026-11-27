@@ -53,6 +53,21 @@ public class LiveReporterTests
     }
 
     [Test]
+    public async Task TrackProgressAsync_RendersProgressWithoutAwaitingAResponse()
+    {
+        int result = await _reporter.TrackProgressAsync("Zipping", 1000, progress =>
+        {
+            progress.Report(500);
+            progress.Report(1000);
+            return Task.FromResult(7);
+        });
+
+        Assert.That(result, Is.EqualTo(7));
+        Assert.That(_output.ToString(), Does.Contain("Zipping").And.Not.Contain("awaiting response"));
+        Assert.That(_taskbarOutput.ToString(), Does.Contain("\u001b]9;4;1;100\u0007").And.EndWith("\u001b]9;4;0;0\u0007"));
+    }
+
+    [Test]
     public async Task TrackWaitAsync_PrintsMessagesAboveTheSpinner()
     {
         await _reporter.TrackWaitAsync("deployment d-1", sink =>

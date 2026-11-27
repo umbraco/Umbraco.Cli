@@ -16,10 +16,16 @@ internal sealed class ArtifactZipBuilder
     public ArtifactZipBuilder(IGit git) => _git = git;
 
     /// <summary>
-    /// Zips a directory: all files for an Artifact deployment, or the files git would commit (never <c>.git</c>, always <c>.gitignore</c>) for a Git deployment,
-    /// leaving out the <see cref="ArtifactExclusions" />. When <c>type</c> is <c>null</c>, it is detected like Umbraco Cloud does.
+    /// Zips a directory (<see cref="ListAsync" />, then <see cref="ZipAsync" />).
     /// </summary>
     public async Task<ArtifactPackage> CreateAsync(string directory, DeploymentType? type, CancellationToken cancellationToken)
+        => await ZipAsync(await ListAsync(directory, type, cancellationToken), progress: null, cancellationToken);
+
+    /// <summary>
+    /// Finds the files of a directory to zip: all files for an Artifact deployment, or the files git would commit (never <c>.git</c>, always <c>.gitignore</c>)
+    /// for a Git deployment, leaving out the <see cref="ArtifactExclusions" />. When <c>type</c> is <c>null</c>, it is detected like Umbraco Cloud does.
+    /// </summary>
+    public async Task<ArtifactFiles> ListAsync(string directory, DeploymentType? type, CancellationToken cancellationToken)
     {
         string root = Path.GetFullPath(directory);
         if (Directory.Exists(root) is false)
@@ -35,18 +41,35 @@ internal sealed class ArtifactZipBuilder
         IReadOnlyList<string> candidates = resolvedType == DeploymentType.Git ? await GetGitFilesAsync(root, cancellationToken) : allFiles;
         List<string> excluded = candidates.Where(ArtifactExclusions.IsExcluded).ToList();
         List<string> files = candidates.Where(file => ArtifactExclusions.IsExcluded(file) is false).ToList();
+        long totalBytes = files.Sum(file => new FileInfo(Path.Combine(root, file)).Length);
 
+        return new ArtifactFiles(root, resolvedType, files, excluded, totalBytes);
+    }
+
+    /// <summary>
+    /// Zips the files to a temporary zip file, reporting the bytes of the files zipped so far (of <see cref="ArtifactFiles.TotalBytes" />) to <paramref name="progress" />.
+    /// </summary>
+    public async Task<ArtifactPackage> ZipAsync(ArtifactFiles files, IProgress<long>? progress, CancellationToken cancellationToken)
+    {
         string zipPath = Path.Combine(Path.GetTempPath(), $"umbraco-cli-{Guid.NewGuid():N}.zip");
         try
         {
-            using (ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
-            {
-                foreach (string file in files)
+            // Compressing is CPU-bound, so it runs off the caller's thread to keep the progress display and cancellation responsive
+            await Task.Run(
+                () =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    zip.CreateEntryFromFile(Path.Combine(root, file), file, CompressionLevel.Optimal);
-                }
-            }
+                    using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+                    long zippedBytes = 0;
+                    foreach (string file in files.Files)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string path = Path.Combine(files.Root, file);
+                        zip.CreateEntryFromFile(path, file, CompressionLevel.Optimal);
+                        zippedBytes += new FileInfo(path).Length;
+                        progress?.Report(zippedBytes);
+                    }
+                },
+                cancellationToken);
         }
         catch
         {
@@ -54,8 +77,8 @@ internal sealed class ArtifactZipBuilder
             throw;
         }
 
-        bool hasDotUmbraco = files.Contains(DotUmbracoFileName, StringComparer.Ordinal);
-        return new ArtifactPackage(zipPath, resolvedType, hasDotUmbraco, isTemporary: true) { ExcludedFiles = excluded };
+        bool hasDotUmbraco = files.Files.Contains(DotUmbracoFileName, StringComparer.Ordinal);
+        return new ArtifactPackage(zipPath, files.Type, hasDotUmbraco, isTemporary: true) { ExcludedFiles = files.ExcludedFiles };
     }
 
     private static List<string> EnumerateFiles(string root)

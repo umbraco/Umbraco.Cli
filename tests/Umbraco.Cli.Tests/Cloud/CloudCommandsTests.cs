@@ -493,7 +493,7 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "upload");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"Zipped '{repository}' for a Git deployment"));
+        Assert.That(result.Stderr, Does.Contain($"Zipping '{repository}' for a Git deployment"));
         Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000008/deployments/artifacts"));
     }
 

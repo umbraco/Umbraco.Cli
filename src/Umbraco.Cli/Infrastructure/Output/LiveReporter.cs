@@ -44,7 +44,13 @@ internal sealed class LiveReporter : IReporter
         }
     }
 
-    public async Task<T> TrackUploadAsync<T>(string description, long totalBytes, Func<IProgress<long>, Task<T>> action)
+    public Task<T> TrackUploadAsync<T>(string description, long totalBytes, Func<IProgress<long>, Task<T>> action)
+        => TrackBytesAsync(description, totalBytes, completedSuffix: " (awaiting response)", action);
+
+    public Task<T> TrackProgressAsync<T>(string description, long totalBytes, Func<IProgress<long>, Task<T>> action)
+        => TrackBytesAsync(description, totalBytes, completedSuffix: null, action);
+
+    private async Task<T> TrackBytesAsync<T>(string description, long totalBytes, string? completedSuffix, Func<IProgress<long>, Task<T>> action)
     {
         try
         {
@@ -65,9 +71,9 @@ internal sealed class LiveReporter : IReporter
                     {
                         task.Value = sent;
                         _taskbar.SetPercentage(totalBytes <= 0 ? 100 : (int)(sent * 100 / totalBytes));
-                        if (sent >= totalBytes)
+                        if (completedSuffix is not null && sent >= totalBytes)
                         {
-                            task.Description = $"{Markup.Escape(description)} (awaiting response)";
+                            task.Description = $"{Markup.Escape(description)}{completedSuffix}";
                         }
                     });
 

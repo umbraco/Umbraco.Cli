@@ -118,6 +118,34 @@ public class ArtifactZipBuilderTests
     }
 
     [Test]
+    public async Task ListAsync_ReportsTheFilesAndTheirSizeWithoutZipping()
+    {
+        // Each file contains its own path, so Umbraco.Core.dll and appsettings.json are 16 bytes each
+        WriteFiles("Umbraco.Core.dll", "appsettings.json", ".env");
+
+        ArtifactFiles files = await CreateBuilder().ListAsync(_directory, type: null, CancellationToken.None);
+
+        Assert.That(files.Type, Is.EqualTo(DeploymentType.Artifact));
+        Assert.That(files.Files, Is.EquivalentTo(new[] { "Umbraco.Core.dll", "appsettings.json" }));
+        Assert.That(files.ExcludedFiles, Is.EqualTo(new[] { ".env" }));
+        Assert.That(files.TotalBytes, Is.EqualTo(32));
+    }
+
+    [Test]
+    public async Task ZipAsync_ReportsTheBytesZippedAfterEachFile()
+    {
+        WriteFiles("Umbraco.Core.dll", "appsettings.json");
+        ArtifactZipBuilder builder = CreateBuilder();
+        ArtifactFiles files = await builder.ListAsync(_directory, type: null, CancellationToken.None);
+        var reported = new List<long>();
+
+        using ArtifactPackage package = await builder.ZipAsync(files, new RecordingProgress(reported), CancellationToken.None);
+
+        Assert.That(reported, Is.EqualTo(new long[] { 16, 32 }));
+        Assert.That(ReadEntries(package), Is.EquivalentTo(files.Files));
+    }
+
+    [Test]
     public async Task Dispose_DeletesTheTemporaryZip()
     {
         WriteFiles("Umbraco.Core.dll");
@@ -144,5 +172,13 @@ public class ArtifactZipBuilderTests
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
             File.WriteAllText(fullPath, path);
         }
+    }
+
+    /// <summary>
+    /// Records every report synchronously (<see cref="Progress{T}" /> posts them, so they could arrive after the zip is done).
+    /// </summary>
+    private sealed class RecordingProgress(List<long> reported) : IProgress<long>
+    {
+        public void Report(long value) => reported.Add(value);
     }
 }
