@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -14,6 +15,7 @@ internal sealed class SlotDecisionCommandHandler
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly DeploymentWaiter _waiter;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
@@ -22,6 +24,7 @@ internal sealed class SlotDecisionCommandHandler
         IEnvironment environment,
         ICloudApiClient cloudApiClient,
         DeploymentWaiter waiter,
+        EnvironmentAliasExplainer explainer,
         IOutput output,
         IReporter reporter,
         TimeProvider timeProvider)
@@ -29,6 +32,7 @@ internal sealed class SlotDecisionCommandHandler
         _environment = environment;
         _cloudApiClient = cloudApiClient;
         _waiter = waiter;
+        _explainer = explainer;
         _output = output;
         _reporter = reporter;
         _timeProvider = timeProvider;
@@ -68,15 +72,24 @@ internal sealed class SlotDecisionCommandHandler
                 throw;
             }
 
+            // A guard to another environment than --environment may mean the alias is the typo
+            if (IsToAnotherEnvironment(guarded, settings.Environment))
+            {
+                throw await ExplainAliasAsync(credentials, settings.Environment, conflict, cancellationToken);
+            }
+
             bool swapUnderway = DeploymentStates.IsAwaitingSwap(guarded.DeploymentState) && guarded.SwapRequested;
-            if ((guarded.IsTerminal is false && swapUnderway is false)
-                || ReachedTheSlot(guarded) is false
-                || IsToAnotherEnvironment(guarded, settings.Environment))
+            if ((guarded.IsTerminal is false && swapUnderway is false) || ReachedTheSlot(guarded) is false)
             {
                 throw;
             }
 
             deployment = guarded;
+        }
+        catch (CloudApiException exception) when (EnvironmentAliasExplainer.MayBeTheAlias(exception.StatusCode) || exception.StatusCode == HttpStatusCode.Conflict)
+        {
+            // The API also answers 409 when nothing awaits a swap on the environment, which is what an alias it doesn't have looks like
+            throw await ExplainAliasAsync(credentials, settings.Environment, exception, cancellationToken);
         }
 
         DeploymentOutcome expected = decision == SlotDecision.Swap ? DeploymentOutcome.Swapped : DeploymentOutcome.Rejected;
@@ -108,12 +121,15 @@ internal sealed class SlotDecisionCommandHandler
     private async Task<DeploymentResponse> GetDeploymentAwaitingASwapAsync(CloudCredentials credentials, string environmentAlias, CancellationToken cancellationToken)
     {
         string deploymentId = await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias, includeActive: true, cancellationToken)
-            ?? throw new CliException($"No deployment awaits a swap on {environmentAlias}.");
+            ?? throw (await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken)
+                ?? new CliException($"No deployment awaits a swap on {environmentAlias}."));
 
         DeploymentResponse deployment = await _cloudApiClient.GetDeploymentAsync(credentials, deploymentId, lastModifiedUtc: null, cancellationToken);
         if (IsToAnotherEnvironment(deployment, environmentAlias))
         {
-            throw new CliException($"Deployment {deployment.DeploymentId} is to {deployment.EnvironmentAlias}, not {environmentAlias}.");
+            // As in a guarded conflict: after a rename, the deployments listed for the old alias carry the new one
+            throw await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken)
+                ?? new CliException($"Deployment {deployment.DeploymentId} is to {deployment.EnvironmentAlias}, not {environmentAlias}.");
         }
 
         if (deployment.IsAwaitingSwap is false)
@@ -123,6 +139,12 @@ internal sealed class SlotDecisionCommandHandler
 
         return deployment;
     }
+
+    /// <summary>
+    /// Gets the error that says the project has no Environment with the alias, when that's the case; otherwise the API's error.
+    /// </summary>
+    private async Task<CliException> ExplainAliasAsync(CloudCredentials credentials, string environmentAlias, CloudApiException error, CancellationToken cancellationToken)
+        => await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken) ?? (CliException)error;
 
     private async Task<DeploymentResponse?> TryGetDeploymentAsync(CloudCredentials credentials, string deploymentId, CancellationToken cancellationToken)
     {

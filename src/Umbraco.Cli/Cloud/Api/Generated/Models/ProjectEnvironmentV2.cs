@@ -22,6 +22,14 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
 #endif
         /// <summary>Whether a deployment can target this environment, based on the project&apos;s deployment settings. Unless the project allows any target, only the leftmost mainline environment and flexible environments can be targeted.</summary>
         public bool? CanTarget { get; set; }
+        /// <summary>The environment&apos;s deployment slot, where a deployment started with deployToSlot warms up before it is swapped into production. Null when the environment has no deployment slot enabled, when the project uses git deployments, or when the slot could not be read.</summary>
+#if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
+#nullable enable
+        public global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentSlotV2? DeploymentSlot { get; set; }
+#nullable restore
+#else
+        public global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentSlotV2 DeploymentSlot { get; set; }
+#endif
         /// <summary>The displayName property</summary>
 #if NETSTANDARD2_1_OR_GREATER || NETCOREAPP3_1_OR_GREATER
 #nullable enable
@@ -64,6 +72,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
             {
                 { "alias", n => { Alias = n.GetStringValue(); } },
                 { "canTarget", n => { CanTarget = n.GetBoolValue(); } },
+                { "deploymentSlot", n => { DeploymentSlot = n.GetObjectValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentSlotV2>(global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentSlotV2.CreateFromDiscriminatorValue); } },
                 { "displayName", n => { DisplayName = n.GetStringValue(); } },
                 { "id", n => { Id = n.GetGuidValue(); } },
                 { "lastCicdDeployment", n => { LastCicdDeployment = n.GetObjectValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.LastCicdDeploymentV2>(global::Umbraco.Cli.Cloud.Api.Generated.Models.LastCicdDeploymentV2.CreateFromDiscriminatorValue); } },
@@ -80,6 +89,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteStringValue("alias", Alias);
             writer.WriteBoolValue("canTarget", CanTarget);
+            writer.WriteObjectValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.DeploymentSlotV2>("deploymentSlot", DeploymentSlot);
             writer.WriteStringValue("displayName", DisplayName);
             writer.WriteGuidValue("id", Id);
             writer.WriteObjectValue<global::Umbraco.Cli.Cloud.Api.Generated.Models.LastCicdDeploymentV2>("lastCicdDeployment", LastCicdDeployment);

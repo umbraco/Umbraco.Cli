@@ -6,6 +6,7 @@ using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Configuration;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Deploy;
 using Umbraco.Cli.Deploy.Configuration;
 using Umbraco.Cli.Deploy.ProjectDetection;
@@ -71,6 +72,8 @@ internal static class ServiceRegistration
         services.AddTransient<SlotDecisionCommandHandler>();
         services.AddTransient<ListCommandHandler>();
         services.AddTransient<ArtifactsCommandHandler>();
+        services.AddTransient<EnvironmentsListCommandHandler>();
+        services.AddTransient<EnvironmentAliasExplainer>();
 
         // NuGet and Umbraco releases (the registration API is served gzip-compressed)
         services.AddHttpClient<INuGetClient, NuGetClient>()

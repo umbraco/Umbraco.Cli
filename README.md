@@ -99,6 +99,12 @@ These commands use the [Umbraco Cloud CI/CD API](https://docs.umbraco.com/umbrac
 
 When neither gives the project ID, it's read from `Deploy:Project:Id` in `umbraco-cloud.json` (`umbraco deploy init --project-id` sets it): `--config` points at the file or a folder containing it, and defaults to the uploaded `--path` (at its root for published output, or in the Umbraco project that its `.umbraco` file points at for source code), else to the Umbraco project of the git repository you run the command in (found from the current directory up to the repository root, or as the single project with an `umbraco-cloud.json` below it). So in the repository of your site, the project ID never needs to be given.
 
+`umbraco cloud environments list` lists the environments of the project in promotion order (for example `dev`, `stage`, `live`, then the flexible ones), with the alias that `--environment` takes, whether a deployment can target it, and the latest artifact deployed to it through the CI/CD API. For environments with a deployment slot (artifact deployments only), the `Slot` column, next to the latest deployment, says whether it's `empty` or shows the artifact of the deployment in it and its state (`WarmingUp`, `AwaitingSwap` with when it expires, or `Swapping`), so you can see which artifact a swap puts live; with `-o json`, `deploymentSlot` also has the slot's `previewUrl`. In a pipeline, `-o json` gives the same list:
+
+```sh
+umbraco cloud environments list -o json | jq -r '.environments[] | select(.canTarget) | .alias'
+```
+
 Deploy source code (a Git deployment) or published output (an Artifact deployment) in one step, waiting until the deployment completes or fails:
 
 ```sh
@@ -122,6 +128,7 @@ umbraco cloud deployments show --wait
 - `deployments list` lists the deployments started through the CI/CD API, newest first (to the environment of `--environment`, when given), with the artifact each one deployed.
 - `deployments artifacts` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time, which is also the most `--take` allows; `--skip` pages further, and the text output says which `--skip` shows the next page.
 - `deployments show` shows the latest deployment (to the environment of `--environment`, when given), including one in progress or awaiting a swap, unless you pass a deployment ID.
+- When a command fails because of its `--environment` alias (here and in `configuration pull`), the error names the aliases the project has, or, when `deploy` targets an environment it can't deploy to, the ones it can. The environments are only looked up after a failure, so a command that works makes no extra request.
 - For a project with Git deployments, `deployments list` (in a `Changes` column), `deployments show` and `deploy` say whether a completed deployment changed the environment, for example when it deployed a commit that was already there. Umbraco Cloud only reports this for Git deployments, so it isn't shown for artifact deployments. With `-o json`, it's `cloudRepositoryUpdated`.
 - `--path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.

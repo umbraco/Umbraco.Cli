@@ -348,6 +348,7 @@ public class CloudCommandsTests
         Assert.That(body["commitMessage"]!.GetValue<string>(), Is.EqualTo("Add the header"));
         Assert.That(body["noBuildAndRestore"]!.GetValue<bool>(), Is.True);
         Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/d0000000-0000-0000-0000-000000000001"));
+        Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Has.None.EndsWith("/environments"));
     }
 
     [Test]
@@ -564,6 +565,9 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Umbraco Cloud has no deployments for this project."));
+
+        // Without --environment there's no alias to check
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -794,6 +798,89 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task Deploy_UnknownEnvironment_ListsTheAliases()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "The target environment was not found." }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "test", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("The available aliases are: dev, live."));
+        Assert.That(_handler.Requests[1].Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/environments"));
+    }
+
+    [Test]
+    public async Task Deploy_UntargetableEnvironment_ListsTheTargetableOnes()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "The environment can't be targeted." }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("can't be deployed to").And.Contain("Deploy to one of: dev."));
+    }
+
+    [Test]
+    public async Task Deploy_UntargetableEnvironment_Verbose_WritesTheApiError()
+    {
+        // The explanation replaces the API's error, so --verbose keeps it in case the alias wasn't the whole story
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Docker image tag 9.9 doesn't exist." }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "live", "-m", "m", "--verbose");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("can't be deployed to").And.Contain("Umbraco Cloud responded 400 Bad Request (Docker image tag 9.9 doesn't exist)"));
+    }
+
+    [Test]
+    public async Task Deploy_File_UnknownEnvironment_SaysTheArtifactWasUploaded()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+            .Respond(HttpStatusCode.NotFound, """{ "title": "Not Found" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "-e", "test", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("Artifact a-9 was uploaded; retry with --artifact-id a-9."));
+    }
+
+    [Test]
+    public async Task Deploy_ValidEnvironment_KeepsTheApiError()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Artifact not found" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "dev", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Artifact not found").And.Not.Contain("available aliases"));
+    }
+
+    [Test]
+    public async Task Deploy_EnvironmentsLookupFails_KeepsTheApiError()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadRequest, """{ "title": "Bad Request", "detail": "Bad alias" }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.Malformed);
+
+        CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "test", "-m", "m");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Bad alias"));
+    }
+
+    [Test]
     public async Task Show_WritesDeploymentState()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "InProgress" }""");
@@ -978,12 +1065,77 @@ public class CloudCommandsTests
     [Test]
     public async Task List_NoneToTheEnvironment_SaysSo()
     {
-        _handler.Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""");
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
 
         CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "live");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Umbraco Cloud has no deployments to live for this project. Only deployments started through the CI/CD API are listed."));
+    }
+
+    [Test]
+    public async Task List_UnknownEnvironment_ListsTheAliases()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "test");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("The available aliases are: dev, live."));
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
+    [Test]
+    public async Task List_SkippedPastTheEnd_DoesNotGetTheEnvironments()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 3 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "-e", "test", "--skip", "50");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Show_UnknownEnvironment_ListsTheAliases()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "-e", "test");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'"));
+    }
+
+    [Test]
+    public async Task Show_EmptyEnvironmentWithoutDeployments_IsNoFilter()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "-e", "");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Umbraco Cloud has no deployments"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task Show_NoDeploymentsToAKnownEnvironment_KeepsTheMessage()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "data": [], "totalItems": 0 }""")
+            .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
+
+        CliResult result = await RunAsync("cloud", "deployments", "show", "-e", "live");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Umbraco Cloud has no deployments to live for this project."));
     }
 
     [Test]

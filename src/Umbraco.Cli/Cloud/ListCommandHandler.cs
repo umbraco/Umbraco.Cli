@@ -1,5 +1,6 @@
 using System.Globalization;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -12,13 +13,15 @@ internal sealed class ListCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public ListCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, IOutput output, IReporter reporter)
+    public ListCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, IOutput output, IReporter reporter)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
+        _explainer = explainer;
         _output = output;
         _reporter = reporter;
     }
@@ -27,6 +30,14 @@ internal sealed class ListCommandHandler
     {
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
         DeploymentPage page = await _cloudApiClient.ListDeploymentsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, settings.Environment, includeActive: false, cancellationToken);
+
+        // No deployments at all to an alias the project doesn't have is a typo, not an empty history (an empty alias is no filter)
+        if (page.TotalItems == 0
+            && string.IsNullOrEmpty(settings.Environment) is false
+            && await _explainer.ExplainAsync(credentials, settings.Environment, deploying: false, cancellationToken) is { } explained)
+        {
+            throw explained;
+        }
 
         bool gitDeployments = page.Deployments.Any(deployment => DeploymentChanges.NeedsDeploymentType(IsCompleted(deployment), deployment.CloudRepositoryUpdated))
             && await DeploymentChanges.HasGitDeploymentsAsync(_cloudApiClient, credentials, _reporter, cancellationToken);

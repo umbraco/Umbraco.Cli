@@ -61,6 +61,11 @@ internal interface ICloudApiClient
     Task<string?> GetDeploymentTypeAsync(CloudCredentials credentials, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets the Environments of the project, in the order Umbraco Cloud sends them (see <see cref="Environments.EnvironmentOrder" /> for the promotion order).
+    /// </summary>
+    Task<ProjectEnvironmentList> ListEnvironmentsAsync(CloudCredentials credentials, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets the configuration of the project for local development against the environment with <paramref name="environmentAlias" />, or the API's default
     /// (the leftmost mainline environment) when it's <see langword="null" /> (see ADR 0010).
     /// </summary>

@@ -1,4 +1,5 @@
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
@@ -29,12 +30,14 @@ internal sealed class LocalConfigurationPuller
     private static readonly string[] NotPulledVariables = [.. SavedVariables, .. ProcessOnlyVariables];
 
     private readonly ICloudApiClient _cloudApiClient;
+    private readonly EnvironmentAliasExplainer _explainer;
     private readonly IGit _git;
     private readonly IReporter _reporter;
 
-    public LocalConfigurationPuller(ICloudApiClient cloudApiClient, IGit git, IReporter reporter)
+    public LocalConfigurationPuller(ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, IGit git, IReporter reporter)
     {
         _cloudApiClient = cloudApiClient;
+        _explainer = explainer;
         _git = git;
         _reporter = reporter;
     }
@@ -134,7 +137,24 @@ internal sealed class LocalConfigurationPuller
     /// <returns>The alias of the environment the configuration is for (when Umbraco Cloud says), and the values to write.</returns>
     private async Task<(string? Environment, IReadOnlyDictionary<string, string> Values)> FetchAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
-        ProjectConfiguration configuration = await _cloudApiClient.GetConfigurationAsync(credentials, environmentAlias, cancellationToken);
+        ProjectConfiguration configuration;
+        try
+        {
+            configuration = await _cloudApiClient.GetConfigurationAsync(credentials, environmentAlias, cancellationToken);
+        }
+        catch (CliException exception) when (environmentAlias is not null
+            && (exception is UsageException || (exception is CloudApiException apiException && EnvironmentAliasExplainer.MayBeTheAlias(apiException.StatusCode))))
+        {
+            // Only now are the environments looked up, to name the available aliases when the alias is what's wrong
+            // (a UsageException here is the API's "Environment was not found")
+            if (await _explainer.ExplainAsync(credentials, environmentAlias, deploying: false, cancellationToken) is { } explained)
+            {
+                throw explained;
+            }
+
+            throw;
+        }
+
         IReadOnlyDictionary<string, string> pulled = LocalEnvironmentFile.Normalize(configuration.Variables);
         return (configuration.EnvironmentAlias, pulled.Where(pair => NotPulledVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal));
     }
