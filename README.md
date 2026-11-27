@@ -7,6 +7,7 @@ umbraco cloud init
 umbraco cloud prepare
 umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts
 umbraco cloud configuration init|pull
+umbraco cloud environments list
 umbraco deploy init
 umbraco deploy schema deploy|show
 ```
