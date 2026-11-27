@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -41,8 +40,8 @@ internal sealed class EnvironmentAliasExplainer
         {
             environments = EnvironmentOrder.Sort((await _cloudApiClient.ListEnvironmentsAsync(credentials, cancellationToken)).Environments);
         }
-        catch (Exception exception) when (exception is CliException or HttpRequestException or JsonException
-            || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false))
+        // Any failure leaves the original error standing, except a cancellation by the caller
+        catch (Exception exception) when (exception is not OperationCanceledException || cancellationToken.IsCancellationRequested is false)
         {
             _reporter.Verbose($"Couldn't get the environments to check '{environmentAlias}': {exception.Message}");
             return null;

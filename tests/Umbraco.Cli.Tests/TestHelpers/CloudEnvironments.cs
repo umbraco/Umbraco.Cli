@@ -20,7 +20,7 @@ internal static class CloudEnvironments
         """;
 
     /// <summary>
-    /// A response that can't be read, so the lookup fails without the retries (and their delays) that a 5xx or a connection failure gets.
+    /// A response that can't be read, so the environments lookup fails.
     /// </summary>
     public const string Malformed = """{ "environments": [""";
 }

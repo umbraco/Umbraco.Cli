@@ -140,6 +140,9 @@ public class EnvironmentAliasExplainerTests
         yield return new CloudApiException(HttpStatusCode.InternalServerError, "Umbraco Cloud responded 500.");
         yield return new HttpRequestException("No connection.");
         yield return new JsonException("Unexpected end.");
+        yield return new FormatException("Unrecognized Guid format.");
+        yield return new InvalidOperationException("The request adapter didn't create an HTTP request.");
+        yield return new OperationCanceledException("The request timed out.");
     }
 
     private static ProjectEnvironment Mainline(string id, string alias, string? next, bool canTarget)
