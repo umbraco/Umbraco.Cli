@@ -16,12 +16,6 @@ internal sealed class ArtifactZipBuilder
     public ArtifactZipBuilder(IGit git) => _git = git;
 
     /// <summary>
-    /// Zips a directory (<see cref="ListAsync" />, then <see cref="ZipAsync" />).
-    /// </summary>
-    public async Task<ArtifactPackage> CreateAsync(string directory, DeploymentType? type, CancellationToken cancellationToken)
-        => await ZipAsync(await ListAsync(directory, type, cancellationToken), progress: null, cancellationToken);
-
-    /// <summary>
     /// Finds the files of a directory to zip: all files for an Artifact deployment, or the files git would commit (never <c>.git</c>, always <c>.gitignore</c>)
     /// for a Git deployment, leaving out the <see cref="ArtifactExclusions" />. When <c>type</c> is <c>null</c>, it is detected like Umbraco Cloud does.
     /// </summary>
@@ -40,14 +34,17 @@ internal sealed class ArtifactZipBuilder
 
         IReadOnlyList<string> candidates = resolvedType == DeploymentType.Git ? await GetGitFilesAsync(root, cancellationToken) : allFiles;
         List<string> excluded = candidates.Where(ArtifactExclusions.IsExcluded).ToList();
-        List<string> files = candidates.Where(file => ArtifactExclusions.IsExcluded(file) is false).ToList();
-        long totalBytes = files.Sum(file => new FileInfo(Path.Combine(root, file)).Length);
+        List<ArtifactFile> files = candidates
+            .Where(file => ArtifactExclusions.IsExcluded(file) is false)
+            .Select(file => new ArtifactFile(file, new FileInfo(Path.Combine(root, file)).Length))
+            .ToList();
 
-        return new ArtifactFiles(root, resolvedType, files, excluded, totalBytes);
+        return new ArtifactFiles(root, resolvedType, files, excluded);
     }
 
     /// <summary>
-    /// Zips the files to a temporary zip file, reporting the bytes of the files zipped so far (of <see cref="ArtifactFiles.TotalBytes" />) to <paramref name="progress" />.
+    /// Zips the files to a temporary zip file, reporting the bytes of the files zipped so far to <paramref name="progress" />. The sizes are the ones
+    /// from listing, so the progress ends at exactly <see cref="ArtifactFiles.TotalBytes" />.
     /// </summary>
     public async Task<ArtifactPackage> ZipAsync(ArtifactFiles files, IProgress<long>? progress, CancellationToken cancellationToken)
     {
@@ -60,12 +57,11 @@ internal sealed class ArtifactZipBuilder
                 {
                     using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
                     long zippedBytes = 0;
-                    foreach (string file in files.Files)
+                    foreach (ArtifactFile file in files.Files)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        string path = Path.Combine(files.Root, file);
-                        zip.CreateEntryFromFile(path, file, CompressionLevel.Optimal);
-                        zippedBytes += new FileInfo(path).Length;
+                        zip.CreateEntryFromFile(Path.Combine(files.Root, file.Path), file.Path, CompressionLevel.Optimal);
+                        zippedBytes += file.Length;
                         progress?.Report(zippedBytes);
                     }
                 },
@@ -77,8 +73,8 @@ internal sealed class ArtifactZipBuilder
             throw;
         }
 
-        bool hasDotUmbraco = files.Files.Contains(DotUmbracoFileName, StringComparer.Ordinal);
-        return new ArtifactPackage(zipPath, files.Type, hasDotUmbraco, isTemporary: true) { ExcludedFiles = files.ExcludedFiles };
+        bool hasDotUmbraco = files.Files.Any(file => string.Equals(file.Path, DotUmbracoFileName, StringComparison.Ordinal));
+        return new ArtifactPackage(zipPath, files.Type, hasDotUmbraco, isTemporary: true);
     }
 
     private static List<string> EnumerateFiles(string root)
