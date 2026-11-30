@@ -33,7 +33,12 @@ internal abstract class CloudProjectCommandTestBase
     {
         _directory = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_directory);
-        _environment = new FakeEnvironment(_directory) { CacheDirectory = Path.Combine(_directory, ".cache") };
+        _environment = new FakeEnvironment(_directory)
+        {
+            CacheDirectory = Path.Combine(_directory, ".cache"),
+            DataDirectory = Path.Combine(_directory, ".data"),
+        };
+        _environment.Variables["APPDATA"] = Path.Combine(_directory, ".appdata");
         _commands = [];
         _prompter = new Mock<IPrompter>(MockBehavior.Strict);
         _cloudApi = new Mock<ICloudApiClient>(MockBehavior.Strict);

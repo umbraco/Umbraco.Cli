@@ -22,6 +22,8 @@ internal sealed class LocalFileEnvironment : IEnvironment
 
     public string CacheDirectory => _inner.CacheDirectory;
 
+    public string DataDirectory => _inner.DataDirectory;
+
     public bool IsInputRedirected => _inner.IsInputRedirected;
 
     public bool IsErrorRedirected => _inner.IsErrorRedirected;
