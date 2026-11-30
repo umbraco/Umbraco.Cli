@@ -284,6 +284,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo(FixedId));
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.True);
+        Assert.That(json["copiedValues"]!.GetValue<int>(), Is.EqualTo(1));
         Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
         Assert.That(UserSecretsFile.Load(SecretsPath(FixedId)).Flatten(), Is.EquivalentTo(new Dictionary<string, string> { ["ConnectionStrings:umbracoDbDSN"] = "my-own" }));
         Assert.That(File.Exists(SecretsPath("5d2c1b0a-random")), Is.True, "the old store is kept");
@@ -292,6 +293,46 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         // Run again, the ID is the project's: nothing changes
         CliResult again = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
         Assert.That(JsonNode.Parse(again.Stdout)!["csprojUpdated"]!.GetValue<bool>(), Is.False, again.ToString());
+        Assert.That(JsonNode.Parse(again.Stdout)!["copiedValues"]!.GetValue<int>(), Is.Zero, again.ToString());
+    }
+
+    [Test]
+    public async Task CloudPrepare_ExistingRandomId_SaysHowManyValuesWereCopied()
+    {
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        File.WriteAllText(project, ProjectFile.Replace("<PropertyGroup>\n", "<PropertyGroup>\n    <UserSecretsId>5d2c1b0a-random</UserSecretsId>\n", StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.GetDirectoryName(SecretsPath("5d2c1b0a-random"))!);
+        File.WriteAllText(SecretsPath("5d2c1b0a-random"), """{ "ConnectionStrings": { "umbracoDbDSN": "my-own" }, "Mine": "mine" }""");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("  Set UserSecretsId in Site.csproj. Commit it, so your team uses the same user secrets."));
+        Assert.That(result.Stdout, Does.Contain("  Copied 2 of your own values from the previous user secrets (5d2c1b0a-random)."));
+    }
+
+    [Test]
+    public async Task CloudPrepare_RootDotUmbracoPointsAtAnotherProject_PullsIntoThePreparedProject()
+    {
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        string other = Path.Combine(_directory, "other", "Other.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllText(other, ProjectFile);
+        File.WriteAllText(Path.Combine(_directory, ".umbraco"), "[project]\nbase = \"other\"\ncsproj = \"Other.csproj\"\n");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+        _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
+        _cloudApi
+            .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
+
+        CliResult result = await RunAsync("cloud", "prepare", "--project", project, "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo(FixedId));
+        Assert.That(UserSecretsFile.Load(SecretsPath(FixedId)).Flatten()["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
+        Assert.That(File.ReadAllText(other), Is.EqualTo(ProjectFile));
     }
 
     [Test]

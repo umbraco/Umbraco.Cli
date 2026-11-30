@@ -15,8 +15,10 @@ internal static class CloudInitText
     /// Formats the result as text: a headline, what was added and written, and the next steps.
     /// </summary>
     /// <param name="result">The result of the command.</param>
+    /// <param name="currentDirectory">The directory the command was run in, which paths in sentences are relative to.</param>
+    /// <param name="previousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
     /// <param name="dotUmbracoLeftUnchanged">Whether <c>prepare</c> left an existing <c>.umbraco</c> file unchanged that points at another project (with a warning).</param>
-    public static string Format(CloudInitResult result, bool dotUmbracoLeftUnchanged = false)
+    public static string Format(CloudInitResult result, string currentDirectory, string? previousUserSecretsId, bool dotUmbracoLeftUnchanged = false)
     {
         var text = new StringBuilder();
         text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged));
@@ -44,7 +46,12 @@ internal static class CloudInitText
 
         if (result.CsprojUpdated)
         {
-            text.AppendLine($"  Set UserSecretsId in {result.ProjectPath}. Commit it, so your team uses the same user secrets.");
+            text.AppendLine($"  Set UserSecretsId in {Path.GetRelativePath(currentDirectory, result.ProjectPath)}. Commit it, so your team uses the same user secrets.");
+        }
+
+        if (result.CopiedValues > 0)
+        {
+            text.AppendLine($"  Copied {result.CopiedValues} of your own values from the previous user secrets ({previousUserSecretsId}).");
         }
 
         text.AppendLine(result.Built ? "  Restored and built the project." : "  Restored the project.");
@@ -57,7 +64,16 @@ internal static class CloudInitText
         text.AppendLine();
         text.AppendLine("Next steps:");
         int step = 1;
-        if (result.Configuration == "not-configured")
+        if (result.Configuration == "not-configured" && result.UserSecretsId is not null)
+        {
+            // The UserSecretsId is set, only the CI/CD API key was missing
+            text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud into the user secrets: set {CloudCredentialsResolver.ApiKeyVariable} to the project's CI/CD API key");
+            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), and run in the project's directory:");
+            text.AppendLine("       umbraco cloud configuration pull");
+            text.AppendLine("     Or save the key for this repository and pull with:");
+            text.AppendLine("       umbraco cloud configuration init");
+        }
+        else if (result.Configuration == "not-configured")
         {
             text.AppendLine($"  {step++}. Set the project's UserSecretsId, save its CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
             text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run in the project's directory:");

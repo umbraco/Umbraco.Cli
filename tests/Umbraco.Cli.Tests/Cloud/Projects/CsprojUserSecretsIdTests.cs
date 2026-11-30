@@ -1,6 +1,7 @@
 using System.Text;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud.Projects;
+using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Tests.Cloud.Projects;
 
@@ -179,6 +180,20 @@ internal sealed class CsprojUserSecretsIdTests
 
         Assert.Throws<System.Xml.XmlException>(() => CsprojUserSecretsId.Read(path));
         Assert.Throws<System.Xml.XmlException>(() => CsprojUserSecretsId.Ensure(path, Id));
+    }
+
+    [Test]
+    public void Ensure_ProjectFileIsASymbolicLink_ThrowsUsageExceptionAndLeavesTheTarget()
+    {
+        const string content = "<Project>\n  <PropertyGroup />\n</Project>\n";
+        string target = Write(content);
+        string link = Path.Combine(_directory, "Link.csproj");
+        WebProjectLocatorTests.AssumeSymbolicLink(link, target);
+
+        UsageException exception = Assert.Throws<UsageException>(() => CsprojUserSecretsId.Ensure(link, Id))!;
+
+        Assert.That(exception.Message, Does.Contain(link));
+        Assert.That(File.ReadAllText(target), Is.EqualTo(content));
     }
 
     private string Write(string content, bool bom = false)

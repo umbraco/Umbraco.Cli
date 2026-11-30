@@ -13,25 +13,33 @@ namespace Umbraco.Cli.Cloud.Projects;
 internal sealed record WebProject(string CsprojPath, string UserSecretsId, string ProjectId);
 
 /// <summary>
-/// Finds the web project a command run in a directory applies to.
+/// Finds the web project a command run in a directory applies to. A project file is only used when it's inside the git repository (or the current directory outside
+/// one), with symbolic links followed, so a cloned repository can't point the CLI at a file elsewhere.
 /// </summary>
 internal static class WebProjectLocator
 {
     /// <summary>
+    /// How many symbolic links are followed in one path before it counts as outside (like <c>SYMLOOP_MAX</c>).
+    /// </summary>
+    private const int MaxLinks = 40;
+
+    /// <summary>
     /// Finds the project file for a command run in <paramref name="currentDirectory" />: the one the nearest <c>.umbraco</c> file points at (searching up to the root of the
     /// git repository), else the only <c>*.csproj</c> in the current directory. Outside a repository, only the current directory is checked. Returns <c>null</c> when there's none.
     /// </summary>
+    /// <exception cref="UsageException">The project file is outside the repository (or the current directory outside one), with symbolic links followed.</exception>
     public static string? FindProject(string currentDirectory)
     {
         string start = Path.GetFullPath(currentDirectory);
         string? root = RepositoryRoot.Find(start);
+        string boundary = root ?? start;
 
         for (DirectoryInfo? directory = new(start); directory is not null; directory = directory.Parent)
         {
             string dotUmbraco = Path.Combine(directory.FullName, DotUmbracoFile.FileName);
             if (File.Exists(dotUmbraco) && DotUmbracoFile.Resolve(dotUmbraco) is string csproj && File.Exists(csproj))
             {
-                return csproj;
+                return Inside(csproj, boundary, $"{dotUmbraco} points at {csproj}");
             }
 
             if (root is null || SamePath(directory.FullName, root))
@@ -41,15 +49,15 @@ internal static class WebProjectLocator
         }
 
         string[] csprojs = Directory.GetFiles(start, "*.csproj");
-        return csprojs.Length == 1 ? csprojs[0] : null;
+        return csprojs.Length == 1 ? Inside(csprojs[0], boundary, $"The project file {csprojs[0]} is a symbolic link to a file") : null;
     }
 
     /// <summary>
     /// Finds the web project with a fixed Cloud <c>UserSecretsId</c>: <see cref="FindProject" />'s when it has one, else the one below the repository root (up to four levels deep;
-    /// <c>bin</c>, <c>obj</c>, <c>node_modules</c> and folders starting with a dot are skipped). Several project files of the same Cloud project give the one nearest to
-    /// <paramref name="currentDirectory" />. Returns <c>null</c> when there's none, and outside a repository doesn't search below.
+    /// <c>bin</c>, <c>obj</c>, <c>node_modules</c> and folders starting with a dot are skipped, as are symbolic links to files outside the repository). Several project files of
+    /// the same Cloud project give the one nearest to <paramref name="currentDirectory" />. Returns <c>null</c> when there's none, and outside a repository doesn't search below.
     /// </summary>
-    /// <exception cref="UsageException">Project files of several Cloud projects were found below the repository root.</exception>
+    /// <exception cref="UsageException">Project files of several Cloud projects were found below the repository root, or <see cref="FindProject" />'s is outside the repository.</exception>
     public static WebProject? FindCloudProject(string currentDirectory)
     {
         string start = Path.GetFullPath(currentDirectory);
@@ -63,8 +71,7 @@ internal static class WebProjectLocator
             return null;
         }
 
-        List<WebProject> projects = ProjectDirectories.Enumerate(root)
-            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.csproj"))
+        List<WebProject> projects = ProjectFilesBelow(root)
             .Select(Cloud)
             .OfType<WebProject>()
             .ToList();
@@ -72,7 +79,7 @@ internal static class WebProjectLocator
         if (projects.Select(project => project.ProjectId).Distinct().Count() > 1)
         {
             throw new UsageException(
-                $"Several Umbraco Cloud projects were found: {string.Join(", ", projects.Select(project => Path.GetRelativePath(start, project.CsprojPath)).Order(StringComparer.Ordinal))}.",
+                $"Several Umbraco Cloud projects were found: {Describe(projects.Select(project => project.CsprojPath), start)}.",
                 "Run the command in the directory of the Umbraco project.");
         }
 
@@ -81,6 +88,63 @@ internal static class WebProjectLocator
             .ThenBy(project => project.CsprojPath, StringComparer.Ordinal)
             .FirstOrDefault();
     }
+
+    /// <summary>
+    /// Finds the project file to set the fixed <c>UserSecretsId</c> on: <see cref="FindProject" />'s, else the one with a fixed Cloud <c>UserSecretsId</c> below the
+    /// repository root (<see cref="FindCloudProject" />), else the only project file below the repository root whatever its <c>UserSecretsId</c>. Returns <c>null</c>
+    /// when there's none, and outside a repository doesn't search below.
+    /// </summary>
+    /// <exception cref="UsageException">Several projects were found below the repository root, or <see cref="FindProject" />'s is outside the repository.</exception>
+    public static string? FindProjectToSetUp(string currentDirectory)
+    {
+        string start = Path.GetFullPath(currentDirectory);
+        if ((FindProject(start) ?? FindCloudProject(start)?.CsprojPath) is string found)
+        {
+            return found;
+        }
+
+        if (RepositoryRoot.Find(start) is not string root)
+        {
+            return null;
+        }
+
+        List<string> projects = ProjectFilesBelow(root).ToList();
+        return projects.Count > 1
+            ? throw new UsageException($"Several Umbraco projects were found: {Describe(projects, start)}.", "Run the command in the directory of the Umbraco project.")
+            : projects.SingleOrDefault();
+    }
+
+    /// <summary>
+    /// Gets whether <paramref name="path" /> is below <paramref name="boundary" /> once every symbolic link in either path is followed.
+    /// A path that can't be resolved (a link loop, or a link that can't be read) counts as outside.
+    /// </summary>
+    internal static bool IsInside(string path, string boundary)
+    {
+        string relative;
+        try
+        {
+            int links = 0;
+            relative = Path.GetRelativePath(RealPath(boundary, ref links), RealPath(path, ref links));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return relative != "."
+            && relative != ".."
+            && Path.IsPathRooted(relative) is false
+            && relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) is false;
+    }
+
+    /// <summary>
+    /// Gets the project files below the repository root (see <see cref="ProjectDirectories" />), leaving out symbolic links to files outside it.
+    /// </summary>
+    private static IEnumerable<string> ProjectFilesBelow(string root)
+        => ProjectDirectories.Enumerate(root)
+            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.csproj"))
+            .Select(Path.GetFullPath)
+            .Where(csproj => IsInside(csproj, root));
 
     private static WebProject? Cloud(string csprojPath)
     {
@@ -97,6 +161,52 @@ internal static class WebProjectLocator
 
         return CsprojUserSecretsId.ProjectIdOf(id) is { } projectId ? new WebProject(Path.GetFullPath(csprojPath), id!, projectId) : null;
     }
+
+    /// <summary>
+    /// Returns <paramref name="csprojPath" /> when it's inside <paramref name="boundary" />, with symbolic links followed.
+    /// </summary>
+    /// <param name="csprojPath">The project file.</param>
+    /// <param name="boundary">The repository root, or the current directory outside a repository.</param>
+    /// <param name="what">How the file was found, for the message: the start of a sentence that ends with "outside {boundary}".</param>
+    /// <exception cref="UsageException">The project file is outside <paramref name="boundary" />.</exception>
+    private static string Inside(string csprojPath, string boundary, string what)
+        => IsInside(csprojPath, boundary)
+            ? csprojPath
+            : throw new UsageException(
+                $"{what} outside {boundary}, so the CLI doesn't use it.",
+                "Run the command in the directory of the Umbraco project, and make sure its .umbraco file points at the project in the repository.");
+
+    /// <summary>
+    /// Gets the full path with every symbolic link in it followed (like <c>realpath</c>), as far as the path exists.
+    /// </summary>
+    /// <exception cref="IOException">More than <see cref="MaxLinks" /> links were followed.</exception>
+    private static string RealPath(string path, ref int links)
+    {
+        string full = Path.GetFullPath(path);
+        string current = Path.GetPathRoot(full)!;
+        foreach (string segment in full[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            FileSystemInfo entry = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (entry.LinkTarget is null)
+            {
+                continue;
+            }
+
+            if (++links > MaxLinks)
+            {
+                throw new IOException($"Too many symbolic links in {path}.");
+            }
+
+            // The target can itself be below a link
+            current = RealPath(entry.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? current, ref links);
+        }
+
+        return current;
+    }
+
+    private static string Describe(IEnumerable<string> csprojPaths, string start)
+        => string.Join(", ", csprojPaths.Select(path => Path.GetRelativePath(start, path)).Order(StringComparer.Ordinal));
 
     private static int Segments(string relativePath)
         => relativePath == "." ? 0 : relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Length;

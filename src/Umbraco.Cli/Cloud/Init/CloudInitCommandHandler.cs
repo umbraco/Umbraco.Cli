@@ -73,7 +73,7 @@ internal sealed class CloudInitCommandHandler
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
 
-        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result));
+        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, currentDirectory, finish.PreviousUserSecretsId));
         return ExitCodes.Success;
     }
 

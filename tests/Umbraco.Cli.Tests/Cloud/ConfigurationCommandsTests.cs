@@ -658,6 +658,97 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
+    public async Task Init_DotUmbracoPointsOutsideTheDirectory_IsUsageErrorAndLeavesThatProjectUntouched()
+    {
+        string outside = Path.Combine(_root, "outside", "Site.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.WriteAllText(outside, CsprojText(null));
+        File.WriteAllText(Path.Combine(_directory, ".umbraco"), "[project]\nbase = \"../outside\"\ncsproj = \"Site.csproj\"\n");
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain(outside));
+        Assert.That(File.ReadAllText(outside), Is.EqualTo(CsprojText(null)));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Init_FromTheRepositoryRoot_SetsUpTheOnlyProjectBelowIt()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        File.Delete(Csproj);
+        string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(web)!);
+        File.WriteAllText(web, CsprojText("8e3f9a52-random-id"));
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(web));
+        Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
+    }
+
+    [Test]
+    public async Task Init_SeveralProjectsBelowTheRepositoryRoot_IsUsageErrorNamingThemWithoutAskingUmbracoCloud()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        File.Delete(Csproj);
+        foreach (string name in new[] { "Web", "Core" })
+        {
+            Directory.CreateDirectory(Path.Combine(_directory, "src", name));
+            File.WriteAllText(Path.Combine(_directory, "src", name, $"{name}.csproj"), CsprojText(null));
+        }
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain(Path.Combine("src", "Web", "Web.csproj")).And.Contain(Path.Combine("src", "Core", "Core.csproj")));
+        Assert.That(result.Stderr, Does.Contain("Run the command in the directory of the Umbraco project."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Init_InteractiveWithoutAProject_FailsBeforeAsking()
+    {
+        File.Delete(Csproj);
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No Umbraco project was found."));
+        _prompter.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public async Task Init_Interactive_TheProjectWithoutAFixedId_DoesNotDefaultToAnotherProjectsId()
+    {
+        // The project of the current directory has no fixed ID; another one below the repository root has one
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        WriteCsproj(null);
+        string other = Path.Combine(_directory, "other", "Other.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllText(other, CsprojText("umbraco-cloud-00000000-0000-0000-0000-000000000009"));
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _prompter.Setup(x => x.AskAsync("Umbraco Cloud project ID:", string.Empty, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.Setup(x => x.AskSecretAsync("CI/CD API key:", It.IsAny<CancellationToken>())).ReturnsAsync("key-2");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(FixedId)));
+    }
+
+    [Test]
     public async Task Init_InvalidCsproj_IsUsageErrorNamingTheFile()
     {
         File.WriteAllText(Csproj, "<Project><PropertyGroup>s3cr3t</Project>");

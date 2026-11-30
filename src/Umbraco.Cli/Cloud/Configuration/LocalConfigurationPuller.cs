@@ -74,25 +74,6 @@ internal sealed class LocalConfigurationPuller
     }
 
     /// <summary>
-    /// Pulls the values, warning instead of failing when they can't be pulled (the values can be pulled later).
-    /// </summary>
-    /// <returns><c>pulled</c> or <c>failed</c>, and the alias of the environment the configuration was pulled from (when it was pulled and Umbraco Cloud says).</returns>
-    public async Task<(string Configuration, string? Environment)> TryPullAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
-    {
-        try
-        {
-            _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-            ConfigurationPullResult result = await PullAsync(credentials, environmentAlias: null, directory, cancellationToken);
-            return ("pulled", result.Environment);
-        }
-        catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
-        {
-            WarnPullFailed(exception);
-            return ("failed", null);
-        }
-    }
-
-    /// <summary>
     /// Copies the developer's own values from the user secrets of the <c>UserSecretsId</c> a project used before into those of its new one: every key the new store
     /// doesn't have, except the keys pulled for the previous Cloud project when the previous ID was another project's fixed ID. The old store isn't changed.
     /// </summary>
@@ -172,8 +153,8 @@ internal sealed class LocalConfigurationPuller
     /// <summary>
     /// Makes the <c>UserSecretsId</c> of the project file the fixed ID of the project, and copies the developer's own values when it replaced another ID (see <see cref="CopyOwnValues" />).
     /// </summary>
-    /// <exception cref="UsageException">The project file isn't valid XML (the message names the file, never its content).</exception>
-    public (CsprojUserSecretsId.EnsureResult Id, int CopiedValues) EnsureUserSecretsId(string csprojPath, string projectId)
+    /// <exception cref="UsageException">The project file isn't valid XML (the message names the file, never its content), or is a symbolic link.</exception>
+    private (CsprojUserSecretsId.EnsureResult Id, int CopiedValues) EnsureUserSecretsId(string csprojPath, string projectId)
     {
         CsprojUserSecretsId.EnsureResult id;
         try
@@ -191,25 +172,32 @@ internal sealed class LocalConfigurationPuller
 
     /// <summary>
     /// Sets the fixed <c>UserSecretsId</c> on the project file (copying the developer's own values when it replaced another ID), saves the CI/CD API key in the
-    /// CLI's credentials file (keeping the names of the pulled keys), then pulls the values into the user secrets unless <paramref name="pull" /> is <c>false</c>.
-    /// A failed pull only warns.
+    /// CLI's credentials file when <paramref name="saveApiKey" /> is <c>true</c> (keeping the names of the pulled keys), then pulls the values into the user secrets
+    /// of that ID when <paramref name="pull" /> is <c>true</c> and there's a key. A failed pull only warns. Shared by <c>umbraco cloud configuration init</c>, which
+    /// saves the key, and <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>, which never do.
     /// </summary>
-    /// <param name="credentials">The project and CI/CD API key.</param>
+    /// <param name="projectId">The Cloud project ID.</param>
+    /// <param name="apiKey">The CI/CD API key to pull with, or <c>null</c> when there's none.</param>
     /// <param name="csprojPath">The project file of the web project.</param>
-    /// <param name="pull">Whether to pull the values after saving the credentials.</param>
+    /// <param name="saveApiKey">Whether to save <paramref name="apiKey" /> in the credentials file.</param>
+    /// <param name="pull">Whether to pull the values.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <exception cref="UsageException">The project file isn't valid XML.</exception>
+    /// <returns>What was done; the configuration is <c>skipped</c> when it wasn't pulled.</returns>
+    /// <exception cref="UsageException"><paramref name="projectId" /> isn't a GUID, or the project file isn't valid XML or is a symbolic link.</exception>
     /// <exception cref="CliException">The user secrets or the credentials file can't be read.</exception>
-    public async Task<SetUpResult> SetUpAsync(CloudCredentials credentials, string csprojPath, bool pull, CancellationToken cancellationToken)
+    public async Task<SetUpResult> SetUpAsync(string projectId, string? apiKey, string csprojPath, bool saveApiKey, bool pull, CancellationToken cancellationToken)
     {
-        string projectId = ProjectIds.Normalize(credentials.ProjectId);
+        projectId = ProjectIds.Normalize(projectId);
         (CsprojUserSecretsId.EnsureResult id, int copied) = EnsureUserSecretsId(csprojPath, projectId);
 
-        CloudCredentialsStore store = CredentialsStore;
-        CloudCredentialsFile saved = store.Read(projectId) ?? new CloudCredentialsFile { ProjectId = projectId };
-        store.Write(saved with { ProjectId = projectId, ApiKey = credentials.ApiKey });
+        if (saveApiKey && apiKey is not null)
+        {
+            CloudCredentialsStore store = CredentialsStore;
+            CloudCredentialsFile saved = store.Read(projectId) ?? new CloudCredentialsFile { ProjectId = projectId };
+            store.Write(saved with { ProjectId = projectId, ApiKey = apiKey });
+        }
 
-        if (pull is false)
+        if (pull is false || apiKey is null)
         {
             return new SetUpResult(id, copied, "skipped", null, []);
         }
@@ -217,7 +205,7 @@ internal sealed class LocalConfigurationPuller
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-            Pulled pulled = await PullIntoAsync(credentials with { ProjectId = projectId }, environmentAlias: null, id.UserSecretsId, cancellationToken);
+            Pulled pulled = await PullIntoAsync(new CloudCredentials(projectId, apiKey), environmentAlias: null, id.UserSecretsId, cancellationToken);
             return new SetUpResult(id, copied, "pulled", pulled.Environment, pulled.Names);
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
@@ -259,7 +247,7 @@ internal sealed class LocalConfigurationPuller
 
         List<string> names = values.Keys.Order(StringComparer.Ordinal).ToList();
         secrets.Save(secretsPath);
-        store.Write(saved with { PulledKeys = names });
+        store.Write(saved with { ProjectId = credentials.ProjectId, PulledKeys = names });
         return new Pulled(secretsPath, environment, names);
     }
 

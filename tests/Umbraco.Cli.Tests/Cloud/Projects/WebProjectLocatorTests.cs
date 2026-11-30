@@ -10,17 +10,20 @@ internal sealed class WebProjectLocatorTests
     private const string IdA = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
     private const string IdB = "8f2504e0-4f89-11d3-9a0c-0305e82c3302";
 
+    private string _temp = null!;
     private string _root = null!;
 
     [SetUp]
     public void SetUp()
     {
-        _root = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
+        // The repository, and a folder next to it that's outside it
+        _temp = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
+        _root = Path.Combine(_temp, "repository");
         Directory.CreateDirectory(Path.Combine(_root, ".git"));
     }
 
     [TearDown]
-    public void TearDown() => Directory.Delete(_root, recursive: true);
+    public void TearDown() => Directory.Delete(_temp, recursive: true);
 
     [Test]
     public void FindProject_DotUmbraco_ReturnsItsCsproj()
@@ -47,6 +50,127 @@ internal sealed class WebProjectLocatorTests
         Csproj("B.csproj", null);
 
         Assert.That(WebProjectLocator.FindProject(_root), Is.Null);
+    }
+
+    [Test]
+    public void FindProject_DotUmbracoBaseOutsideTheRepository_ThrowsUsageExceptionNamingThePath()
+    {
+        string outside = Csproj("../outside/Web.csproj", null);
+        File.WriteAllText(Path.Combine(_root, ".umbraco"), DotUmbracoText("../outside", "Web.csproj"));
+
+        UsageException exception = Assert.Throws<UsageException>(() => WebProjectLocator.FindProject(_root))!;
+
+        Assert.That(exception.Message, Does.Contain(outside));
+    }
+
+    [Test]
+    public void FindProject_DotUmbracoAbsoluteBase_ThrowsUsageExceptionNamingThePath()
+    {
+        string outside = Csproj("../outside/Web.csproj", null);
+        File.WriteAllText(Path.Combine(_root, ".umbraco"), DotUmbracoText(Path.GetDirectoryName(outside)!.Replace('\\', '/'), "Web.csproj"));
+
+        UsageException exception = Assert.Throws<UsageException>(() => WebProjectLocator.FindProject(_root))!;
+
+        Assert.That(exception.Message, Does.Contain(outside));
+    }
+
+    [Test]
+    public void FindProject_OutsideRepository_DotUmbracoAboveTheCurrentDirectory_ThrowsUsageException()
+    {
+        Directory.Delete(Path.Combine(_root, ".git"));
+        Csproj("Web.csproj", null);
+        string sub = Directory.CreateDirectory(Path.Combine(_root, "sub")).FullName;
+        File.WriteAllText(Path.Combine(sub, ".umbraco"), DotUmbracoText("..", "Web.csproj"));
+
+        Assert.Throws<UsageException>(() => WebProjectLocator.FindProject(sub));
+    }
+
+    [Test]
+    public void FindProject_DotUmbracoInsideTheRepositoryThroughParentSegments_ReturnsIt()
+    {
+        string csproj = Csproj("src/Web/Web.csproj", null);
+        string sub = Directory.CreateDirectory(Path.Combine(_root, "docs")).FullName;
+        File.WriteAllText(Path.Combine(sub, ".umbraco"), DotUmbracoText("../src/Web", "Web.csproj"));
+
+        Assert.That(WebProjectLocator.FindProject(sub), Is.EqualTo(csproj));
+    }
+
+    [Test]
+    public void FindProject_CsprojIsASymbolicLinkOutsideTheRepository_ThrowsUsageExceptionNamingThePath()
+    {
+        string outside = Csproj("../outside/Web.csproj", null);
+        string link = Path.Combine(_root, "Web.csproj");
+        AssumeSymbolicLink(link, outside);
+
+        UsageException exception = Assert.Throws<UsageException>(() => WebProjectLocator.FindProject(_root))!;
+
+        Assert.That(exception.Message, Does.Contain(link));
+    }
+
+    [Test]
+    public void FindCloudProject_CsprojBelowRootIsASymbolicLinkOutsideTheRepository_IsSkipped()
+    {
+        string outside = Csproj("../outside/Web.csproj", $"umbraco-cloud-{IdB}");
+        AssumeSymbolicLink(Path.Combine(_root, "a", "Link.csproj"), outside);
+        string web = Csproj("b/Web.csproj", $"umbraco-cloud-{IdA}");
+
+        Assert.That(WebProjectLocator.FindCloudProject(_root)!.CsprojPath, Is.EqualTo(web));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_ProjectOfTheCurrentDirectory_WinsOverTheFixedId()
+    {
+        string own = Csproj("Web.csproj", null);
+        Csproj("other/Other.csproj", $"umbraco-cloud-{IdA}");
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.EqualTo(own));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_FixedIdBelowRoot_WinsOverOtherProjects()
+    {
+        Csproj("src/Core/Core.csproj", null);
+        string web = Csproj("src/Web/Web.csproj", $"umbraco-cloud-{IdA}");
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.EqualTo(web));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_SingleProjectBelowRoot_ReturnsItWhateverItsId()
+    {
+        string web = Csproj("src/Web/Web.csproj", "random");
+        Csproj("src/Web/bin/Debug/Copy.csproj", null);
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.EqualTo(web));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_SeveralProjectsBelowRoot_ThrowsUsageExceptionNamingThem()
+    {
+        Csproj("src/Web/Web.csproj", null);
+        Csproj("src/Core/Core.csproj", "random");
+
+        UsageException exception = Assert.Throws<UsageException>(() => WebProjectLocator.FindProjectToSetUp(_root))!;
+
+        Assert.That(exception.Message, Does.Contain(Path.Combine("src", "Web", "Web.csproj")).And.Contain(Path.Combine("src", "Core", "Core.csproj")));
+        Assert.That(exception.Hint, Does.Contain("Run the command in the directory of the Umbraco project."));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_None_ReturnsNull()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "src"));
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.Null);
+    }
+
+    [Test]
+    public void FindProjectToSetUp_OutsideRepository_DoesNotSearchBelow()
+    {
+        Directory.Delete(Path.Combine(_root, ".git"));
+        Csproj("src/Web/Web.csproj", null);
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.Null);
     }
 
     [Test]
@@ -127,6 +251,26 @@ internal sealed class WebProjectLocatorTests
         string group = userSecretsId is null ? "" : $"<UserSecretsId>{userSecretsId}</UserSecretsId>";
         File.WriteAllText(path, $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup>{group}</PropertyGroup></Project>");
         return path;
+    }
+
+    /// <summary>
+    /// Creates a symbolic link, or makes the test inconclusive where that isn't permitted (Windows without the privilege or developer mode).
+    /// </summary>
+    internal static void AssumeSymbolicLink(string path, string target)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        bool created;
+        try
+        {
+            File.CreateSymbolicLink(path, target);
+            created = true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            created = false;
+        }
+
+        Assume.That(created, "Creating a symbolic link isn't permitted here.");
     }
 
     private static string DotUmbracoText(string baseDirectory, string csproj) => $"[project]\nbase = \"{baseDirectory}\"\ncsproj = \"{csproj}\"\n";

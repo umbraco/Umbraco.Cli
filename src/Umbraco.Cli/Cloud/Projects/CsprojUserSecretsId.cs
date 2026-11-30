@@ -48,9 +48,10 @@ internal static class CsprojUserSecretsId
 
     /// <summary>
     /// Makes the project file's <c>UserSecretsId</c> the fixed ID of <paramref name="projectId" />: keeps it when it's already that project's (however it's written), else inserts or replaces it.
-    /// Only that element changes; the rest of the file (line endings, BOM, indentation) is kept byte for byte.
+    /// Only that element changes; the rest of the file (line endings, BOM, indentation) is kept byte for byte. A project file that is a symbolic link is never written,
+    /// as the write would go to the link's target, which a cloned repository could point anywhere.
     /// </summary>
-    /// <exception cref="Umbraco.Cli.Infrastructure.UsageException"><paramref name="projectId" /> isn't a GUID.</exception>
+    /// <exception cref="Umbraco.Cli.Infrastructure.UsageException"><paramref name="projectId" /> isn't a GUID, or the project file needs changing and is a symbolic link.</exception>
     public static EnsureResult Ensure(string csprojPath, string projectId)
     {
         string fixedId = FixedIdFor(projectId);
@@ -69,6 +70,13 @@ internal static class CsprojUserSecretsId
         if (existing is not null && ProjectIdOf(previous) == ProjectIds.Normalize(projectId))
         {
             return new EnsureResult(previous!, false, null);
+        }
+
+        if (new FileInfo(csprojPath).LinkTarget is not null)
+        {
+            throw new UsageException(
+                $"{csprojPath} is a symbolic link, so the CLI doesn't set its UserSecretsId.",
+                $"Add <{ElementName}>{fixedId}</{ElementName}> to the project file yourself.");
         }
 
         string updated = existing is not null

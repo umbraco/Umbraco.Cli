@@ -537,6 +537,13 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.True);
         Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"), "without the CI/CD API key nothing is pulled");
         Assert.That(Directory.Exists(_environment.DataDirectory), Is.False, "credentials are never saved");
+
+        // Only the key is missing: the next step is to pull, not to set the UserSecretsId
+        UseSubdirectory("other");
+        CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
+        Assert.That(text.ExitCode, Is.EqualTo(ExitCodes.Success), text.ToString());
+        Assert.That(text.Stdout, Does.Not.Contain("Set the project's UserSecretsId"));
+        Assert.That(text.Stdout, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("umbraco cloud configuration pull").And.Contain("umbraco cloud configuration init"));
     }
 
     [Test]
@@ -599,7 +606,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain($"Pulled the configuration from the development environment into the user secrets ({FixedId})."));
-        Assert.That(result.Stdout, Does.Contain($"Set UserSecretsId in {Path.Combine(_directory, "src", "MySite", "MySite.csproj")}. Commit it"));
+        Assert.That(result.Stdout, Does.Contain($"  Set UserSecretsId in {Path.Combine("src", "MySite", "MySite.csproj")}. Commit it"));
         Assert.That(result.Stdout, Does.Not.Contain("umbraco cloud configuration init"));
     }
 

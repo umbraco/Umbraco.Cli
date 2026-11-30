@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Projects;
@@ -47,17 +48,17 @@ internal sealed class ConfigurationInitCommandHandler
     public async Task<int> HandleAsync(string? projectId, bool noPull, bool nonInteractive, CancellationToken cancellationToken)
     {
         bool interactive = nonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
-        string resolvedProjectId = ProjectIds.Normalize(await ResolveProjectIdAsync(projectId, interactive, cancellationToken));
-        var credentials = new CloudCredentials(resolvedProjectId, await ResolveApiKeyAsync(resolvedProjectId, interactive, cancellationToken));
 
-        // Found before asking Umbraco Cloud, as there's nothing to set up without it
+        // Found before asking for anything, as there's nothing to set up without it
         string csprojPath = FindWebProject();
+        string resolvedProjectId = ProjectIds.Normalize(await ResolveProjectIdAsync(projectId, csprojPath, interactive, cancellationToken));
+        var credentials = new CloudCredentials(resolvedProjectId, await ResolveApiKeyAsync(resolvedProjectId, interactive, cancellationToken));
 
         // Check the credentials before saving them, so a mistyped key isn't kept
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
         await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, includeActive: false, cancellationToken);
 
-        LocalConfigurationPuller.SetUpResult setUp = await _puller.SetUpAsync(credentials, csprojPath, pull: noPull is false, cancellationToken);
+        LocalConfigurationPuller.SetUpResult setUp = await _puller.SetUpAsync(resolvedProjectId, credentials.ApiKey, csprojPath, saveApiKey: true, pull: noPull is false, cancellationToken);
 
         var result = new ConfigurationInitResult
         {
@@ -77,15 +78,15 @@ internal sealed class ConfigurationInitCommandHandler
     }
 
     /// <summary>
-    /// Gets the project ID from the option or the environment variable. Otherwise it's asked for, with the repository's (from the web project's <c>UserSecretsId</c>,
-    /// else the Umbraco project's <c>umbraco-cloud.json</c>) as the default, or that one is used without asking.
+    /// Gets the project ID from the option or the environment variable. Otherwise it's asked for, with the repository's (from the fixed <c>UserSecretsId</c> of the
+    /// web project, else the Umbraco project's <c>umbraco-cloud.json</c>) as the default, or that one is used without asking.
     /// </summary>
-    private async Task<string> ResolveProjectIdAsync(string? option, bool interactive, CancellationToken cancellationToken)
+    private async Task<string> ResolveProjectIdAsync(string? option, string csprojPath, bool interactive, CancellationToken cancellationToken)
     {
         string? value = string.IsNullOrWhiteSpace(option) ? GetProcessVariable(CloudCredentialsResolver.ProjectIdVariable) : option;
         if (string.IsNullOrWhiteSpace(value))
         {
-            string? known = FindInRepository();
+            string? known = FindInRepository(csprojPath);
             value = interactive ? await _prompter.AskAsync(ProjectIdQuestion, known ?? string.Empty, cancellationToken) : known;
         }
 
@@ -116,29 +117,28 @@ internal sealed class ConfigurationInitCommandHandler
     private string? GetProcessVariable(string name) => _environment.GetVariable(name) is { Length: > 0 } value ? value : null;
 
     /// <summary>
-    /// Finds the project ID of the repository: the fixed <c>UserSecretsId</c> of its web project, else its <c>umbraco-cloud.json</c>.
+    /// Finds the project ID of the repository: the fixed <c>UserSecretsId</c> of the web project, else the <c>umbraco-cloud.json</c> found from the current directory.
     /// </summary>
-    private string? FindInRepository()
+    private string? FindInRepository(string csprojPath)
     {
         try
         {
-            return WebProjectLocator.FindCloudProject(_environment.CurrentDirectory)?.ProjectId
+            return CsprojUserSecretsId.ProjectIdOf(CsprojUserSecretsId.Read(csprojPath))
                 ?? (UmbracoCloudJsonProjectId.Discover(_environment.CurrentDirectory) is string path ? UmbracoCloudJsonProjectId.Find(path) : null);
         }
-        catch (CliException)
+        catch (Exception exception) when (exception is CliException or XmlException)
         {
-            // Several projects, or an invalid file: there's just no default
+            // An invalid file: there's just no default
             return null;
         }
     }
 
     /// <summary>
-    /// Finds the project file to set the <c>UserSecretsId</c> on: the web project of the current directory, else the only one below the repository root with a fixed ID.
+    /// Finds the project file to set the <c>UserSecretsId</c> on (see <see cref="WebProjectLocator.FindProjectToSetUp" />).
     /// </summary>
-    /// <exception cref="UsageException">There's none, or there are several Cloud projects.</exception>
+    /// <exception cref="UsageException">There's none, there are several, or the one found is outside the repository.</exception>
     private string FindWebProject()
-        => WebProjectLocator.FindProject(_environment.CurrentDirectory)
-            ?? WebProjectLocator.FindCloudProject(_environment.CurrentDirectory)?.CsprojPath
+        => WebProjectLocator.FindProjectToSetUp(_environment.CurrentDirectory)
             ?? throw new UsageException("No Umbraco project was found.", "Run the command in the directory of the Umbraco project.");
 
     /// <summary>

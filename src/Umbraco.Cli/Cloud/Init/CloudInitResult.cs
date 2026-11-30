@@ -39,6 +39,7 @@ internal sealed record CloudInitResult
             ConfigurationEnvironment = finish.ConfigurationEnvironment,
             UserSecretsId = finish.UserSecretsId,
             CsprojUpdated = finish.CsprojUpdated,
+            CopiedValues = finish.CopiedValues,
         };
 
     public required bool Created { get; init; }
@@ -96,4 +97,9 @@ internal sealed record CloudInitResult
     /// Gets a value indicating whether the <c>UserSecretsId</c> was added to the project file or replaced in it (the change should be committed).
     /// </summary>
     public required bool CsprojUpdated { get; init; }
+
+    /// <summary>
+    /// Gets the number of the developer's own values copied from the user secrets of the <c>UserSecretsId</c> that was replaced.
+    /// </summary>
+    public required int CopiedValues { get; init; }
 }
