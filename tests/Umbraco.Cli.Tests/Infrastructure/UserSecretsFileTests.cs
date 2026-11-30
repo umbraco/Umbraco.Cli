@@ -154,6 +154,77 @@ public class UserSecretsFileTests
         Assert.That(UserSecretsFile.Load(path).Flatten()["K"], Is.EqualTo("v"));
     }
 
+    [Test]
+    public void Set_KeyExistsFlatWithNestedRest_ReplacesInPlace()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A:B":{"C":"old"}}"""));
+
+        file.Set("A:B:C", "new");
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B:C"] = "new" }));
+    }
+
+    [Test]
+    public void Set_FirstCandidateHasNoMatch_BacktracksToTheOtherForm()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A:B":{"C":"old"},"A":{"Other":"1"}}"""));
+
+        file.Set("A:B:C", "new");
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B:C"] = "new", ["A:Other"] = "1" }));
+    }
+
+    [Test]
+    public void Remove_MixedKey_RemovesIt()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A:B":{"C":"1","D":"2"}}"""));
+
+        Assert.That(file.Remove("A:B:C"), Is.True);
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B:D"] = "2" }));
+    }
+
+    [Test]
+    public void Remove_FlatKey_RemovesIt()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A:B:C":"1","Mine":"2"}"""));
+
+        Assert.That(file.Remove("a:b:c"), Is.True);
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["Mine"] = "2" }));
+    }
+
+    [Test]
+    public void Flatten_Arrays_ExpandsElementsByIndex()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":{"B":["x","y"]}}"""));
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B:0"] = "x", ["A:B:1"] = "y" }));
+    }
+
+    [Test]
+    public void Set_And_Remove_KeyIsAnArrayElement_ThrowWithoutRevealingTheValue()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":{"B":["x"]}}"""));
+
+        CliException set = Assert.Throws<CliException>(() => file.Set("A:B:0", "secret-value"))!;
+        CliException remove = Assert.Throws<CliException>(() => file.Remove("A:B:0"))!;
+
+        Assert.That(set.Message, Does.Contain("A:B:0").And.Not.Contain("secret-value"));
+        Assert.That(remove.Message, Does.Contain("A:B:0"));
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B:0"] = "x" }));
+    }
+
+    [Test]
+    public void Set_IndexBeyondTheArray_AddsFlatWithoutDuplicate()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":{"B":["x"]}}"""));
+
+        file.Set("A:B:5", "v");
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B:0"] = "x", ["A:B:5"] = "v" }));
+    }
+
     private string Write(string content)
     {
         string path = Path.Combine(_directory, "secrets.json");
