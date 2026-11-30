@@ -15,14 +15,14 @@ internal sealed class ConfigurationInitCommandHandler
 
     private const string ApiKeyQuestion = "CI/CD API key:";
 
-    private readonly LocalFileEnvironment _environment;
+    private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly LocalConfigurationPuller _puller;
     private readonly IPrompter _prompter;
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public ConfigurationInitCommandHandler(LocalFileEnvironment environment, ICloudApiClient cloudApiClient, LocalConfigurationPuller puller, IPrompter prompter, IOutput output, IReporter reporter)
+    public ConfigurationInitCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, LocalConfigurationPuller puller, IPrompter prompter, IOutput output, IReporter reporter)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -69,10 +69,10 @@ internal sealed class ConfigurationInitCommandHandler
     /// </summary>
     private async Task<string> ResolveProjectIdAsync(string? option, bool interactive, CancellationToken cancellationToken)
     {
-        string? value = string.IsNullOrWhiteSpace(option) ? _environment.GetProcessVariable(CloudCredentialsResolver.ProjectIdVariable) : option;
+        string? value = string.IsNullOrWhiteSpace(option) ? GetProcessVariable(CloudCredentialsResolver.ProjectIdVariable) : option;
         if (string.IsNullOrWhiteSpace(value))
         {
-            string? known = _environment.GetFileVariable(CloudCredentialsResolver.ProjectIdVariable) ?? FindInUmbracoCloudJson();
+            string? known = GetFileVariable(CloudCredentialsResolver.ProjectIdVariable) ?? FindInUmbracoCloudJson();
             value = interactive ? await _prompter.AskAsync(ProjectIdQuestion, known ?? string.Empty, cancellationToken) : known;
         }
 
@@ -89,13 +89,26 @@ internal sealed class ConfigurationInitCommandHandler
     /// </summary>
     private async Task<string> ResolveApiKeyAsync(bool interactive, CancellationToken cancellationToken)
     {
-        string? value = _environment.GetProcessVariable(CloudCredentialsResolver.ApiKeyVariable)
-            ?? (interactive ? await _prompter.AskSecretAsync(ApiKeyQuestion, cancellationToken) : _environment.GetFileVariable(CloudCredentialsResolver.ApiKeyVariable));
+        string? value = GetProcessVariable(CloudCredentialsResolver.ApiKeyVariable)
+            ?? (interactive ? await _prompter.AskSecretAsync(ApiKeyQuestion, cancellationToken) : GetFileVariable(CloudCredentialsResolver.ApiKeyVariable));
 
         return string.IsNullOrWhiteSpace(value)
             ? throw new UsageException("No CI/CD API key was specified.", $"{CloudCredentialsResolver.ApiKeyHint} Or run the command in a terminal to be asked for it.")
             : value.Trim();
     }
+
+    /// <summary>
+    /// Gets a variable set in the process environment, ignoring an empty one.
+    /// </summary>
+    private string? GetProcessVariable(string name) => _environment.GetVariable(name) is { Length: > 0 } value ? value : null;
+
+    /// <summary>
+    /// Gets a variable saved in the repository's <see cref="LocalEnvironmentFile" />, ignoring an empty one.
+    /// </summary>
+    private string? GetFileVariable(string name)
+        => LocalEnvironmentFile.Find(_environment.CurrentDirectory) is string path
+            && LocalEnvironmentFile.Read(path).TryGetValue(name, out string? value)
+            && value.Length > 0 ? value : null;
 
     private string? FindInUmbracoCloudJson()
     {

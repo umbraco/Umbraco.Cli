@@ -97,18 +97,4 @@ public class LocalEnvironmentFileTests
         File.WriteAllText(Path.Combine(repository, LocalEnvironmentFile.FileName), "A=2");
         Assert.That(LocalEnvironmentFile.Find(project), Is.EqualTo(Path.Combine(repository, LocalEnvironmentFile.FileName)));
     }
-
-    [Test]
-    public void LocalFileEnvironment_PrefersProcessVariablesOverTheFile()
-    {
-        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
-        File.WriteAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName), "FROM_FILE=file\nBOTH=file\n");
-        var inner = new FakeEnvironment(_directory) { Variables = { ["BOTH"] = "process" } };
-
-        var environment = new LocalFileEnvironment(inner);
-
-        Assert.That(environment.GetVariable("FROM_FILE"), Is.EqualTo("file"));
-        Assert.That(environment.GetVariable("BOTH"), Is.EqualTo("process"));
-        Assert.That(environment.GetVariable("MISSING"), Is.Null);
-    }
 }

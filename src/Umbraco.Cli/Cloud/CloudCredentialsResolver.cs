@@ -1,12 +1,14 @@
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Resolves the Umbraco Cloud credentials: the project ID from the option, the environment variable or <c>umbraco-cloud.json</c>
-/// (<c>--config</c>, else the uploaded directory or the Umbraco project of the current directory's repository), and the CI/CD API key from the environment
-/// variable only, as secrets are never given as options (see ADR 0009).
+/// Resolves the Umbraco Cloud credentials: the project ID from the option, the environment variable, <c>umbraco-cloud.json</c> (<c>--config</c>, else the uploaded
+/// directory), the fixed <c>UserSecretsId</c> of the repository's web project, or the repository's <c>umbraco-cloud.json</c>; and the CI/CD API key from the
+/// environment variable or the CLI's credentials file, as secrets are never given as options (see ADR 0009).
 /// </summary>
 internal static class CloudCredentialsResolver
 {
@@ -28,26 +30,42 @@ internal static class CloudCredentialsResolver
         // A missing upload directory is reported when it's uploaded, while a missing --config is an error here
         string? source = config ?? (uploadDirectory is not null && Directory.Exists(Path.GetFullPath(uploadDirectory, environment.CurrentDirectory)) ? uploadDirectory : null);
 
-        string? resolvedProjectId = FirstNonEmpty(projectId, environment.GetVariable(ProjectIdVariable))
+        string? found = FirstNonEmpty(projectId, environment.GetVariable(ProjectIdVariable))
             ?? (source is null ? null : UmbracoCloudJsonProjectId.Find(Path.GetFullPath(source, environment.CurrentDirectory)))
-            ?? (config is null && UmbracoCloudJsonProjectId.Discover(environment.CurrentDirectory) is string discovered ? UmbracoCloudJsonProjectId.Find(discovered) : null);
-        string? resolvedApiKey = FirstNonEmpty(environment.GetVariable(ApiKeyVariable));
+            ?? (config is null ? FindInRepository(environment.CurrentDirectory) : null);
 
-        if (resolvedProjectId is null)
-        {
-            throw new UsageException(
-                "No Umbraco Cloud project ID was specified.",
-                source is null
-                    ? $"Use --project-id, set the {ProjectIdVariable} environment variable, or run the command in the repository of an Umbraco project with an {UmbracoCloudJsonProjectId.FileName}."
-                    : $"Use --project-id, set the {ProjectIdVariable} environment variable, or set Deploy:Project:Id in '{source}' (for example with 'umbraco deploy init --project-id').");
-        }
+        string resolvedProjectId = ProjectIds.Normalize(found ?? throw new UsageException(
+            "No Umbraco Cloud project ID was specified.",
+            source is null
+                ? $"Run 'umbraco cloud configuration init' in the repository of the Umbraco project, use --project-id, or set the {ProjectIdVariable} environment variable."
+                : $"Run 'umbraco cloud configuration init' in the repository of the Umbraco project, use --project-id, set the {ProjectIdVariable} environment variable, or set Deploy:Project:Id in '{source}' (for example with 'umbraco deploy init --project-id')."));
 
-        if (resolvedApiKey is null)
-        {
-            throw new UsageException($"The {ApiKeyVariable} environment variable isn't set.", ApiKeyHint);
-        }
+        string resolvedApiKey = FirstNonEmpty(environment.GetVariable(ApiKeyVariable))
+            ?? FirstNonEmpty(new CloudCredentialsStore(environment.DataDirectory).Read(resolvedProjectId)?.ApiKey)
+            ?? throw new UsageException(
+                $"No CI/CD API key is stored for project {resolvedProjectId}, and the {ApiKeyVariable} environment variable isn't set.",
+                $"Run 'umbraco cloud configuration init', or {char.ToLowerInvariant(ApiKeyHint[0])}{ApiKeyHint[1..]}");
 
         return new CloudCredentials(resolvedProjectId, resolvedApiKey);
+    }
+
+    /// <summary>
+    /// Finds the project ID of the repository: the fixed <c>UserSecretsId</c> of its web project, else its <c>umbraco-cloud.json</c>.
+    /// </summary>
+    private static string? FindInRepository(string currentDirectory)
+    {
+        WebProject? webProject = null;
+        try
+        {
+            webProject = WebProjectLocator.FindCloudProject(currentDirectory);
+        }
+        catch (UsageException)
+        {
+            // Several web projects: the repository doesn't point at one, so fall back to umbraco-cloud.json
+        }
+
+        return webProject?.ProjectId
+            ?? (UmbracoCloudJsonProjectId.Discover(currentDirectory) is string discovered ? UmbracoCloudJsonProjectId.Find(discovered) : null);
     }
 
     private static string? FirstNonEmpty(params string?[] values) => values.FirstOrDefault(value => string.IsNullOrWhiteSpace(value) is false)?.Trim();

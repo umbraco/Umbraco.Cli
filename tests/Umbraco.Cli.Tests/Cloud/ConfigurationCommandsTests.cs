@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -202,11 +203,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task PulledValues_AreUsedAsEnvironmentVariables()
+    public async Task Pull_UsesTheStoredKey()
     {
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
-        File.WriteAllText(Path.Combine(_directory, LocalEnvironmentFile.FileName), $"{CloudCredentialsResolver.ApiKeyVariable}=key-from-file\n");
+        StoreKey("00000000-0000-0000-0000-000000000001", "key-from-file");
         _handler.Respond(HttpStatusCode.OK, Values);
 
         CliResult result = await RunAsync("cloud", "configuration", "pull");
@@ -311,6 +312,8 @@ public class ConfigurationCommandsTests
     public async Task Pull_AnApiUrlInTheFile_IsIgnoredSoTheKeyIsNotSentThereAndIsRemoved()
     {
         _environment.Variables.Clear();
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
+        StoreKey("00000000-0000-0000-0000-000000000001", "key-1");
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
         File.WriteAllText(
             Path.Combine(_directory, LocalEnvironmentFile.FileName),
@@ -328,6 +331,8 @@ public class ConfigurationCommandsTests
     public async Task Pull_ADockerImageTagInTheFile_IsRemoved()
     {
         _environment.Variables.Clear();
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
+        StoreKey("00000000-0000-0000-0000-000000000001", "key-1");
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
         File.WriteAllText(
             Path.Combine(_directory, LocalEnvironmentFile.FileName),
@@ -465,6 +470,8 @@ public class ConfigurationCommandsTests
     public async Task Pull_OutsideAGitRepositoryFromASubdirectory_UsesTheFileAbove()
     {
         _environment.Variables.Clear();
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
+        StoreKey("00000000-0000-0000-0000-000000000001", "key-1");
         WriteSavedFile("00000000-0000-0000-0000-000000000001", "key-1");
         string subdirectory = Path.Combine(_directory, "src");
         Directory.CreateDirectory(subdirectory);
@@ -585,6 +592,9 @@ public class ConfigurationCommandsTests
         => File.WriteAllText(
             Path.Combine(_directory, LocalEnvironmentFile.FileName),
             $"{CloudCredentialsResolver.ProjectIdVariable}={projectId}\n{CloudCredentialsResolver.ApiKeyVariable}={apiKey}\n");
+
+    private void StoreKey(string projectId, string apiKey)
+        => new CloudCredentialsStore(_environment.DataDirectory).Write(new CloudCredentialsFile { ProjectId = projectId, ApiKey = apiKey });
 
     private IReadOnlyDictionary<string, string> ReadSavedFile() => LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName));
 
