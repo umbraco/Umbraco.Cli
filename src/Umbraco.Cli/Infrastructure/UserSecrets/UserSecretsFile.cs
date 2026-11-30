@@ -72,6 +72,15 @@ internal sealed class UserSecretsFile
                 }
 
                 break;
+            case JsonValueKind.Array:
+                // Like .NET's JSON configuration provider, the element index is a key segment
+                int index = 0;
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    Flatten(item, $"{prefix}:{index++}", values);
+                }
+
+                break;
             case JsonValueKind.String:
                 values[prefix!] = element.GetString()!;
                 break;
@@ -85,11 +94,33 @@ internal sealed class UserSecretsFile
     }
 
     /// <summary>
+    /// Gets whether <paramref name="key" /> addresses a value inside <paramref name="node" />, where array elements are addressed by their index.
+    /// </summary>
+    private static bool HasKey(JsonNode? node, string key)
+    {
+        switch (node)
+        {
+            case JsonArray array:
+                string[] parts = key.Split(':', 2);
+                return int.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int index)
+                    && index < array.Count
+                    && HasKey(array[index], parts.Length > 1 ? parts[1] : string.Empty);
+            case JsonObject obj:
+                return key.Length > 0 && obj.Any(member =>
+                    (string.Equals(member.Key, key, StringComparison.OrdinalIgnoreCase) && HasKey(member.Value, string.Empty))
+                    || (key.StartsWith(member.Key + ":", StringComparison.OrdinalIgnoreCase) && HasKey(member.Value, key[(member.Key.Length + 1)..])));
+            default:
+                return key.Length == 0;
+        }
+    }
+
+    /// <summary>
     /// Finds the property path whose names joined with <c>:</c> equal the key, case-insensitively; <c>null</c> if there is none.
     /// </summary>
-    private string[]? Resolve(string key) => Resolve(key, []);
+    /// <exception cref="CliException">The key addresses an array element, which can't be edited in place (adding a flat key would duplicate it).</exception>
+    private string[]? Resolve(string key) => Resolve(key, key, []);
 
-    private string[]? Resolve(string remaining, string[] parent)
+    private string[]? Resolve(string key, string remaining, string[] parent)
     {
         IReadOnlyList<string> names = _editor.GetMemberNames(parent);
 
@@ -98,18 +129,28 @@ internal sealed class UserSecretsFile
         {
             string name = names[i];
             string[] path = [.. parent, name];
+            JsonNode? node = _editor.GetNode(path);
             if (string.Equals(name, remaining, StringComparison.OrdinalIgnoreCase))
             {
-                if (_editor.GetNode(path) is not JsonObject)
+                if (node is not (JsonObject or JsonArray))
                 {
                     return path;
                 }
             }
-            else if (remaining.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase)
-                && _editor.GetNode(path) is JsonObject
-                && Resolve(remaining[(name.Length + 1)..], path) is { } found)
+            else if (remaining.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase))
             {
-                return found;
+                string rest = remaining[(name.Length + 1)..];
+                if (node is JsonObject)
+                {
+                    if (Resolve(key, rest, path) is { } found)
+                    {
+                        return found;
+                    }
+                }
+                else if (node is JsonArray && HasKey(node, rest))
+                {
+                    throw new CliException($"The user secret '{key}' is an array element, which the CLI can't edit in place.", hint: "Edit it in secrets.json yourself.");
+                }
             }
         }
 

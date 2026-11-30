@@ -39,8 +39,12 @@ public class UserSecretsFileTests
     [TestCase("..")]
     [TestCase(".")]
     [TestCase("a/b")]
-    [TestCase("a\b")]
+    [TestCase("a\\b")]
     [TestCase("")]
+    [TestCase(".. ")]
+    [TestCase("... ")]
+    [TestCase("a.")]
+    [TestCase(" ")]
     public void For_InvalidId_Throws(string id)
     {
         Assert.That(UserSecretsPath.IsValidId(id), Is.False);

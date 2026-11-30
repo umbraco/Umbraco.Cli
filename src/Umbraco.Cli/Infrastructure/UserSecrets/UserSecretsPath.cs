@@ -35,8 +35,9 @@ internal static class UserSecretsPath
     /// Gets whether <paramref name="userSecretsId" /> can be used as a folder name inside the user secrets folder.
     /// </summary>
     public static bool IsValidId(string userSecretsId)
-        => string.IsNullOrEmpty(userSecretsId) is false
+        => string.IsNullOrWhiteSpace(userSecretsId) is false
             && userSecretsId is not ("." or "..")
+            && userSecretsId[^1] is not (' ' or '.')
             && userSecretsId.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
             && userSecretsId.IndexOfAny(['/', '\\']) < 0;
 
