@@ -3,7 +3,9 @@ using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
+using Umbraco.Cli.Infrastructure.UserSecrets;
 using Umbraco.Cli.Tests.TestHelpers;
 
 namespace Umbraco.Cli.Tests.Cloud.Prepare;
@@ -11,6 +13,10 @@ namespace Umbraco.Cli.Tests.Cloud.Prepare;
 [TestFixture]
 internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
 {
+    private const string ProjectId = "00000000-0000-0000-0000-000000000001";
+
+    private const string FixedId = "umbraco-cloud-" + ProjectId;
+
     private static readonly (string Id, string Version)[] CloudPackages =
     [
         ("Umbraco.Cms", "17.7.0"),
@@ -242,23 +248,63 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Configuration_Configured_PullsThemIntoTheRepository()
+    public async Task Configuration_Configured_PullsThemIntoTheUserSecrets()
     {
-        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
-        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
-        _git.Setup(x => x.GetRepositoryRootAsync(_directory, It.IsAny<CancellationToken>())).ReturnsAsync(_directory);
-        _git.Setup(x => x.IsIgnoredAsync(_directory, LocalEnvironmentFile.FileName, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _cloudApi
-            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == "project-1"), null, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == ProjectId), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
 
         CliResult result = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
-        Assert.That(JsonNode.Parse(result.Stdout)!["configurationEnvironment"]!.GetValue<string>(), Is.EqualTo("development"));
-        Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(json["configurationEnvironment"]!.GetValue<string>(), Is.EqualTo("development"));
+        Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(FixedId));
+        Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo(FixedId));
+        Assert.That(UserSecretsFile.Load(SecretsPath(FixedId)).Flatten()["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
+        Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
+    }
+
+    [Test]
+    public async Task CloudPrepare_ExistingRandomId_ReplacesIt()
+    {
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        File.WriteAllText(project, ProjectFile.Replace("<PropertyGroup>\n", "<PropertyGroup>\n    <UserSecretsId>5d2c1b0a-random</UserSecretsId>\n", StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.GetDirectoryName(SecretsPath("5d2c1b0a-random"))!);
+        File.WriteAllText(SecretsPath("5d2c1b0a-random"), """{ "ConnectionStrings": { "umbracoDbDSN": "my-own" } }""");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo(FixedId));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.True);
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(UserSecretsFile.Load(SecretsPath(FixedId)).Flatten(), Is.EquivalentTo(new Dictionary<string, string> { ["ConnectionStrings:umbracoDbDSN"] = "my-own" }));
+        Assert.That(File.Exists(SecretsPath("5d2c1b0a-random")), Is.True, "the old store is kept");
+        Assert.That(Directory.Exists(_environment.DataDirectory), Is.False, "credentials are never saved");
+
+        // Run again, the ID is the project's: nothing changes
+        CliResult again = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
+        Assert.That(JsonNode.Parse(again.Stdout)!["csprojUpdated"]!.GetValue<bool>(), Is.False, again.ToString());
+    }
+
+    [Test]
+    public async Task CloudPrepare_InvalidCsproj_IsUsageErrorNamingTheFile()
+    {
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        File.WriteAllText(project, "<Project><PropertyGroup>s3cr3t</Project>");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build", "--verbose");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain(project));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
     }
 
@@ -266,7 +312,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     public async Task Configuration_PullFails_OnlyWarns()
     {
         CreateExistingProject(("Umbraco.Cms", "17.7.0"));
-        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
         _cloudApi
             .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))

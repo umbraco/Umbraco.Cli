@@ -42,12 +42,16 @@ internal static class CloudInitText
             text.AppendLine("  umbraco-cloud.json has placeholder Umbraco ID values: the backoffice login works locally, but Umbraco ID login doesn't (Umbraco Cloud environments use their own values). The CLI never writes the real values, because the client secret is a secret.");
         }
 
+        if (result.CsprojUpdated)
+        {
+            text.AppendLine($"  Set UserSecretsId in {result.ProjectPath}. Commit it, so your team uses the same user secrets.");
+        }
+
         text.AppendLine(result.Built ? "  Restored and built the project." : "  Restored the project.");
         if (result.Configuration == "pulled")
         {
-            text.AppendLine(result.ConfigurationEnvironment is null
-                ? $"  Pulled the configuration from Umbraco Cloud into {LocalEnvironmentFile.FileName}."
-                : $"  Pulled the configuration from the {result.ConfigurationEnvironment} environment into {LocalEnvironmentFile.FileName}.");
+            string from = result.ConfigurationEnvironment is null ? "Umbraco Cloud" : $"the {result.ConfigurationEnvironment} environment";
+            text.AppendLine($"  Pulled the configuration from {from} into the user secrets ({result.UserSecretsId}). The site reads them when it runs in Development.");
         }
 
         text.AppendLine();
@@ -55,8 +59,8 @@ internal static class CloudInitText
         int step = 1;
         if (result.Configuration == "not-configured")
         {
-            text.AppendLine($"  {step++}. Save the project's ID and CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
-            text.AppendLine("     and pull the configuration from Umbraco Cloud:");
+            text.AppendLine($"  {step++}. Set the project's UserSecretsId, save its CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
+            text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run in the project's directory:");
             text.AppendLine("       umbraco cloud configuration init");
         }
         else if (result.Configuration == "failed")
@@ -98,7 +102,7 @@ internal static class CloudInitText
             return $"Partly prepared {project} for Umbraco Cloud: see the warnings.";
         }
 
-        return result.FilesWritten.Count == 0 && result.Packages.All(package => package.Action == "referenced")
+        return result.FilesWritten.Count == 0 && result.CsprojUpdated is false && result.Packages.All(package => package.Action == "referenced")
             ? $"{project} is already prepared for Umbraco Cloud."
             : $"Prepared {project} for Umbraco Cloud.";
     }

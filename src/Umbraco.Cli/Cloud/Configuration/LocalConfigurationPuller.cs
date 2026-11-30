@@ -1,74 +1,80 @@
+using System.Text.Json;
+using System.Xml;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Environments;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
-using Umbraco.Cli.Infrastructure.Processes;
+using Umbraco.Cli.Infrastructure.UserSecrets;
 
 namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// Pulls the configuration values and secrets for local development from Umbraco Cloud into the <see cref="LocalEnvironmentFile" />
-/// at the root of the repository, making sure git ignores it (see ADR 0010). The project ID and CI/CD API key the pull needs are saved in the
-/// same file by <c>umbraco cloud configuration init</c>, and a pull keeps them.
+/// Pulls the configuration values and secrets for local development from Umbraco Cloud into the .NET user secrets of the web project, which the site reads when it runs
+/// in Development. The project's <c>UserSecretsId</c> is the fixed <c>umbraco-cloud-{projectId}</c>, and the names of the pulled keys are kept in the CLI's
+/// credentials file, so the next pull replaces only those and keeps the developer's own user secrets.
 /// </summary>
 internal sealed class LocalConfigurationPuller
 {
     /// <summary>
-    /// The variables the pull needs, which are saved in the file but never pulled: they come from the Umbraco Cloud Portal.
+    /// The variables that are never pulled: the credentials the pull needs, which come from the Umbraco Cloud Portal, and the variables that are only read from
+    /// the process environment: the API URL, which decides where the CI/CD API key is sent, and the Docker image tag, which decides which container image a deployment runs.
     /// </summary>
-    private static readonly string[] SavedVariables = [CloudCredentialsResolver.ProjectIdVariable, CloudCredentialsResolver.ApiKeyVariable];
-
-    /// <summary>
-    /// The variables that are only read from the process environment, so they're never saved in the file (and removed from it): the API URL,
-    /// which decides where the CI/CD API key is sent, and the Docker image tag, which decides which container image a deployment runs.
-    /// </summary>
-    private static readonly string[] ProcessOnlyVariables = [ServiceRegistration.ApiUrlVariable, DeployCommandHandler.DockerImageTagVariable];
-
-    /// <summary>
-    /// The variables that are never pulled into the file: the saved ones, and the ones only read from the process environment.
-    /// </summary>
-    private static readonly string[] NotPulledVariables = [.. SavedVariables, .. ProcessOnlyVariables];
+    private static readonly string[] NotPulledVariables =
+    [
+        CloudCredentialsResolver.ProjectIdVariable,
+        CloudCredentialsResolver.ApiKeyVariable,
+        ServiceRegistration.ApiUrlVariable,
+        DeployCommandHandler.DockerImageTagVariable,
+    ];
 
     private readonly ICloudApiClient _cloudApiClient;
     private readonly EnvironmentAliasExplainer _explainer;
-    private readonly IGit _git;
+    private readonly IEnvironment _environment;
     private readonly IReporter _reporter;
 
-    public LocalConfigurationPuller(ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, IGit git, IReporter reporter)
+    public LocalConfigurationPuller(ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, IEnvironment environment, IReporter reporter)
     {
         _cloudApiClient = cloudApiClient;
         _explainer = explainer;
-        _git = git;
+        _environment = environment;
         _reporter = reporter;
     }
 
+    private CloudCredentialsStore CredentialsStore => new(_environment.DataDirectory);
+
     /// <param name="credentials">The project and CI/CD API key.</param>
     /// <param name="environmentAlias">The alias of the environment to pull the configuration of, or <see langword="null" /> for the API's default (the leftmost mainline environment).</param>
-    /// <param name="directory">A directory in the repository (the file is written at the root of its git work tree, or in this directory without git, unless the CLI already uses a file above it).</param>
+    /// <param name="directory">The directory the web project is found from (see <see cref="WebProjectLocator.FindCloudProject" />).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <exception cref="CliException">The values couldn't be pulled, the file is tracked by git, or it's saved for another project.</exception>
+    /// <exception cref="UsageException">The web project doesn't have the fixed <c>UserSecretsId</c> of the project.</exception>
+    /// <exception cref="CliException">The values couldn't be pulled, or the user secrets or credentials file can't be read.</exception>
     public async Task<ConfigurationPullResult> PullAsync(CloudCredentials credentials, string? environmentAlias, string directory, CancellationToken cancellationToken)
     {
-        LocalFile file = await LocateAsync(directory, cancellationToken);
-        EnsureSameProject(file, credentials);
+        string projectId = ProjectIds.Normalize(credentials.ProjectId);
+        WebProject? project = WebProjectLocator.FindCloudProject(directory);
+        if (project is null || project.ProjectId != projectId)
+        {
+            string where = (project?.CsprojPath ?? WebProjectLocator.FindProject(directory)) is string csproj
+                ? Path.GetRelativePath(Path.GetFullPath(directory), csproj)
+                : "This repository";
+            throw new UsageException($"{where} has no UserSecretsId for Umbraco Cloud project {projectId}.", "Run 'umbraco cloud configuration init'.");
+        }
 
-        // Pull before touching any file, so a failed pull leaves everything as it was
-        (string? environment, IReadOnlyDictionary<string, string> values) = await FetchAsync(credentials, environmentAlias, cancellationToken);
-        bool gitignoreUpdated = await EnsureIgnoredAsync(file, cancellationToken);
-        WritePulled(file, values);
-
+        Pulled pulled = await PullIntoAsync(credentials with { ProjectId = projectId }, environmentAlias, project.UserSecretsId, cancellationToken);
         return new ConfigurationPullResult
         {
-            File = file.Path,
-            Environment = environment,
-            Names = values.Keys.Order(StringComparer.Ordinal).ToList(),
-            GitignoreUpdated = gitignoreUpdated,
-            InGitRepository = file.RepositoryRoot is not null,
+            Project = project.CsprojPath,
+            UserSecretsId = project.UserSecretsId,
+            SecretsFile = pulled.SecretsFile,
+            Environment = pulled.Environment,
+            Names = pulled.Names,
         };
     }
 
     /// <summary>
-    /// Pulls the values, warning instead of failing when they can't be pulled (the credentials stay saved, and the values can be pulled later).
+    /// Pulls the values, warning instead of failing when they can't be pulled (the values can be pulled later).
     /// </summary>
     /// <returns><c>pulled</c> or <c>failed</c>, and the alias of the environment the configuration was pulled from (when it was pulled and Umbraco Cloud says).</returns>
     public async Task<(string Configuration, string? Environment)> TryPullAsync(CloudCredentials credentials, string directory, CancellationToken cancellationToken)
@@ -81,52 +87,143 @@ internal sealed class LocalConfigurationPuller
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
         {
-            _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud configuration pull' to try again.");
+            WarnPullFailed(exception);
             return ("failed", null);
         }
     }
 
     /// <summary>
-    /// Saves the project ID and CI/CD API key in the file, then pulls the values into it unless <paramref name="pull" /> is <c>false</c>.
-    /// The values already in the file are kept, unless it was saved for another project.
+    /// Copies the developer's own values from the user secrets of the <c>UserSecretsId</c> a project used before into those of its new one: every key the new store
+    /// doesn't have, except the keys pulled for the previous Cloud project when the previous ID was another project's fixed ID. The old store isn't changed.
+    /// </summary>
+    /// <param name="previousId">The replaced <c>UserSecretsId</c>, as written in the project file, or <c>null</c> when there was none.</param>
+    /// <param name="newId">The new <c>UserSecretsId</c>.</param>
+    /// <returns>The number of values copied.</returns>
+    /// <exception cref="CliException">The new store can't be read.</exception>
+    public int CopyOwnValues(string? previousId, string newId)
+    {
+        if (previousId is null)
+        {
+            return 0;
+        }
+
+        if (UserSecretsPath.IsValidId(previousId) is false)
+        {
+            _reporter.Warning($"The previous UserSecretsId '{previousId}' isn't a valid folder name, so no values were copied from its user secrets.");
+            return 0;
+        }
+
+        string oldPath = UserSecretsPath.For(previousId, _environment);
+        if (File.Exists(oldPath) is false)
+        {
+            return 0;
+        }
+
+        IReadOnlyDictionary<string, string> oldValues;
+        try
+        {
+            oldValues = UserSecretsFile.Load(oldPath).Flatten();
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            _reporter.Warning($"The user secrets of the previous UserSecretsId '{previousId}' can't be read, so no values were copied from them.");
+            return 0;
+        }
+
+        // Another Cloud project's pulled values don't belong to this one
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (CsprojUserSecretsId.ProjectIdOf(previousId) is string previousProjectId && previousProjectId != CsprojUserSecretsId.ProjectIdOf(newId))
+        {
+            CloudCredentialsFile? previous;
+            try
+            {
+                previous = CredentialsStore.Read(previousProjectId);
+            }
+            catch (CliException)
+            {
+                _reporter.Warning($"The CLI's credentials file of Umbraco Cloud project {previousProjectId} can't be read, so it isn't known which values were pulled for it; no values were copied from the user secrets of '{previousId}'.");
+                return 0;
+            }
+
+            excluded.UnionWith(previous?.PulledKeys ?? []);
+        }
+
+        string newPath = UserSecretsPath.For(newId, _environment);
+        UserSecretsFile secrets = LoadSecrets(newPath);
+        IReadOnlyDictionary<string, string> existing = secrets.Flatten();
+        int copied = 0;
+        foreach ((string key, string value) in oldValues)
+        {
+            if (excluded.Contains(key) is false && existing.ContainsKey(key) is false)
+            {
+                secrets.Set(key, value);
+                copied++;
+            }
+        }
+
+        if (copied > 0)
+        {
+            secrets.Save(newPath);
+        }
+
+        return copied;
+    }
+
+    /// <summary>
+    /// Makes the <c>UserSecretsId</c> of the project file the fixed ID of the project, and copies the developer's own values when it replaced another ID (see <see cref="CopyOwnValues" />).
+    /// </summary>
+    /// <exception cref="UsageException">The project file isn't valid XML (the message names the file, never its content).</exception>
+    public (CsprojUserSecretsId.EnsureResult Id, int CopiedValues) EnsureUserSecretsId(string csprojPath, string projectId)
+    {
+        CsprojUserSecretsId.EnsureResult id;
+        try
+        {
+            id = CsprojUserSecretsId.Ensure(csprojPath, projectId);
+        }
+        catch (XmlException)
+        {
+            // The exception's message can quote the file
+            throw new UsageException($"{csprojPath} isn't a valid project file, so its UserSecretsId can't be set.", "Fix the project file, then run the command again.");
+        }
+
+        return (id, CopyOwnValues(id.PreviousId, id.UserSecretsId));
+    }
+
+    /// <summary>
+    /// Sets the fixed <c>UserSecretsId</c> on the project file (copying the developer's own values when it replaced another ID), saves the CI/CD API key in the
+    /// CLI's credentials file (keeping the names of the pulled keys), then pulls the values into the user secrets unless <paramref name="pull" /> is <c>false</c>.
+    /// A failed pull only warns.
     /// </summary>
     /// <param name="credentials">The project and CI/CD API key.</param>
-    /// <param name="directory">A directory in the repository.</param>
+    /// <param name="csprojPath">The project file of the web project.</param>
     /// <param name="pull">Whether to pull the values after saving the credentials.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <exception cref="CliException">The file is tracked by git.</exception>
-    public async Task<SaveResult> SaveAndPullAsync(CloudCredentials credentials, string directory, bool pull, CancellationToken cancellationToken)
+    /// <exception cref="UsageException">The project file isn't valid XML.</exception>
+    /// <exception cref="CliException">The user secrets or the credentials file can't be read.</exception>
+    public async Task<SetUpResult> SetUpAsync(CloudCredentials credentials, string csprojPath, bool pull, CancellationToken cancellationToken)
     {
-        LocalFile file = await LocateAsync(directory, cancellationToken);
-        bool gitignoreUpdated = await EnsureIgnoredAsync(file, cancellationToken);
+        string projectId = ProjectIds.Normalize(credentials.ProjectId);
+        (CsprojUserSecretsId.EnsureResult id, int copied) = EnsureUserSecretsId(csprojPath, projectId);
 
-        // The pulled values of another project don't belong to this one
-        IReadOnlyDictionary<string, string> existing = ReadExisting(file.Path);
-        bool otherProject = existing.TryGetValue(CloudCredentialsResolver.ProjectIdVariable, out string? savedProjectId) && savedProjectId != credentials.ProjectId;
-        var written = existing
-            .Where(pair => otherProject ? SavedVariables.Contains(pair.Key, StringComparer.Ordinal) : ProcessOnlyVariables.Contains(pair.Key, StringComparer.Ordinal) is false)
-            .ToDictionary(StringComparer.Ordinal);
-        written[CloudCredentialsResolver.ProjectIdVariable] = credentials.ProjectId;
-        written[CloudCredentialsResolver.ApiKeyVariable] = credentials.ApiKey;
-
-        LocalEnvironmentFile.Write(file.Path, written);
+        CloudCredentialsStore store = CredentialsStore;
+        CloudCredentialsFile saved = store.Read(projectId) ?? new CloudCredentialsFile { ProjectId = projectId };
+        store.Write(saved with { ProjectId = projectId, ApiKey = credentials.ApiKey });
 
         if (pull is false)
         {
-            return new SaveResult(file, gitignoreUpdated, "skipped", null, []);
+            return new SetUpResult(id, copied, "skipped", null, []);
         }
 
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-            (string? environment, IReadOnlyDictionary<string, string> values) = await FetchAsync(credentials, environmentAlias: null, cancellationToken);
-            WritePulled(file, values);
-            return new SaveResult(file, gitignoreUpdated, "pulled", environment, values.Keys.Order(StringComparer.Ordinal).ToList());
+            Pulled pulled = await PullIntoAsync(credentials with { ProjectId = projectId }, environmentAlias: null, id.UserSecretsId, cancellationToken);
+            return new SetUpResult(id, copied, "pulled", pulled.Environment, pulled.Names);
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
         {
-            _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud configuration pull' to try again.");
-            return new SaveResult(file, gitignoreUpdated, "failed", null, []);
+            WarnPullFailed(exception);
+            return new SetUpResult(id, copied, "failed", null, []);
         }
     }
 
@@ -134,7 +231,53 @@ internal sealed class LocalConfigurationPuller
         => exception is CliException or HttpRequestException or IOException or UnauthorizedAccessException
             || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false);
 
-    /// <returns>The alias of the environment the configuration is for (when Umbraco Cloud says), and the values to write.</returns>
+    private void WarnPullFailed(Exception exception)
+        => _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud configuration pull' to try again.");
+
+    /// <summary>
+    /// Fetches the values, then writes them to the user secrets of <paramref name="userSecretsId" /> in one edit (removing the keys of the previous pull that
+    /// aren't pulled any more) and saves the names of the pulled keys in the credentials file. Nothing is written when the request fails.
+    /// </summary>
+    private async Task<Pulled> PullIntoAsync(CloudCredentials credentials, string? environmentAlias, string userSecretsId, CancellationToken cancellationToken)
+    {
+        (string? environment, IReadOnlyDictionary<string, string> values) = await FetchAsync(credentials, environmentAlias, cancellationToken);
+
+        CloudCredentialsStore store = CredentialsStore;
+        CloudCredentialsFile saved = store.Read(credentials.ProjectId) ?? new CloudCredentialsFile { ProjectId = credentials.ProjectId };
+        string secretsPath = UserSecretsPath.For(userSecretsId, _environment);
+        UserSecretsFile secrets = LoadSecrets(secretsPath);
+
+        foreach (string stale in saved.PulledKeys.Where(key => values.ContainsKey(key) is false))
+        {
+            secrets.Remove(stale);
+        }
+
+        foreach ((string key, string value) in values)
+        {
+            secrets.Set(key, value);
+        }
+
+        List<string> names = values.Keys.Order(StringComparer.Ordinal).ToList();
+        secrets.Save(secretsPath);
+        store.Write(saved with { PulledKeys = names });
+        return new Pulled(secretsPath, environment, names);
+    }
+
+    /// <exception cref="CliException">The file can't be read or isn't valid JSON (the message names the file, never its content).</exception>
+    private static UserSecretsFile LoadSecrets(string path)
+    {
+        try
+        {
+            return UserSecretsFile.Load(path);
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // The exception's message can quote the file, which holds secrets
+            throw new CliException($"The user secrets file {path} can't be read as JSON, so it can't be updated.", hint: "Fix or delete it, then run the command again.");
+        }
+    }
+
+    /// <returns>The alias of the environment the configuration is for (when Umbraco Cloud says), and the values to write by configuration key.</returns>
     private async Task<(string? Environment, IReadOnlyDictionary<string, string> Values)> FetchAsync(CloudCredentials credentials, string? environmentAlias, CancellationToken cancellationToken)
     {
         ProjectConfiguration configuration;
@@ -155,98 +298,36 @@ internal sealed class LocalConfigurationPuller
             throw;
         }
 
-        IReadOnlyDictionary<string, string> pulled = LocalEnvironmentFile.Normalize(configuration.Variables);
-        return (configuration.EnvironmentAlias, pulled.Where(pair => NotPulledVariables.Contains(pair.Key, StringComparer.Ordinal) is false).ToDictionary(StringComparer.Ordinal));
-    }
-
-    /// <summary>
-    /// Replaces the pulled values in the file, keeping the saved variables.
-    /// </summary>
-    private static void WritePulled(LocalFile file, IReadOnlyDictionary<string, string> values)
-    {
-        IReadOnlyDictionary<string, string> existing = ReadExisting(file.Path);
-        var written = new Dictionary<string, string>(values, StringComparer.Ordinal);
-        foreach (string name in SavedVariables)
+        // User secrets are JSON configuration, which (unlike environment variables) doesn't read __ as a section separator
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string name, string value) in configuration.Variables)
         {
-            if (existing.TryGetValue(name, out string? value))
+            string key = name.Replace("__", ":", StringComparison.Ordinal);
+            if (NotPulledVariables.Contains(name, StringComparer.OrdinalIgnoreCase) || NotPulledVariables.Contains(key, StringComparer.OrdinalIgnoreCase))
             {
-                written[name] = value;
+                continue;
             }
+
+            if (key.Split(':').Any(segment => segment.Trim().Length == 0))
+            {
+                throw new CliException($"Umbraco Cloud returned a value with the name '{name}', which isn't a valid configuration key.");
+            }
+
+            values[key] = value;
         }
 
-        LocalEnvironmentFile.Write(file.Path, written);
+        return (configuration.EnvironmentAlias, values);
     }
 
-    /// <summary>
-    /// Refuses to mix the credentials saved for one project with the values of another.
-    /// </summary>
-    private static void EnsureSameProject(LocalFile file, CloudCredentials credentials)
-    {
-        if (ReadExisting(file.Path).TryGetValue(CloudCredentialsResolver.ProjectIdVariable, out string? savedProjectId) && savedProjectId != credentials.ProjectId)
-        {
-            throw new UsageException(
-                $"{file.Path} is saved for the Umbraco Cloud project {savedProjectId}, not {credentials.ProjectId}.",
-                "Run 'umbraco cloud configuration init' to switch this repository to another project.");
-        }
-    }
+    /// <param name="SecretsFile">The path of the <c>secrets.json</c> written.</param>
+    /// <param name="Environment">The alias of the environment the configuration was pulled from, when Umbraco Cloud says.</param>
+    /// <param name="Names">The configuration keys pulled, in ordinal order.</param>
+    private sealed record Pulled(string SecretsFile, string? Environment, IReadOnlyList<string> Names);
 
-    private static IReadOnlyDictionary<string, string> ReadExisting(string path)
-        => File.Exists(path) ? LocalEnvironmentFile.Read(path) : new Dictionary<string, string>(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Finds the file the CLI uses for <paramref name="directory" /> (the nearest one above it, within the repository), else where a new one goes:
-    /// the root of the git work tree, or <paramref name="directory" /> without git. Refuses a file that git tracks, as it would be committed.
-    /// </summary>
-    private async Task<LocalFile> LocateAsync(string directory, CancellationToken cancellationToken)
-    {
-        string fullDirectory = Path.GetFullPath(directory);
-        string? repositoryRoot = await _git.GetRepositoryRootAsync(fullDirectory, cancellationToken);
-        string root = repositoryRoot ?? fullDirectory;
-
-        string path = LocalEnvironmentFile.Find(fullDirectory) is string found && (repositoryRoot is null || IsUnder(found, repositoryRoot))
-            ? found
-            : Path.Combine(root, LocalEnvironmentFile.FileName);
-
-        if (repositoryRoot is not null && await _git.IsTrackedAsync(repositoryRoot, RelativePath(repositoryRoot, path), cancellationToken))
-        {
-            throw new CliException(
-                $"{path} is committed to git, so secrets saved in it would be committed too.",
-                ExitCodes.Error,
-                hint: $"Remove it from git (git rm --cached {RelativePath(repositoryRoot, path)}) and commit that, then run the command again.");
-        }
-
-        return new LocalFile(path, repositoryRoot);
-    }
-
-    /// <summary>
-    /// Makes sure git ignores the file before anything is written, so the secrets can't be committed by accident. Outside a git repository,
-    /// it's added to the <c>.gitignore</c> next to it, so it's ignored once the directory is a repository.
-    /// </summary>
-    /// <returns>Whether the file was added to a <c>.gitignore</c>.</returns>
-    private async Task<bool> EnsureIgnoredAsync(LocalFile file, CancellationToken cancellationToken)
-    {
-        if (file.RepositoryRoot is null)
-        {
-            return LocalEnvironmentFile.AddToGitignore(Path.GetDirectoryName(file.Path)!);
-        }
-
-        return await _git.IsIgnoredAsync(file.RepositoryRoot, RelativePath(file.RepositoryRoot, file.Path), cancellationToken) is false
-            && LocalEnvironmentFile.AddToGitignore(Path.GetDirectoryName(file.Path)!, notIgnoredByGit: true);
-    }
-
-    private static bool IsUnder(string path, string directory)
-        => Path.GetRelativePath(directory, path) is var relative && relative.StartsWith("..", StringComparison.Ordinal) is false && Path.IsPathRooted(relative) is false;
-
-    private static string RelativePath(string repositoryRoot, string path) => Path.GetRelativePath(repositoryRoot, path).Replace('\\', '/');
-
-    /// <param name="Path">The full path of the file.</param>
-    /// <param name="RepositoryRoot">The root of the git work tree, or <c>null</c> outside a git repository.</param>
-    internal sealed record LocalFile(string Path, string? RepositoryRoot);
-
-    /// <param name="File">The file the credentials were saved in.</param>
-    /// <param name="GitignoreUpdated">Whether the file was added to a <c>.gitignore</c>.</param>
+    /// <param name="Id">What happened to the project file's <c>UserSecretsId</c>.</param>
+    /// <param name="CopiedValues">The number of the developer's own values copied from the user secrets of the replaced ID.</param>
     /// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>skipped</c>.</param>
     /// <param name="Environment">The alias of the environment the configuration was pulled from, when it was pulled and Umbraco Cloud says.</param>
-    /// <param name="Names">The names of the pulled values.</param>
-    internal sealed record SaveResult(LocalFile File, bool GitignoreUpdated, string Configuration, string? Environment, IReadOnlyList<string> Names);
+    /// <param name="Names">The configuration keys pulled.</param>
+    internal sealed record SetUpResult(CsprojUserSecretsId.EnsureResult Id, int CopiedValues, string Configuration, string? Environment, IReadOnlyList<string> Names);
 }

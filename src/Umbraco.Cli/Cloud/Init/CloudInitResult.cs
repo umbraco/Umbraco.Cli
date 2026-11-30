@@ -37,6 +37,8 @@ internal sealed record CloudInitResult
             Built = finish.Built,
             Configuration = finish.Configuration,
             ConfigurationEnvironment = finish.ConfigurationEnvironment,
+            UserSecretsId = finish.UserSecretsId,
+            CsprojUpdated = finish.CsprojUpdated,
         };
 
     public required bool Created { get; init; }
@@ -74,8 +76,8 @@ internal sealed record CloudInitResult
     public required bool Built { get; init; }
 
     /// <summary>
-    /// Gets whether the configuration was pulled from Umbraco Cloud: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
-    /// (the project ID or CI/CD API key environment variable isn't set).
+    /// Gets whether the configuration was pulled from Umbraco Cloud into the user secrets: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
+    /// (the project ID or CI/CD API key environment variable isn't set, or the project ID isn't one).
     /// </summary>
     public required string Configuration { get; init; }
 
@@ -83,4 +85,15 @@ internal sealed record CloudInitResult
     /// Gets the alias of the environment the configuration was pulled from (the API's default), or <see langword="null" /> when it wasn't pulled or Umbraco Cloud doesn't say.
     /// </summary>
     public string? ConfigurationEnvironment { get; init; }
+
+    /// <summary>
+    /// Gets the project's <c>UserSecretsId</c> (<c>umbraco-cloud-{projectId}</c>, as written in the project file), or <see langword="null" /> when it wasn't set
+    /// because the project ID environment variable isn't set to a project ID.
+    /// </summary>
+    public string? UserSecretsId { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the <c>UserSecretsId</c> was added to the project file or replaced in it (the change should be committed).
+    /// </summary>
+    public required bool CsprojUpdated { get; init; }
 }

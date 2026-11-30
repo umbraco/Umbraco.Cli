@@ -21,6 +21,7 @@ internal sealed class CloudCredentialsStore(string dataDirectory)
     /// <summary>
     /// Reads the file of the project; <c>null</c> when there's none.
     /// </summary>
+    /// <exception cref="CliException">The file can't be read or isn't a credentials file (the message names the file, never its content).</exception>
     public CloudCredentialsFile? Read(string projectId)
     {
         string path = PathFor(projectId);
@@ -29,8 +30,19 @@ internal sealed class CloudCredentialsStore(string dataDirectory)
             return null;
         }
 
-        using FileStream stream = File.OpenRead(path);
-        return JsonSerializer.Deserialize(stream, CliJsonContext.Default.CloudCredentialsFile);
+        try
+        {
+            using FileStream stream = File.OpenRead(path);
+            return JsonSerializer.Deserialize(stream, CliJsonContext.Default.CloudCredentialsFile)
+                ?? throw new JsonException();
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // The exception's message can quote the file, which holds the CI/CD API key
+            throw new CliException(
+                $"The CLI's credentials file {path} can't be read.",
+                hint: "Delete it, then run 'umbraco cloud configuration init' to save the CI/CD API key again.");
+        }
     }
 
     /// <summary>

@@ -4,8 +4,11 @@ using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
+using Umbraco.Cli.Infrastructure.UserSecrets;
 using Umbraco.Cli.Tests.TestHelpers;
 
 namespace Umbraco.Cli.Tests.Cloud.Init;
@@ -13,6 +16,10 @@ namespace Umbraco.Cli.Tests.Cloud.Init;
 [TestFixture]
 internal class CloudInitCommandTests : CloudProjectCommandTestBase
 {
+    private const string ProjectId = "00000000-0000-0000-0000-000000000001";
+
+    private const string FixedId = "umbraco-cloud-" + ProjectId;
+
     [Test]
     public async Task New_CreatesTheCloudScaffoldAndAddsPackages()
     {
@@ -50,7 +57,6 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(newProject, Does.Contain("--minimal-gitignore").And.Not.Contain("--exclude-gitignore"));
         Assert.That(_commands.Any(command => command is ["new", "gitignore", ..]), Is.True);
         Assert.That(File.ReadAllText(Path.Combine(project, ".gitignore")), Does.Contain("/umbraco/Deploy/deploy*"));
-        Assert.That(File.ReadAllLines(Path.Combine(_directory, ".gitignore")), Does.Contain("/.env.umbraco"));
         Assert.That(File.ReadAllText(Path.Combine(_directory, "MySite.slnx")), Does.Contain("<File Path=\".gitignore\" />"));
         Assert.That(File.Exists(Path.Combine(_directory, ".dockerignore")), Is.False);
         Assert.That(newProject[^2..], Is.EqualTo(new[] { "--development-database-type", "SQLite" }));
@@ -497,43 +503,94 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Configuration_NotConfigured_GuidesToSaveTheCredentialsAndPull()
+    public async Task CloudInit_NoProjectIdVariable_LeavesCsprojAndSuggestsConfigurationInit()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain("1. Save the project's ID and CI/CD API key"));
-        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init").And.Contain("4. Deploy"));
-        Assert.That(File.Exists(Path.Combine(_directory, LocalEnvironmentFile.FileName)), Is.False);
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(json["userSecretsId"], Is.Null);
+        Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.False);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.EqualTo(ProjectFile));
+        Assert.That(Directory.Exists(Path.Combine(_directory, ".appdata")), Is.False);
+
+        UseSubdirectory("other");
+        CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
+        Assert.That(text.Stdout, Does.Contain("1. Set the project's UserSecretsId, save its CI/CD API key"));
+        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration init").And.Contain("4. Deploy"));
     }
 
     [Test]
-    public async Task Configuration_Configured_PullsThemIntoTheRepository()
+    public async Task CloudInit_ProjectIdVariable_SetsUserSecretsId()
     {
-        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
-        _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
-        _git.Setup(x => x.GetRepositoryRootAsync(_directory, It.IsAny<CancellationToken>())).ReturnsAsync(_directory);
-        _git.Setup(x => x.IsIgnoredAsync(_directory, LocalEnvironmentFile.FileName, It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        _cloudApi
-            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == "project-1"), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-0000000000AB";
 
         CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
-        Assert.That(JsonNode.Parse(result.Stdout)!["configurationEnvironment"]!.GetValue<string>(), Is.EqualTo("development"));
-        Assert.That(LocalEnvironmentFile.Read(Path.Combine(_directory, LocalEnvironmentFile.FileName))["UMBRACO_DEPLOY_API_SECRET"], Is.EqualTo("s3cr3t"));
-        Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
+        const string fixedId = "umbraco-cloud-00000000-0000-0000-0000-0000000000ab";
+        string project = Path.Combine(_directory, "src", "MySite", "MySite.csproj");
+        Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo(fixedId));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(fixedId));
+        Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.True);
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"), "without the CI/CD API key nothing is pulled");
+        Assert.That(Directory.Exists(_environment.DataDirectory), Is.False, "credentials are never saved");
     }
 
     [Test]
-    public async Task Configuration_Configured_TextNamesTheEnvironment()
+    public async Task CloudInit_InvalidProjectIdVariable_WarnsAndLeavesCsproj()
     {
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
-        _git.Setup(x => x.GetRepositoryRootAsync(_directory, It.IsAny<CancellationToken>())).ReturnsAsync(_directory);
-        _git.Setup(x => x.IsIgnoredAsync(_directory, LocalEnvironmentFile.FileName, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("warning").And.Contain(CloudCredentialsResolver.ProjectIdVariable));
+        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.EqualTo(ProjectFile));
+    }
+
+    [Test]
+    public async Task CloudInit_DoesNotWriteEnvUmbracoToGitignore()
+    {
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Does.Not.Contain(".env"));
+    }
+
+    [Test]
+    public async Task Configuration_Configured_PullsThemIntoTheUserSecrets()
+    {
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+        _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
+        _cloudApi
+            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == ProjectId && credentials.ApiKey == "key-1"), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t", ["Umbraco__CMS__Global__Id"] = "s3cr3t-id" }));
+
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--deployment-type", "git", "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(json["configurationEnvironment"]!.GetValue<string>(), Is.EqualTo("development"));
+        Assert.That(UserSecretsFile.Load(SecretsPath(FixedId)).Flatten(), Is.EquivalentTo(new Dictionary<string, string>
+        {
+            ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t",
+            ["Umbraco:CMS:Global:Id"] = "s3cr3t-id",
+        }));
+        Assert.That(new CloudCredentialsStore(_environment.DataDirectory).Read(ProjectId)!.ApiKey, Is.Null, "the key is never saved");
+        Assert.That(result.ToString(), Does.Not.Contain("s3cr3t").And.Not.Contain("key-1"));
+    }
+
+    [Test]
+    public async Task Configuration_Configured_TextNamesTheEnvironmentAndTheCsproj()
+    {
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+        _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
         _cloudApi
             .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
@@ -541,23 +598,32 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain($"Pulled the configuration from the development environment into {LocalEnvironmentFile.FileName}."));
+        Assert.That(result.Stdout, Does.Contain($"Pulled the configuration from the development environment into the user secrets ({FixedId})."));
+        Assert.That(result.Stdout, Does.Contain($"Set UserSecretsId in {Path.Combine(_directory, "src", "MySite", "MySite.csproj")}. Commit it"));
+        Assert.That(result.Stdout, Does.Not.Contain("umbraco cloud configuration init"));
     }
 
     [Test]
-    public async Task Configuration_PullFails_OnlyWarns()
+    public async Task CloudInit_PullFails_OnlyWarns()
     {
-        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
         _cloudApi
             .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CloudApiException(System.Net.HttpStatusCode.NotFound, "Not available."));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration").And.Contain("umbraco cloud configuration pull"));
-        Assert.That(result.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("failed"));
+        Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(FixedId), "the UserSecretsId is set even when the pull fails");
+        Assert.That(File.Exists(SecretsPath(FixedId)), Is.False);
+
+        UseSubdirectory("other");
+        CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
+        Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
     }
 
     private void UseSubdirectory(string name)

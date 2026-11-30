@@ -18,7 +18,7 @@ internal sealed class DeployCommandHandler
 
     /// <summary>
     /// The Docker image tag to deploy with (optional). It decides which container image the Environment runs, so like the API URL it's only read
-    /// from the process environment: a .env.umbraco committed to a cloned repository can't change it.
+    /// from the process environment, never from a file: a file committed to a cloned repository can't change it.
     /// </summary>
     public const string DockerImageTagVariable = "UMBRACO_CLOUD_DOCKER_IMAGE_TAG";
 

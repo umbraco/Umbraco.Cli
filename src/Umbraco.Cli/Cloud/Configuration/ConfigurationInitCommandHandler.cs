@@ -1,16 +1,24 @@
 using System.Text;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
+using Umbraco.Cli.Infrastructure.UserSecrets;
 
 namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// <c>umbraco cloud configuration init</c>: saves the project ID and CI/CD API key from the Umbraco Cloud Portal in the <see cref="LocalEnvironmentFile" />,
-/// so the commands run in the repository use them, then pulls the configuration with them (see ADR 0010).
+/// <c>umbraco cloud configuration init</c>: sets the fixed <c>UserSecretsId</c> of the Umbraco Cloud project on the web project, saves the CI/CD API key from the
+/// Umbraco Cloud Portal in the CLI's credentials file, so the commands run in the repository use them, then pulls the configuration into the user secrets.
 /// </summary>
 internal sealed class ConfigurationInitCommandHandler
 {
+    /// <summary>
+    /// The last line of the text output when values were written.
+    /// </summary>
+    internal const string ReadInDevelopment = "The site reads them when it runs in Development.";
+
     private const string ProjectIdQuestion = "Umbraco Cloud project ID:";
 
     private const string ApiKeyQuestion = "CI/CD API key:";
@@ -39,40 +47,45 @@ internal sealed class ConfigurationInitCommandHandler
     public async Task<int> HandleAsync(string? projectId, bool noPull, bool nonInteractive, CancellationToken cancellationToken)
     {
         bool interactive = nonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
-        var credentials = new CloudCredentials(
-            await ResolveProjectIdAsync(projectId, interactive, cancellationToken),
-            await ResolveApiKeyAsync(interactive, cancellationToken));
+        string resolvedProjectId = ProjectIds.Normalize(await ResolveProjectIdAsync(projectId, interactive, cancellationToken));
+        var credentials = new CloudCredentials(resolvedProjectId, await ResolveApiKeyAsync(resolvedProjectId, interactive, cancellationToken));
+
+        // Found before asking Umbraco Cloud, as there's nothing to set up without it
+        string csprojPath = FindWebProject();
 
         // Check the credentials before saving them, so a mistyped key isn't kept
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
         await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, includeActive: false, cancellationToken);
 
-        LocalConfigurationPuller.SaveResult saved = await _puller.SaveAndPullAsync(credentials, _environment.CurrentDirectory, pull: noPull is false, cancellationToken);
+        LocalConfigurationPuller.SetUpResult setUp = await _puller.SetUpAsync(credentials, csprojPath, pull: noPull is false, cancellationToken);
 
         var result = new ConfigurationInitResult
         {
-            File = saved.File.Path,
-            ProjectId = credentials.ProjectId,
-            Configuration = saved.Configuration,
-            Environment = saved.Environment,
-            Names = saved.Names,
-            GitignoreUpdated = saved.GitignoreUpdated,
-            InGitRepository = saved.File.RepositoryRoot is not null,
+            Project = csprojPath,
+            ProjectId = resolvedProjectId,
+            UserSecretsId = setUp.Id.UserSecretsId,
+            SecretsFile = UserSecretsPath.For(setUp.Id.UserSecretsId, _environment),
+            CredentialsFile = new CloudCredentialsStore(_environment.DataDirectory).PathFor(resolvedProjectId),
+            CsprojUpdated = setUp.Id.Changed,
+            CopiedValues = setUp.CopiedValues,
+            Configuration = setUp.Configuration,
+            Environment = setUp.Environment,
+            Names = setUp.Names,
         };
-        _output.Write(result, CliJsonContext.Default.ConfigurationInitResult, _ => FormatText(result));
+        _output.Write(result, CliJsonContext.Default.ConfigurationInitResult, _ => FormatText(result, setUp.Id.PreviousId, _environment.CurrentDirectory));
         return ExitCodes.Success;
     }
 
     /// <summary>
-    /// Gets the project ID from the option or the environment variable. Otherwise it's asked for, with the saved one (or the one in the Umbraco project's
-    /// <c>umbraco-cloud.json</c>) as the default, or that one is used without asking.
+    /// Gets the project ID from the option or the environment variable. Otherwise it's asked for, with the repository's (from the web project's <c>UserSecretsId</c>,
+    /// else the Umbraco project's <c>umbraco-cloud.json</c>) as the default, or that one is used without asking.
     /// </summary>
     private async Task<string> ResolveProjectIdAsync(string? option, bool interactive, CancellationToken cancellationToken)
     {
         string? value = string.IsNullOrWhiteSpace(option) ? GetProcessVariable(CloudCredentialsResolver.ProjectIdVariable) : option;
         if (string.IsNullOrWhiteSpace(value))
         {
-            string? known = GetFileVariable(CloudCredentialsResolver.ProjectIdVariable) ?? FindInUmbracoCloudJson();
+            string? known = FindInRepository();
             value = interactive ? await _prompter.AskAsync(ProjectIdQuestion, known ?? string.Empty, cancellationToken) : known;
         }
 
@@ -85,12 +98,12 @@ internal sealed class ConfigurationInitCommandHandler
 
     /// <summary>
     /// Gets the CI/CD API key from the environment variable. Otherwise it's asked for again (also when one is saved, so a new key can be entered),
-    /// or the saved one is used without asking.
+    /// or the one saved in the CLI's credentials file is used without asking.
     /// </summary>
-    private async Task<string> ResolveApiKeyAsync(bool interactive, CancellationToken cancellationToken)
+    private async Task<string> ResolveApiKeyAsync(string projectId, bool interactive, CancellationToken cancellationToken)
     {
         string? value = GetProcessVariable(CloudCredentialsResolver.ApiKeyVariable)
-            ?? (interactive ? await _prompter.AskSecretAsync(ApiKeyQuestion, cancellationToken) : GetFileVariable(CloudCredentialsResolver.ApiKeyVariable));
+            ?? (interactive ? await _prompter.AskSecretAsync(ApiKeyQuestion, cancellationToken) : new CloudCredentialsStore(_environment.DataDirectory).Read(projectId)?.ApiKey);
 
         return string.IsNullOrWhiteSpace(value)
             ? throw new UsageException("No CI/CD API key was specified.", $"{CloudCredentialsResolver.ApiKeyHint} Or run the command in a terminal to be asked for it.")
@@ -103,18 +116,14 @@ internal sealed class ConfigurationInitCommandHandler
     private string? GetProcessVariable(string name) => _environment.GetVariable(name) is { Length: > 0 } value ? value : null;
 
     /// <summary>
-    /// Gets a variable saved in the repository's <see cref="LocalEnvironmentFile" />, ignoring an empty one.
+    /// Finds the project ID of the repository: the fixed <c>UserSecretsId</c> of its web project, else its <c>umbraco-cloud.json</c>.
     /// </summary>
-    private string? GetFileVariable(string name)
-        => LocalEnvironmentFile.Find(_environment.CurrentDirectory) is string path
-            && LocalEnvironmentFile.Read(path).TryGetValue(name, out string? value)
-            && value.Length > 0 ? value : null;
-
-    private string? FindInUmbracoCloudJson()
+    private string? FindInRepository()
     {
         try
         {
-            return UmbracoCloudJsonProjectId.Discover(_environment.CurrentDirectory) is string path ? UmbracoCloudJsonProjectId.Find(path) : null;
+            return WebProjectLocator.FindCloudProject(_environment.CurrentDirectory)?.ProjectId
+                ?? (UmbracoCloudJsonProjectId.Discover(_environment.CurrentDirectory) is string path ? UmbracoCloudJsonProjectId.Find(path) : null);
         }
         catch (CliException)
         {
@@ -124,9 +133,30 @@ internal sealed class ConfigurationInitCommandHandler
     }
 
     /// <summary>
+    /// Finds the project file to set the <c>UserSecretsId</c> on: the web project of the current directory, else the only one below the repository root with a fixed ID.
+    /// </summary>
+    /// <exception cref="UsageException">There's none, or there are several Cloud projects.</exception>
+    private string FindWebProject()
+        => WebProjectLocator.FindProject(_environment.CurrentDirectory)
+            ?? WebProjectLocator.FindCloudProject(_environment.CurrentDirectory)?.CsprojPath
+            ?? throw new UsageException("No Umbraco project was found.", "Run the command in the directory of the Umbraco project.");
+
+    /// <summary>
     /// Describes where pulled values came from, for example <c> from the development environment</c> (empty when Umbraco Cloud doesn't say).
     /// </summary>
     internal static string FromEnvironment(string? environment) => environment is null ? string.Empty : $" from the {environment} environment";
+
+    /// <summary>
+    /// Describes the pulled values, for example <c>Wrote 17 configuration values from the development environment</c>.
+    /// </summary>
+    internal static string DescribeWritten(int count, string? environment)
+        => $"Wrote {count} configuration value{(count == 1 ? string.Empty : "s")}{FromEnvironment(environment)}";
+
+    /// <summary>
+    /// Names the user secrets of a project, for example <c>the user secrets of src/MySite/MySite.csproj (umbraco-cloud-…)</c>.
+    /// </summary>
+    internal static string DescribeUserSecrets(string csprojPath, string userSecretsId, string currentDirectory)
+        => $"the user secrets of {Path.GetRelativePath(currentDirectory, csprojPath)} ({userSecretsId})";
 
     /// <summary>
     /// Lists the names of the pulled values, one per line, so a long list stays readable.
@@ -139,28 +169,38 @@ internal sealed class ConfigurationInitCommandHandler
         }
     }
 
-    private static string FormatText(ConfigurationInitResult result)
+    private static string FormatText(ConfigurationInitResult result, string? previousId, string currentDirectory)
     {
         var text = new StringBuilder();
-        text.AppendLine($"Saved the project ID ({result.ProjectId}) and CI/CD API key to {result.File}.");
-        if (result.GitignoreUpdated)
+        text.AppendLine($"Saved the CI/CD API key of Umbraco Cloud project {result.ProjectId} to {result.CredentialsFile}.");
+        if (result.CsprojUpdated)
         {
-            text.AppendLine($"  Added /{LocalEnvironmentFile.FileName} to .gitignore, so it isn't committed.");
+            text.AppendLine($"  Set UserSecretsId in {Path.GetRelativePath(currentDirectory, result.Project)}. Commit it, so your team uses the same user secrets.");
+        }
+
+        if (result.CopiedValues > 0)
+        {
+            text.AppendLine($"  Copied {result.CopiedValues} of your own values from the previous user secrets ({previousId}).");
         }
 
         if (result.Configuration == "pulled")
         {
-            text.AppendLine(result.Names.Count == 0
-                ? $"  Umbraco Cloud has no configuration for this project{FromEnvironment(result.Environment)}."
-                : $"  Pulled {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{FromEnvironment(result.Environment)}:");
-            AppendNames(text, result.Names, "    ");
+            if (result.Names.Count == 0)
+            {
+                text.AppendLine($"  Umbraco Cloud has no configuration for this project{FromEnvironment(result.Environment)}.");
+            }
+            else
+            {
+                text.AppendLine($"  {DescribeWritten(result.Names.Count, result.Environment)} to {DescribeUserSecrets(result.Project, result.UserSecretsId, currentDirectory)}:");
+                AppendNames(text, result.Names, "    ");
+                text.AppendLine($"  {ReadInDevelopment}");
+            }
         }
         else
         {
             text.AppendLine("  Pull the configuration with 'umbraco cloud configuration pull'.");
         }
 
-        text.Append("  The CLI uses these values in this repository; environment variables that are set take precedence.");
-        return text.ToString();
+        return text.ToString().TrimEnd();
     }
 }
