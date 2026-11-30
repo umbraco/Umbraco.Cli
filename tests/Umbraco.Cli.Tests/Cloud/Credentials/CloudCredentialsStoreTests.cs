@@ -37,7 +37,8 @@ internal sealed class CloudCredentialsStoreTests
         CloudCredentialsFile? read = _store.Read(Id);
 
         Assert.That(read, Is.Not.Null);
-        Assert.That(read!.ApiKey, Is.EqualTo("k"));
+        Assert.That(read!.ProjectId, Is.EqualTo(Id), "the stored project ID matches the file name");
+        Assert.That(read.ApiKey, Is.EqualTo("k"));
         Assert.That(read.PulledKeys, Is.EqualTo(new[] { "A:B" }));
         Assert.That(File.Exists(Path.Combine(_directory, "credentials", $"{Id}.json")), Is.True);
     }

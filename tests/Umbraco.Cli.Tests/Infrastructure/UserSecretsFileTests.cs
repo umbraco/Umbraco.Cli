@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text;
 using NUnit.Framework;
 using Umbraco.Cli.Infrastructure;
@@ -152,6 +153,38 @@ public class UserSecretsFileTests
         file.Save(path);
 
         Assert.That(UserSecretsFile.Load(path).Flatten()["K"], Is.EqualTo("v"));
+    }
+
+    [Test]
+    [Platform(Exclude = "Win")]
+    [UnsupportedOSPlatform("windows")]
+    public void Save_OnUnix_NewFileAndFolderAreUserOnly()
+    {
+        string folder = Path.Combine(_directory, "umbraco-cloud-1");
+        string path = Path.Combine(folder, "secrets.json");
+        var file = UserSecretsFile.Load(path);
+
+        file.Set("K", "v");
+        file.Save(path);
+
+        Assert.That(File.GetUnixFileMode(path), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite));
+        Assert.That(File.GetUnixFileMode(folder), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute));
+        Assert.That(Directory.GetFiles(folder), Is.EqualTo(new[] { path }), "no temporary file is left");
+    }
+
+    [Test]
+    [Platform(Exclude = "Win")]
+    [UnsupportedOSPlatform("windows")]
+    public void Save_OnUnix_KeepsTheModeOfAnExistingFile()
+    {
+        string path = Write("{}");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+        var file = UserSecretsFile.Load(path);
+
+        file.Set("K", "v");
+        file.Save(path);
+
+        Assert.That(File.GetUnixFileMode(path), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead));
     }
 
     [Test]

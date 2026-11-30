@@ -53,12 +53,21 @@ internal sealed class UserSecretsFile
     }
 
     /// <summary>
-    /// Writes the file, creating its folder.
+    /// Writes the file, creating its folder. On Unix a new folder and file are readable by the current user only, as they hold secrets; an existing file keeps its mode.
     /// </summary>
     public void Save(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        AtomicFile.WriteAllBytes(path, _editor.ToBytes());
+        string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(directory);
+        }
+        else
+        {
+            Directory.CreateDirectory(directory, UserOnlyModes.Directory);
+        }
+
+        AtomicFile.WriteAllBytes(path, _editor.ToBytes(), UserOnlyModes.File);
     }
 
     private static void Flatten(JsonElement element, string? prefix, Dictionary<string, string> values)

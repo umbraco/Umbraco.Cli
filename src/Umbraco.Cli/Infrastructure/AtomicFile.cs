@@ -6,9 +6,13 @@ namespace Umbraco.Cli.Infrastructure;
 internal static class AtomicFile
 {
     /// <summary>
-    /// Writes to a temporary file that then replaces <paramref name="path" />, keeping the Unix file mode and writing through a symbolic link to its target.
+    /// Writes to a temporary file in the same folder that then replaces <paramref name="path" />, keeping the Unix file mode and writing through a symbolic link to its target.
+    /// On Unix the temporary file is created with its final mode, so the content is never readable by more users than the file will be.
     /// </summary>
-    public static void WriteAllBytes(string path, byte[] content)
+    /// <param name="path">The file to write.</param>
+    /// <param name="content">The content.</param>
+    /// <param name="createMode">The Unix file mode of a new file (ignored on Windows); <c>null</c> for the default, which the umask decides.</param>
+    public static void WriteAllBytes(string path, byte[] content, UnixFileMode? createMode = null)
     {
         string fullPath = Path.GetFullPath(path);
         string targetPath = new FileInfo(fullPath).LinkTarget is null
@@ -16,12 +20,25 @@ internal static class AtomicFile
             : File.ResolveLinkTarget(fullPath, returnFinalTarget: true)?.FullName ?? fullPath;
         string directory = Path.GetDirectoryName(targetPath)!;
         string temporaryPath = Path.Combine(directory, $".{Path.GetFileName(targetPath)}.{Guid.NewGuid():N}.tmp");
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        UnixFileMode? existingMode = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            existingMode = File.Exists(targetPath) ? File.GetUnixFileMode(targetPath) : null;
+            options.UnixCreateMode = existingMode ?? createMode;
+        }
+
         try
         {
-            File.WriteAllBytes(temporaryPath, content);
-            if (!OperatingSystem.IsWindows() && File.Exists(targetPath))
+            using (var stream = new FileStream(temporaryPath, options))
             {
-                File.SetUnixFileMode(temporaryPath, File.GetUnixFileMode(targetPath));
+                stream.Write(content);
+            }
+
+            if (existingMode is { } mode && !OperatingSystem.IsWindows())
+            {
+                // The umask can have taken bits off the mode it was created with
+                File.SetUnixFileMode(temporaryPath, mode);
             }
 
             File.Move(temporaryPath, targetPath, overwrite: true);

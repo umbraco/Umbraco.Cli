@@ -8,9 +8,6 @@ namespace Umbraco.Cli.Cloud.Credentials;
 /// </summary>
 internal sealed class CloudCredentialsStore(string dataDirectory)
 {
-    private const UnixFileMode UserOnlyFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-    private const UnixFileMode UserOnlyDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-
     /// <summary>
     /// Gets the path of the file of the project.
     /// </summary>
@@ -46,29 +43,26 @@ internal sealed class CloudCredentialsStore(string dataDirectory)
     }
 
     /// <summary>
-    /// Writes the file of its project, replacing an existing one atomically.
+    /// Writes the file of its project, with the project ID normalized so it matches the file name, replacing an existing one atomically.
     /// </summary>
+    /// <exception cref="UsageException">The project ID isn't a GUID.</exception>
     public void Write(CloudCredentialsFile file)
     {
-        string path = PathFor(file.ProjectId);
+        string projectId = ProjectIds.Normalize(file.ProjectId);
+        string path = PathFor(projectId);
         string directory = Path.GetDirectoryName(path)!;
-        FileStreamOptions options = new() { Mode = FileMode.Create, Access = FileAccess.Write };
         if (OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(directory);
         }
         else
         {
-            Directory.CreateDirectory(directory, UserOnlyDirectory);
-            options.UnixCreateMode = UserOnlyFile;
+            Directory.CreateDirectory(directory, UserOnlyModes.Directory);
         }
 
-        string temporary = $"{path}.tmp";
-        using (FileStream stream = new(temporary, options))
-        {
-            JsonSerializer.Serialize(stream, file, CliJsonContext.Default.CloudCredentialsFile);
-        }
-
-        File.Move(temporary, path, overwrite: true);
+        AtomicFile.WriteAllBytes(
+            path,
+            JsonSerializer.SerializeToUtf8Bytes(file with { ProjectId = projectId }, CliJsonContext.Default.CloudCredentialsFile),
+            UserOnlyModes.File);
     }
 }
