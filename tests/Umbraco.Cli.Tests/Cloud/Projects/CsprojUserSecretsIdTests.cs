@@ -117,6 +117,70 @@ internal sealed class CsprojUserSecretsIdTests
         Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\r\n  <PropertyGroup>\r\n    <!-- keep -->\r\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\r\n    <A>1</A>\r\n  </PropertyGroup>\r\n</Project>\r\n"));
     }
 
+    [Test]
+    public void Ensure_SelfClosingElement_BecomesAnElementWithTheId()
+    {
+        string path = Write("<Project>\n  <PropertyGroup>\n    <UserSecretsId />\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n");
+
+        CsprojUserSecretsId.EnsureResult result = CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(result, Is.EqualTo(new CsprojUserSecretsId.EnsureResult($"umbraco-cloud-{Id}", true, "")));
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\n  <PropertyGroup>\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n"));
+    }
+
+    [Test]
+    public void Ensure_ElementWithAttributes_ReplacesTheValueAndKeepsTheAttribute()
+    {
+        string path = Write("<Project>\n  <PropertyGroup>\n    <UserSecretsId Label=\"a>b\">old</UserSecretsId>\n  </PropertyGroup>\n</Project>\n");
+
+        CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\n  <PropertyGroup>\n    <UserSecretsId Label=\"a>b\">umbraco-cloud-{Id}</UserSecretsId>\n  </PropertyGroup>\n</Project>\n"));
+    }
+
+    [Test]
+    public void Ensure_PropertyGroupWithGreaterThanInCondition_InsertsInsideIt()
+    {
+        string path = Write("<Project>\n  <PropertyGroup Label=\"a>b\">\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n");
+
+        CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\n  <PropertyGroup Label=\"a>b\">\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n"));
+    }
+
+    [Test]
+    public void Ensure_IdOnlyInAComment_IgnoresItAndLeavesTheCommentUntouched()
+    {
+        const string comment = "<!-- <UserSecretsId>umbraco-cloud-8f2504e0-4f89-11d3-9a0c-0305e82c3302</UserSecretsId> -->";
+        string path = Write($"<Project>\n  {comment}\n  <PropertyGroup>\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n");
+        Assert.That(CsprojUserSecretsId.Read(path), Is.Null);
+
+        CsprojUserSecretsId.EnsureResult result = CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(result.PreviousId, Is.Null);
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\n  {comment}\n  <PropertyGroup>\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n"));
+    }
+
+    [Test]
+    public void Ensure_NoPropertyGroup_CreatesOneAndStaysValidXml()
+    {
+        string path = Write("<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup />\n</Project>\n");
+
+        CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(CsprojUserSecretsId.Read(path), Is.EqualTo($"umbraco-cloud-{Id}"));
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <ItemGroup />\n  <PropertyGroup>\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\n  </PropertyGroup>\n</Project>\n"));
+    }
+
+    [Test]
+    public void Read_ProjectWithDoctype_ThrowsXmlException()
+    {
+        string path = Write("<!DOCTYPE Project [<!ENTITY x \"y\">]>\n<Project><PropertyGroup><UserSecretsId>&x;</UserSecretsId></PropertyGroup></Project>\n");
+
+        Assert.Throws<System.Xml.XmlException>(() => CsprojUserSecretsId.Read(path));
+        Assert.Throws<System.Xml.XmlException>(() => CsprojUserSecretsId.Ensure(path, Id));
+    }
+
     private string Write(string content, bool bom = false)
     {
         string path = Path.Combine(_directory, "Web.csproj");

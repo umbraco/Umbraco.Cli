@@ -109,6 +109,17 @@ internal sealed class WebProjectLocatorTests
         Assert.That(WebProjectLocator.FindCloudProject(_root), Is.Null);
     }
 
+    [Test]
+    public void FindCloudProject_ProjectWithDoctype_IsSkipped()
+    {
+        string path = Path.Combine(_root, "a", "Bad.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "<!DOCTYPE Project [<!ENTITY x \"y\">]><Project><PropertyGroup><UserSecretsId>umbraco-cloud-" + IdB + "</UserSecretsId></PropertyGroup></Project>");
+        string web = Csproj("b/B.csproj", $"umbraco-cloud-{IdA}");
+
+        Assert.That(WebProjectLocator.FindCloudProject(_root)!.CsprojPath, Is.EqualTo(web));
+    }
+
     private string Csproj(string relativePath, string? userSecretsId)
     {
         string path = Path.GetFullPath(Path.Combine(_root, relativePath));

@@ -28,7 +28,7 @@ internal static class CsprojUserSecretsId
     /// </summary>
     /// <exception cref="XmlException">The file isn't valid XML.</exception>
     public static string? Read(string csprojPath)
-        => FindElement(XDocument.Load(csprojPath, LoadOptions.PreserveWhitespace))?.Value.Trim();
+        => FindElement(Parse(File.ReadAllText(csprojPath), LoadOptions.PreserveWhitespace))?.Value.Trim();
 
     /// <summary>
     /// Gets the normalized project ID when <paramref name="userSecretsId" /> is <c>umbraco-cloud-{guid}</c> (the prefix is matched case-insensitively), else <c>null</c>.
@@ -63,7 +63,7 @@ internal static class CsprojUserSecretsId
             encoding = reader.CurrentEncoding;
         }
 
-        XDocument document = XDocument.Parse(text, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
+        XDocument document = Parse(text, LoadOptions.PreserveWhitespace | LoadOptions.SetLineInfo);
         XElement? existing = FindElement(document);
         string? previous = existing?.Value.Trim();
         if (existing is not null && ProjectIdOf(previous) == ProjectIds.Normalize(projectId))
@@ -88,9 +88,59 @@ internal static class CsprojUserSecretsId
     private static string Replace(string text, XElement element, string fixedId)
     {
         int start = TagStart(text, element);
-        int contentStart = text.IndexOf('>', start) + 1;
+        int tagEnd = TagEnd(text, start);
+        if (text[tagEnd - 1] == '/')
+        {
+            // <UserSecretsId /> becomes an element with the ID
+            int nameEnd = start + 1;
+            while (char.IsWhiteSpace(text[nameEnd]) is false && text[nameEnd] is not ('/' or '>'))
+            {
+                nameEnd++;
+            }
+
+            string name = text[(start + 1)..nameEnd];
+            return string.Concat(text[..(tagEnd - 1)].TrimEnd(), ">", fixedId, "</", name, ">", text[(tagEnd + 1)..]);
+        }
+
+        int contentStart = tagEnd + 1;
         int contentEnd = text.IndexOf('<', contentStart);
         return string.Concat(text[..contentStart], fixedId, text[contentEnd..]);
+    }
+
+    /// <summary>
+    /// Parses project file text, refusing DTDs (the file can come from a cloned repository) and external resolution.
+    /// </summary>
+    /// <exception cref="XmlException">The text isn't valid XML, or has a DTD.</exception>
+    private static XDocument Parse(string text, LoadOptions options)
+    {
+        using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        return XDocument.Load(reader, options);
+    }
+
+    /// <summary>
+    /// Gets the offset of the <c>&gt;</c> closing the tag that starts at <paramref name="start" />, skipping any inside quoted attribute values.
+    /// </summary>
+    private static int TagEnd(string text, int start)
+    {
+        char quote = '\0';
+        for (int index = start; index < text.Length; index++)
+        {
+            char current = text[index];
+            if (quote != '\0')
+            {
+                quote = current == quote ? '\0' : quote;
+            }
+            else if (current is '"' or '\'')
+            {
+                quote = current;
+            }
+            else if (current == '>')
+            {
+                return index;
+            }
+        }
+
+        throw new XmlException("The project file has an unterminated tag.");
     }
 
     private static string Insert(string text, XDocument document, string fixedId)
@@ -113,7 +163,7 @@ internal static class CsprojUserSecretsId
                 return string.Concat(text[..groupEnd], eol, groupIndent, block, text[groupEnd..]);
             }
 
-            int close = text.LastIndexOf("</", StringComparison.Ordinal);
+            int close = text.LastIndexOf($"</{root.Name.LocalName}", StringComparison.Ordinal);
             int lineStart = text.LastIndexOf('\n', close) + 1;
             bool closeOnOwnLine = text.AsSpan(lineStart, close - lineStart).Trim().IsEmpty;
             return closeOnOwnLine
@@ -124,7 +174,7 @@ internal static class CsprojUserSecretsId
         int start = TagStart(text, target);
         string indent = IndentOf(text, start);
         string childIndent = target.Elements().FirstOrDefault() is { } first ? IndentOf(text, TagStart(text, first)) : indent + "  ";
-        int tagEnd = text.IndexOf('>', start);
+        int tagEnd = TagEnd(text, start);
         if (text[tagEnd - 1] == '/')
         {
             // <PropertyGroup /> becomes an element with the new child
@@ -145,7 +195,7 @@ internal static class CsprojUserSecretsId
         int offset = 0;
         while (line < info.LineNumber)
         {
-            int next = text[offset..].IndexOfAny('\r', '\n');
+            int next = text.AsSpan(offset).IndexOfAny('\r', '\n');
             offset += next + (text[offset + next] == '\r' && offset + next + 1 < text.Length && text[offset + next + 1] == '\n' ? 2 : 1);
             line++;
         }
@@ -156,7 +206,7 @@ internal static class CsprojUserSecretsId
 
     private static int EndOfElement(string text, int start, string name)
     {
-        int tagEnd = text.IndexOf('>', start);
+        int tagEnd = TagEnd(text, start);
         return text[tagEnd - 1] == '/' ? tagEnd + 1 : text.IndexOf('>', text.IndexOf($"</{name}", tagEnd, StringComparison.Ordinal)) + 1;
     }
 
@@ -168,7 +218,7 @@ internal static class CsprojUserSecretsId
             return "";
         }
 
-        string before = text.Substring(lineStart, position - lineStart);
-        return before.Trim().Length == 0 ? before : "";
+        ReadOnlySpan<char> before = text.AsSpan(lineStart, position - lineStart);
+        return before.Trim().Length == 0 ? before.ToString() : "";
     }
 }
