@@ -30,7 +30,7 @@ dotnet run --project src/Umbraco.Cli -- --help
 
 The Umbraco Cloud smoke tests (`TestCategory=Smoke`) only run when `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` are set; you don't need them to contribute.
 
-To test against a non-production Umbraco Cloud API, set `UMBRACO_CLOUD_API_URL` to its base URL (HTTPS, or HTTP for localhost). It's only read from the environment variables of the process, never from `.env.umbraco`, because it decides where the CI/CD API key is sent: a `.env.umbraco` committed to a cloned repository mustn't be able to send the key elsewhere. Set it in the terminal you test in (for example `$env:UMBRACO_CLOUD_API_URL = "https://..."` in PowerShell).
+To test against a non-production Umbraco Cloud API, set `UMBRACO_CLOUD_API_URL` to its base URL (HTTPS, or HTTP for localhost). It's only read from the environment variables of the process, never stored or pulled (not in user secrets or the CLI's credentials file), because it decides where the CI/CD API key is sent: a file in a cloned repository mustn't be able to send the key elsewhere. Set it in the terminal you test in (for example `$env:UMBRACO_CLOUD_API_URL = "https://..."` in PowerShell).
 
 To try the CLI as a global tool, pack it and install it from the local folder:
 

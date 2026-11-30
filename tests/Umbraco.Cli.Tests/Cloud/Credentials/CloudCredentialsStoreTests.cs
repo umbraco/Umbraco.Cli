@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Infrastructure;
@@ -52,6 +53,7 @@ internal sealed class CloudCredentialsStoreTests
 
     [Test]
     [Platform(Exclude = "Win")]
+    [UnsupportedOSPlatform("windows")]
     public void Write_OnUnix_IsUserOnly()
     {
         _store.Write(new CloudCredentialsFile { ProjectId = Id, ApiKey = "k" });
