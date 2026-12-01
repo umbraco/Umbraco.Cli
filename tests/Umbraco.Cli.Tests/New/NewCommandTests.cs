@@ -443,6 +443,39 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         _prompter.Verify(x => x.SelectManyAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    [TestCase("--cloud")]
+    [TestCase("--deployment-type", "git")]
+    public async Task Interactive_CloudOrDeploymentTypeOption_SkipsTheCloudPrompt(params string[] cloudOptions)
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+
+        // Nothing is set up, so the strict mock fails the run if any prompt is asked
+        CliResult result = await RunAsync(["new", "--name", "MySite", "--version", "18", "--add", "none", .. cloudOptions, "--no-build", "--no-progress", "-o", "json"]);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["cloud"]!.GetValue<bool>(), Is.True);
+        _prompter.Verify(x => x.ConfirmAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [TestCase]
+    [TestCase("--deployment-type", "git")]
+    public async Task Interactive_ConflictingTarget_FailsBeforeTheOtherPrompts(params string[] options)
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        // A conflict in either case: Directory.Packages.props is always created, .umbraco only for a Git deployment
+        File.WriteAllText(Path.Combine(_directory, options.Length == 0 ? "Directory.Packages.props" : ".umbraco"), "x");
+
+        // Nothing is set up, so the strict mock fails the run if the version, Cloud or Products prompt is asked
+        CliResult result = await RunAsync(["new", "--name", "MySite", .. options, "--no-build", "--no-progress"]);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("already contains").And.Contain(options.Length == 0 ? "Directory.Packages.props" : ".umbraco"));
+        Assert.That(_prompter.Invocations, Is.Empty);
+        Assert.That(_commands, Is.Empty);
+    }
+
     [Test]
     public async Task Interactive_CancelledAtTheProductsPrompt_WritesNothing()
     {

@@ -77,13 +77,14 @@ internal sealed class NewCommandHandler
                 "The new Umbraco project needs a name.",
                 "Use --name to name the new Umbraco project."));
 
+        // Before the prompts: a Git deployment needs --deployment-type, which implies Umbraco Cloud, so its root files are known already
+        string repositoryRoot = currentDirectory;
+        UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, CloudReadiness.GetRootFileNames(settings.IsGitDeployment), repositoryRoot);
         NuGetVersion cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
 
         // --deployment-type implies Umbraco Cloud (the parser refuses it with --cloud false)
         bool cloud = settings.Cloud ?? (settings.DeploymentType is not null
             || (interactive && await _prompter.ConfirmAsync("Will it be hosted on Umbraco Cloud?", defaultValue: true, cancellationToken)));
-        string deploymentType = settings.DeploymentType ?? "artifact";
-        bool gitDeployment = cloud && deploymentType == "git";
 
         // The Products are chosen before anything is written, as the creator adds their extras
         IReadOnlyList<string> selected = noProducts ? []
@@ -99,14 +100,12 @@ internal sealed class NewCommandHandler
         }
 
         PackagePlan plan = PackagePlan.Create(catalog, cloud, selected, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
-        string repositoryRoot = currentDirectory;
-        UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, cloud ? CloudReadiness.GetRootFileNames(gitDeployment) : [], repositoryRoot);
 
         var filesWritten = new List<string>();
         string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, plan.Products, settings.TemplateOptions, filesWritten, cancellationToken);
         if (cloud)
         {
-            _readiness.AddScaffold(repositoryRoot, projectPath, cmsVersion.Major, gitDeployment, catalog, filesWritten);
+            _readiness.AddScaffold(repositoryRoot, projectPath, cmsVersion.Major, settings.IsGitDeployment, catalog, filesWritten);
         }
 
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
@@ -114,7 +113,7 @@ internal sealed class NewCommandHandler
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         CloudSetUpOutcome? setUp = cloud ? await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken) : null;
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = NewResult.Create(created: true, cloud, deploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
+        var result = NewResult.Create(created: true, cloud, settings.DeploymentType ?? "artifact", repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
         _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId));
         return ExitCodes.Success;
