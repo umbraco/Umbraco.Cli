@@ -17,15 +17,17 @@ internal sealed class CliApplication
     private readonly TextWriter _stdout;
     private readonly TextWriter _stderr;
     private readonly Action<IServiceCollection>? _configureServices;
+    private readonly Action<Command, Func<IServiceProvider>>? _extendRootCommand;
     private readonly GlobalOptions _globalOptions = new();
     private IServiceProvider? _services;
 
-    public CliApplication(IEnvironment environment, TextWriter stdout, TextWriter stderr, Action<IServiceCollection>? configureServices = null)
+    public CliApplication(IEnvironment environment, TextWriter stdout, TextWriter stderr, Action<IServiceCollection>? configureServices = null, Action<Command, Func<IServiceProvider>>? extendRootCommand = null)
     {
         _environment = environment;
         _stdout = stdout;
         _stderr = stderr;
         _configureServices = configureServices;
+        _extendRootCommand = extendRootCommand;
     }
 
     /// <summary>
@@ -132,6 +134,7 @@ internal sealed class CliApplication
         rootCommand.Subcommands.Add(NewCommand.Create(GetServices));
         rootCommand.Subcommands.Add(CloudCommands.Create(GetServices));
         rootCommand.Subcommands.Add(DeployCommands.Create(GetServices));
+        _extendRootCommand?.Invoke(rootCommand, GetServices);
         return rootCommand;
     }
 

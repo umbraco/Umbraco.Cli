@@ -6,6 +6,10 @@ namespace Umbraco.Cli.Cloud.Prepare;
 /// <summary>
 /// Defines <c>umbraco cloud prepare</c>.
 /// </summary>
+/// <remarks>
+/// Not registered since #74432: <c>umbraco new</c> makes a project ready for Umbraco Cloud, and <c>umbraco cloud prepare</c> is kept only to be brought back.
+/// It is tested through the extension point of <see cref="Infrastructure.CliApplication" />, which adds it to the command tree in the tests.
+/// </remarks>
 internal static class CloudPrepareCommand
 {
     public static Command Create(Func<IServiceProvider> services)

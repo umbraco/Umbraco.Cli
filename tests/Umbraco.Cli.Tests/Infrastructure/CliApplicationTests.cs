@@ -70,9 +70,8 @@ public class CliApplicationTests
         Assert.That(result.Stdout, Is.Empty);
     }
 
-    [TestCase("cloud", "prepare", "--client-secret", "hunter2")]
-    [TestCase("cloud", "prepare", "--client-secret=hunter2")]
-    [TestCase("cloud", "prepare", "--client-secret:hunter2")]
+    [TestCase("deploy", "init", "--client-secret=hunter2")]
+    [TestCase("deploy", "init", "--client-secret:hunter2")]
     [TestCase("deploy", "init", "--client-secret", "hunter2")]
     [TestCase("cloud", "deployments", "show", "42", "--client-secret", "hunter2")]
     public async Task UnrecognizedOption_IsNamedWithoutItsValue(params string[] args)
@@ -84,10 +83,10 @@ public class CliApplicationTests
         Assert.That(result.Stderr + result.Stdout, Does.Not.Contain("hunter2"));
     }
 
-    [TestCase("cloud", "prepare", "hunter2")]
-    [TestCase("cloud", "prepare", "-pHunter2")]
-    [TestCase("cloud", "prepare", "--Hunter2")]
-    [TestCase("cloud", "prepare", "--", "hunter2")]
+    [TestCase("deploy", "init", "hunter2")]
+    [TestCase("deploy", "init", "-pHunter2")]
+    [TestCase("deploy", "init", "--Hunter2")]
+    [TestCase("deploy", "init", "--", "hunter2")]
     [TestCase("--x", "hunter2", "new", "--name", "MySite")]
     [TestCase("cloud", "deployments", "show", "42", "-ohunter2")]
     public async Task UnrecognizedToken_IsNotRepeated(params string[] args)
@@ -100,10 +99,19 @@ public class CliApplicationTests
     }
 
     [Test]
+    public async Task CloudPrepare_IsAnUnknownCommand()
+    {
+        CliResult result = await CliRunner.RunAsync("cloud", "prepare", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Run with --help for usage."));
+    }
+
+    [Test]
     public void GetErrorMessages_NamesOptionsOnceAndCountsTheOtherTokens()
     {
         var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
-        ParseResult parseResult = application.Parse(["cloud", "prepare", "--client-secret", "hunter2", "--api-key=secret", "--client-secret", "hunter3"]);
+        ParseResult parseResult = application.Parse(["deploy", "init", "--client-secret", "hunter2", "--api-key=secret", "--client-secret", "hunter3"]);
 
         IReadOnlyList<string> messages = CliApplication.GetErrorMessages(parseResult);
 

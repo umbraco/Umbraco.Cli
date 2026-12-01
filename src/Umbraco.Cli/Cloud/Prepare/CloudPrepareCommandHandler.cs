@@ -107,7 +107,7 @@ internal sealed class CloudPrepareCommandHandler
         => ProjectLocator.Locate(
             project,
             _environment.CurrentDirectory,
-            noProjectHint: "Run it in the Umbraco project's directory, or point to its .csproj with --project. To create a new Umbraco project, use umbraco cloud init --name <name>.");
+            noProjectHint: "Run it in the Umbraco project's directory, or point to its .csproj with --project. To create a new Umbraco project, use umbraco new --name <name>.");
 
     private static NuGetVersion GetCmsVersion(PackageList packages, string projectPath)
     {

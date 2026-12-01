@@ -1,3 +1,4 @@
+using System.CommandLine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -129,6 +130,11 @@ internal abstract class CloudProjectCommandTestBase
         }
     }
 
+    /// <summary>
+    /// Adds commands that are not registered in the CLI to the root command of the runs; none by default.
+    /// </summary>
+    protected virtual Action<Command, Func<IServiceProvider>>? ExtendRootCommand => null;
+
     protected Task<CliResult> RunAsync(params string[] args) => RunAsync(new FakeTimeProvider(Now), args);
 
     protected Task<CliResult> RunAsync(TimeProvider timeProvider, params string[] args)
@@ -143,5 +149,6 @@ internal abstract class CloudProjectCommandTestBase
                 services.AddSingleton(_git.Object);
                 services.AddSingleton(timeProvider);
             },
+            ExtendRootCommand,
             args);
 }

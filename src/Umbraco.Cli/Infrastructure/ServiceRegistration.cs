@@ -87,6 +87,7 @@ internal static class ServiceRegistration
         services.AddTransient<ProductPrompt>();
         services.AddTransient<CloudReadiness>();
         services.AddTransient<NewCommandHandler>();
+        // Not reachable from the command tree since #74432, but kept so the tests can add umbraco cloud prepare back (see CliApplication)
         services.AddTransient<CloudPrepareCommandHandler>();
 
         // umbraco cloud configuration
