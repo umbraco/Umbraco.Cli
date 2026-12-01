@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Deploy.Configuration;
@@ -20,6 +21,7 @@ namespace Umbraco.Cli;
 [JsonSerializable(typeof(DeploymentResponse))]
 [JsonSerializable(typeof(DeploymentPage))]
 [JsonSerializable(typeof(ProjectEnvironmentList))]
+[JsonSerializable(typeof(CloudCredentialsFile))]
 [JsonSerializable(typeof(InitResult))]
 [JsonSerializable(typeof(CloudInitResult))]
 [JsonSerializable(typeof(ConfigurationInitResult))]

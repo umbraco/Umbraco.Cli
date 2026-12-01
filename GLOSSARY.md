@@ -110,5 +110,5 @@ The Umbraco Cloud credential, scoped to one Cloud project, used to upload Artifa
 _Avoid_: ApiKey
 
 **Local development configuration**:
-The configuration values and secrets of a Cloud project that Umbraco Cloud provides for running it locally against one of its environments, pulled with `umbraco cloud configuration pull` into the repository's gitignored `.env.umbraco`.
+The configuration values and secrets of a Cloud project that Umbraco Cloud provides for running it locally against one of its environments, pulled with `umbraco cloud configuration pull` into the .NET user secrets of the web project, which the site reads when it runs in Development. The web project's `UserSecretsId` is `umbraco-cloud-{projectId}`, and the CLI keeps the project's CI/CD API key and the names of the pulled keys in its own credentials file, never in the user secrets.
 _Avoid_: Local secrets, dev secrets, local config, local development values

@@ -82,10 +82,10 @@ internal sealed class CloudPrepareCommandHandler
             _reporter.Info($"hint: The Cloud scaffold's .gitignore also ignores {string.Join(", ", missing)}; consider adding them to {Path.Combine(repositoryRoot, ".gitignore")}.");
         }
 
-        CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, repositoryRoot, settings.NoBuild, cancellationToken);
+        CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = CloudInitResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
 
-        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, dotUmbracoLeftUnchanged));
+        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, _environment.CurrentDirectory, finish.PreviousUserSecretsId, dotUmbracoLeftUnchanged));
         return ExitCodes.Success;
     }
 

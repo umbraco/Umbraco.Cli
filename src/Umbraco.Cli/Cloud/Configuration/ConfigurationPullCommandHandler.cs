@@ -6,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// <c>umbraco cloud configuration pull</c>: pulls the configuration values and secrets for local development from Umbraco Cloud.
+/// <c>umbraco cloud configuration pull</c>: pulls the configuration values and secrets for local development from Umbraco Cloud into the web project's user secrets.
 /// </summary>
 internal sealed class ConfigurationPullCommandHandler
 {
@@ -29,23 +29,26 @@ internal sealed class ConfigurationPullCommandHandler
 
         _reporter.Info("Pulling the configuration from Umbraco Cloud.");
         ConfigurationPullResult result = await _puller.PullAsync(credentials, environmentAlias, _environment.CurrentDirectory, cancellationToken);
-        _output.Write(result, CliJsonContext.Default.ConfigurationPullResult, _ => FormatText(result));
+        _output.Write(result, CliJsonContext.Default.ConfigurationPullResult, _ => FormatText(result, _environment.CurrentDirectory));
         return ExitCodes.Success;
     }
 
-    private static string FormatText(ConfigurationPullResult result)
+    private static string FormatText(ConfigurationPullResult result, string currentDirectory)
     {
+        string userSecrets = ConfigurationInitCommandHandler.DescribeUserSecrets(result.Project, result.UserSecretsId, currentDirectory);
         var text = new StringBuilder();
-        text.AppendLine(result.Names.Count == 0
-            ? $"Umbraco Cloud has no configuration for this project{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)}; wrote an empty {result.File}."
-            : $"Wrote {result.Names.Count} configuration value{(result.Names.Count == 1 ? string.Empty : "s")}{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)} to {result.File}:");
-        ConfigurationInitCommandHandler.AppendNames(text, result.Names, "  ");
-        if (result.GitignoreUpdated)
+        if (result.Names.Count == 0)
         {
-            text.AppendLine($"  Added /{LocalEnvironmentFile.FileName} to .gitignore, so it isn't committed.");
+            text.AppendLine($"Umbraco Cloud has no configuration for this project{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)}, so no values were written to {userSecrets}.");
+        }
+        else
+        {
+            text.AppendLine($"{ConfigurationInitCommandHandler.DescribeWritten(result.Names.Count, result.Environment)} to {userSecrets}:");
+            ConfigurationInitCommandHandler.AppendNames(text, result.Names, "  ");
+            text.AppendLine($"  {ConfigurationInitCommandHandler.ReadInDevelopment}");
         }
 
-        text.Append("  The CLI uses these values in this repository; environment variables that are set take precedence.");
-        return text.ToString();
+        ConfigurationInitCommandHandler.AppendRemoved(text, result.Removed, string.Empty);
+        return text.ToString().TrimEnd();
     }
 }

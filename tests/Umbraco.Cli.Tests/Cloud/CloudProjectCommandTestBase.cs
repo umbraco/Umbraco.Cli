@@ -19,6 +19,16 @@ internal abstract class CloudProjectCommandTestBase
 {
     protected static readonly DateTimeOffset Now = new(2026, 9, 30, 12, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// The project file of a created or existing Umbraco project, shaped like the template's.
+    /// </summary>
+    protected const string ProjectFile = "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n";
+
+    /// <summary>
+    /// Gets the path of the user secrets file of <paramref name="userSecretsId" /> in the test's profile.
+    /// </summary>
+    protected string SecretsPath(string userSecretsId) => Path.Combine(_environment.Variables["APPDATA"], "Microsoft", "UserSecrets", userSecretsId, "secrets.json");
+
     internal string _directory = null!;
     internal FakeEnvironment _environment = null!;
     internal Mock<IDotnetCli> _dotnet = null!;
@@ -33,7 +43,12 @@ internal abstract class CloudProjectCommandTestBase
     {
         _directory = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_directory);
-        _environment = new FakeEnvironment(_directory) { CacheDirectory = Path.Combine(_directory, ".cache") };
+        _environment = new FakeEnvironment(_directory)
+        {
+            CacheDirectory = Path.Combine(_directory, ".cache"),
+            DataDirectory = Path.Combine(_directory, ".data"),
+        };
+        _environment.Variables["APPDATA"] = Path.Combine(_directory, ".appdata");
         _commands = [];
         _prompter = new Mock<IPrompter>(MockBehavior.Strict);
         _cloudApi = new Mock<ICloudApiClient>(MockBehavior.Strict);
@@ -76,7 +91,7 @@ internal abstract class CloudProjectCommandTestBase
         string directory = subdirectory is null ? _directory : Path.Combine(_directory, subdirectory);
         Directory.CreateDirectory(directory);
         string project = Path.Combine(directory, "Site.csproj");
-        File.WriteAllText(project, "<Project />");
+        File.WriteAllText(project, ProjectFile);
         string appSettings = Path.Combine(directory, "appsettings.json");
         if (File.Exists(appSettings) is false)
         {
@@ -100,7 +115,7 @@ internal abstract class CloudProjectCommandTestBase
         if (arguments is ["new", "umbraco", "-n", string name, "-o", string output, ..])
         {
             Directory.CreateDirectory(output);
-            File.WriteAllText(Path.Combine(output, $"{name}.csproj"), "<Project />");
+            File.WriteAllText(Path.Combine(output, $"{name}.csproj"), ProjectFile);
             File.WriteAllText(Path.Combine(output, "Directory.Packages.props"), "<Project />");
             File.WriteAllText(Path.Combine(output, "appsettings.json"), "{\n  \"Umbraco\": {}\n}");
         }

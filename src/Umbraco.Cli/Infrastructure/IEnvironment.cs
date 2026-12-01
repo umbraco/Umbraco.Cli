@@ -12,6 +12,11 @@ internal interface IEnvironment
     /// </summary>
     string CacheDirectory { get; }
 
+    /// <summary>
+    /// Gets the directory the CLI keeps its own data in (such as the credentials pulled from Umbraco Cloud), which isn't a cache and isn't inside any repository.
+    /// </summary>
+    string DataDirectory { get; }
+
     bool IsInputRedirected { get; }
 
     bool IsErrorRedirected { get; }

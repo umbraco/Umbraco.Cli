@@ -1,6 +1,6 @@
 # Local development configuration is pulled from Umbraco Cloud into a repository-local file
 
-**Provisional:** how the configuration is stored hasn't been settled. The `.env.umbraco` storage below is to move to .NET user secrets (PBI #73937), isolated in `LocalConfigurationPuller` and `LocalEnvironmentFile`. The endpoint is settled (below).
+**Storage superseded by [ADR 0013](0013-local-development-configuration-is-stored-in-user-secrets.md):** the values are now written to the .NET user secrets of the web project, and the project ID and API key are kept in a credentials file the CLI owns. The `.env.umbraco` storage and the `.gitignore`, tracked-file and file-fallback rules below describe how it worked before. The endpoint and the `-e` behaviour are unchanged.
 
 `umbraco cloud configuration pull` fetches the configuration values and secrets a Cloud project needs for local development from Umbraco Cloud, authenticated with the project's CI/CD API key, and writes them as environment variables to `.env.umbraco` at the root of the git repository. It calls `GET /v2/projects/{projectId}/configuration?environmentAlias={alias}` through the generated client (ADR 0011), which answers with the environment the configuration is for (`environmentAlias`) and the environment variables to set as they are (`environmentVariables`: `name` and `value`, such as `Umbraco__Cloud__Deploy__Settings__ApiKey`). A configuration key with `:` is still written as an environment variable name (`Umbraco:CMS:...` becomes `Umbraco__CMS__...`, as .NET configuration reads environment variables).
 
@@ -12,7 +12,7 @@ The project ID and CI/CD API key themselves can't be pulled: they come from the 
 
 ## Considered Options
 
-- **.NET user secrets**: scoped to the project, outside the repository and loaded by ASP.NET Core in Development, but the CLI's own commands (such as `umbraco deploy schema`) wouldn't see them as environment variables, and they need a project file rather than a repository.
+- **.NET user secrets** (adopted by [ADR 0013](0013-local-development-configuration-is-stored-in-user-secrets.md)): scoped to the project, outside the repository and loaded by ASP.NET Core in Development, but the CLI's own commands (such as `umbraco deploy schema`) wouldn't see them as environment variables, and they need a project file rather than a repository.
 - **`appsettings.Local.json`** (gitignored): read by the site with an extra configuration source, but not by the CLI, and a settings file is easy to commit by mistake in repositories that don't ignore it.
 - **Keep the project ID and CI/CD API key in user or machine environment variables**: nothing on disk in the repository, but they're shared by every repository, so working on several Cloud projects means setting them again on every switch, and a stale project ID points commands at the wrong project.
 - **Print the values for the user to export**: nothing stored, but the values end up in terminal scrollback and logs, which ADR 0008 rules out.
@@ -20,7 +20,7 @@ The project ID and CI/CD API key themselves can't be pulled: they come from the 
 ## Consequences
 
 - The values are on disk in plain text, like user secrets; the file must never be committed, which the CLI enforces only through `.gitignore`. Outside a git repository, the file is added to the `.gitignore` next to it, so it's still ignored after `git init`, and `umbraco cloud init` adds it to the root `.gitignore` of a new project.
-- The Umbraco site doesn't read `.env.umbraco` by itself. How a locally running site gets the values (a dotenv configuration provider, `launchSettings.json`, or user secrets as well) is still open.
+- The Umbraco site doesn't read `.env.umbraco` by itself. How a locally running site gets the values (a dotenv configuration provider, `launchSettings.json`, or user secrets as well) is still open (resolved by ADR 0013).
 - The CI/CD API key is on disk in plain text too. It can deploy to every environment of the project, so it's checked with Umbraco Cloud before it's saved, and the file stays out of git.
 - `umbraco deploy schema` doesn't read the pulled Umbraco Deploy key (`Umbraco__Cloud__Deploy__Settings__ApiKey`); it reads `UMBRACO_DEPLOY_API_KEY` or `UMBRACO_DEPLOY_API_SECRET`, or the project's settings files. So its error doesn't suggest pulling.
 - A failed pull in `umbraco cloud init`, `umbraco cloud prepare` and `umbraco cloud configuration init` only warns: the credentials stay saved, and `umbraco cloud configuration pull` can be run again.

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Json;
 
@@ -12,14 +13,7 @@ internal static class UmbracoCloudJsonProjectId
 {
     public const string FileName = "umbraco-cloud.json";
 
-    /// <summary>
-    /// How deep <see cref="Discover" /> looks for an Umbraco project below the repository root.
-    /// </summary>
-    private const int MaxSearchDepth = 4;
-
     private static readonly string[] IdPath = ["Deploy", "Project", "Id"];
-
-    private static readonly string[] SkippedDirectories = ["bin", "obj", "node_modules"];
 
     /// <summary>
     /// Gets the project ID from <paramref name="config" /> when it's a file, else from the <c>umbraco-cloud.json</c> at the root of that directory
@@ -77,8 +71,10 @@ internal static class UmbracoCloudJsonProjectId
             }
         }
 
-        var projects = new List<string>();
-        FindProjectFiles(root, MaxSearchDepth, projects);
+        List<string> projects = ProjectDirectories.Enumerate(root)
+            .Select(directory => Path.Combine(directory, FileName))
+            .Where(path => File.Exists(path) && Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.csproj").Any())
+            .ToList();
         return projects.Count switch
         {
             0 => null,
@@ -87,32 +83,6 @@ internal static class UmbracoCloudJsonProjectId
                 $"Several Umbraco projects with an {FileName} were found: {string.Join(", ", projects.Select(path => Path.GetRelativePath(start, path)))}.",
                 "Run the command in the directory of the Umbraco project."),
         };
-    }
-
-    /// <summary>
-    /// Adds the <c>umbraco-cloud.json</c> files next to a project file (leaving out copies in published output) below <paramref name="directory" />.
-    /// </summary>
-    private static void FindProjectFiles(string directory, int depth, List<string> found)
-    {
-        string path = Path.Combine(directory, FileName);
-        if (File.Exists(path) && Directory.EnumerateFiles(directory, "*.csproj").Any())
-        {
-            found.Add(path);
-        }
-
-        if (depth == 0)
-        {
-            return;
-        }
-
-        foreach (string child in Directory.EnumerateDirectories(directory, "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-        {
-            string name = Path.GetFileName(child);
-            if (name.StartsWith('.') is false && SkippedDirectories.Contains(name, StringComparer.OrdinalIgnoreCase) is false)
-            {
-                FindProjectFiles(child, depth - 1, found);
-            }
-        }
     }
 
     private static string? FindFile(string directory)
