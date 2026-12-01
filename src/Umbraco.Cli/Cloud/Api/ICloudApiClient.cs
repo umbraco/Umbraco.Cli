@@ -1,20 +1,22 @@
 namespace Umbraco.Cli.Cloud.Api;
 
 /// <summary>
-/// The Umbraco Cloud CI/CD API (v2).
+/// The Umbraco Cloud CI/CD API (v2, and v3 for uploading Artifacts).
 /// </summary>
 internal interface ICloudApiClient
 {
     /// <summary>
-    /// Uploads a zip file as an Artifact (never retried).
+    /// Starts an upload of an Artifact straight to storage (v3), retrying transient failures: an upload that is never completed leaves nothing to deploy.
     /// </summary>
-    Task<ArtifactResponse> UploadArtifactAsync(
-        CloudCredentials credentials,
-        string zipPath,
-        string? description,
-        string? version,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken);
+    Task<ArtifactUploadTarget> CreateArtifactUploadAsync(CloudCredentials credentials, string? description, string? version, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Completes an upload started with <see cref="CreateArtifactUploadAsync" /> once its content is uploaded, retrying transient failures (completing is idempotent).
+    /// Umbraco Cloud reads the uploaded content back to check it against <paramref name="contentMd5" /> (the base64 MD5 hash of the zip) before completing it.
+    /// </summary>
+    /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when the upload can no longer be completed (the content must be uploaded again
+    /// with a new upload URL), 413 when it's too large, and 422 when the content doesn't match the hash or isn't what the project deploys.</exception>
+    Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, string artifactId, string contentMd5, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets a page of the Artifacts uploaded to the project, newest first, without their blob URLs.

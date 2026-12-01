@@ -57,7 +57,7 @@ public class ArtifactZipBuilderTests
 
         ArtifactZipBuilder builder = CreateBuilder();
         ArtifactFiles files = await builder.ListAsync(_directory, type: null, CancellationToken.None);
-        using ArtifactPackage package = await builder.ZipAsync(files, progress: null, CancellationToken.None);
+        using ArtifactPackage package = await builder.ZipAsync(files, maxLength: long.MaxValue, progress: null, CancellationToken.None);
 
         Assert.That(ReadEntries(package), Is.EquivalentTo(new[] { "Umbraco.Core.dll", "appsettings.json" }));
         Assert.That(files.ExcludedFiles, Is.EquivalentTo(new[] { ".env", "umbraco/Data/Umbraco.sqlite.db", "umbraco/Logs/log.json", "umbraco/Data/TEMP/x.tmp" }));
@@ -72,7 +72,7 @@ public class ArtifactZipBuilderTests
 
         ArtifactZipBuilder builder = CreateBuilder();
         ArtifactFiles files = await builder.ListAsync(_directory, type: null, CancellationToken.None);
-        using ArtifactPackage package = await builder.ZipAsync(files, progress: null, CancellationToken.None);
+        using ArtifactPackage package = await builder.ZipAsync(files, maxLength: long.MaxValue, progress: null, CancellationToken.None);
 
         Assert.That(ReadEntries(package), Is.EquivalentTo(new[] { "Site.csproj", ".umbraco", "src/Site/appsettings.json" }));
         Assert.That(files.ExcludedFiles, Is.EqualTo(new[] { "src/Site/.env.local" }));
@@ -143,10 +143,28 @@ public class ArtifactZipBuilderTests
         ArtifactFiles files = await builder.ListAsync(_directory, type: null, CancellationToken.None);
         var reported = new List<long>();
 
-        using ArtifactPackage package = await builder.ZipAsync(files, new RecordingProgress(reported), CancellationToken.None);
+        using ArtifactPackage package = await builder.ZipAsync(files, maxLength: long.MaxValue, new RecordingProgress(reported), CancellationToken.None);
 
         Assert.That(reported, Is.EqualTo(new long[] { 16, 32 }));
         Assert.That(ReadEntries(package), Is.EquivalentTo(files.Files.Select(file => file.Path)));
+    }
+
+    [Test]
+    public async Task ZipAsync_PassingTheLimit_StopsZippingAndDeletesTheZip()
+    {
+        WriteRandomFiles(1000, "Umbraco.Core.dll", "a.bin", "b.bin", "c.bin");
+        string zipDirectory = Path.Combine(_directory, "zips");
+        Directory.CreateDirectory(zipDirectory);
+        ArtifactZipBuilder builder = new(_git.Object) { TemporaryDirectory = zipDirectory };
+        ArtifactFiles files = await builder.ListAsync(_directory, DeploymentType.Artifact, CancellationToken.None);
+        var reported = new List<long>();
+
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => builder.ZipAsync(files, maxLength: 1500, new RecordingProgress(reported), CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Contain("at most 1.5 KB"));
+        Assert.That(exception.Hint, Does.Contain("node_modules"));
+        Assert.That(reported.Last(), Is.LessThan(files.TotalBytes), "zipping stopped before the last file");
+        Assert.That(Directory.GetFiles(zipDirectory), Is.Empty);
     }
 
     [Test]
@@ -171,7 +189,18 @@ public class ArtifactZipBuilderTests
     private async Task<ArtifactPackage> ListAndZipAsync(DeploymentType? type)
     {
         ArtifactZipBuilder builder = CreateBuilder();
-        return await builder.ZipAsync(await builder.ListAsync(_directory, type, CancellationToken.None), progress: null, CancellationToken.None);
+        return await builder.ZipAsync(await builder.ListAsync(_directory, type, CancellationToken.None), maxLength: long.MaxValue, progress: null, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Writes files of random bytes, which don't compress, so the zip grows by about their size with each file.
+    /// </summary>
+    private void WriteRandomFiles(int length, params string[] paths)
+    {
+        foreach (string path in paths)
+        {
+            File.WriteAllBytes(Path.Combine(_directory, path), Random.Shared.GetItems<byte>(Enumerable.Range(0, 256).Select(value => (byte)value).ToArray(), length));
+        }
     }
 
     private void WriteFiles(params string[] paths)

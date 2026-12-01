@@ -85,40 +85,60 @@ internal sealed class CloudApiClient : ICloudApiClient
     /// </summary>
     internal TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(100);
 
-    public async Task<ArtifactResponse> UploadArtifactAsync(
-        CloudCredentials credentials,
-        string zipPath,
-        string? description,
-        string? version,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// Gets the timeout of completing an upload, which takes longer than other requests: Umbraco Cloud reads the whole Artifact back to check its checksum
+    /// (settable for tests). It's the default timeout of a request forwarded by Azure API Management, in front of the API.
+    /// </summary>
+    internal TimeSpan CompleteTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    public async Task<ArtifactUploadTarget> CreateArtifactUploadAsync(CloudCredentials credentials, string? description, string? version, CancellationToken cancellationToken)
     {
-        // Kiota buffers a multipart body in memory, so the generated request only provides the URL: the zip file is streamed, reporting the upload progress
-        using var content = new MultipartFormDataContent();
-        var file = new ProgressStreamContent(zipPath, progress);
-        file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
-        content.Add(file, "file", Path.GetFileName(zipPath));
+        // Safe to retry: an upload that's never completed leaves nothing to deploy, and Umbraco Cloud clears it when its upload URL expires
+        ArtifactUploadUrlModel model = await SendIdempotentAsync(
+            () => ProjectV3(credentials).Deployments.Artifacts.UploadUrl.ToPostRequestInformation(
+                new ProjectDeploymentCreateArtifactUploadUrlV3RequestBody { Description = description, Version = version }),
+            credentials,
+            ArtifactUploadUrlModel.CreateFromDiscriminatorValue,
+            "starting the upload",
+            RequestTimeout,
+            mapError: null,
+            cancellationToken);
 
-        if (description is not null)
+        // The upload URL is a credential, so it's never part of an error message
+        if (string.IsNullOrEmpty(model.ArtifactId)
+            || Uri.TryCreate(model.UploadUri, UriKind.Absolute, out Uri? uploadUri) is false
+            || (uploadUri.Scheme != Uri.UriSchemeHttps && (uploadUri.Scheme != Uri.UriSchemeHttp || uploadUri.IsLoopback is false)))
         {
-            content.Add(new StringContent(description), "description");
+            throw new CliException("Umbraco Cloud didn't return an artifact ID and an HTTPS URL to upload the artifact to.");
         }
 
-        if (version is not null)
-        {
-            content.Add(new StringContent(version), "version");
-        }
+        return new ArtifactUploadTarget(model.ArtifactId, uploadUri, model.MaxUploadBytes);
+    }
 
-        // The generated POST request would serialize the multipart body, so the request for the same URL is made a POST without a body instead
-        RequestInformation requestInformation = Project(credentials).Deployments.Artifacts.ToGetRequestInformation();
-        requestInformation.HttpMethod = Method.POST;
-        using HttpRequestMessage request = await CreateRequestAsync(requestInformation, credentials, cancellationToken);
-        request.Content?.Dispose();
-        request.Content = content;
+    public async Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, string artifactId, string contentMd5, CancellationToken cancellationToken)
+    {
+        // Safe to retry: a completed upload is completed again with the same checksum, so a lost response doesn't fail the upload
+        ProjectDeploymentArtifactModel artifact = await SendIdempotentAsync(
+            () => ProjectV3(credentials).Deployments.Artifacts[artifactId].Complete.ToPostRequestInformation(
+                new ProjectDeploymentCompleteArtifactUploadV3RequestBody { ContentMd5 = contentMd5 }),
+            credentials,
+            ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue,
+            "completing the upload",
+            CompleteTimeout,
+            (statusCode, problem) => statusCode switch
+            {
+                // The upload window closed, or the content changed or was never fully written: completing it again can't succeed
+                HttpStatusCode.Conflict => new CloudApiException(
+                    statusCode,
+                    $"{GetProblemText(problem) ?? "Umbraco Cloud can no longer complete the upload of the artifact (409 Conflict)"}.",
+                    "Run the command again to upload the artifact again."),
 
-        // The upload itself has no timeout (it can take long on slow connections), so only cancellation stops it
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
-        ProjectDeploymentArtifactModel artifact = await ReadAsync(response, ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue, cancellationToken);
+                // The content doesn't match the checksum, or isn't what the project deploys: Umbraco Cloud's detail says which
+                HttpStatusCode.UnprocessableEntity => new CloudApiException(statusCode, $"Umbraco Cloud refused the uploaded artifact{FormatProblem(problem)}."),
+                HttpStatusCode.RequestEntityTooLarge => new CloudApiException(statusCode, $"Umbraco Cloud refused the uploaded artifact, as it's too large{FormatProblem(problem)}."),
+                _ => null,
+            },
+            cancellationToken);
         return CloudApiMapping.ToArtifact(artifact);
     }
 
@@ -393,6 +413,57 @@ internal sealed class CloudApiClient : ICloudApiClient
         => new($"Umbraco Cloud returned an empty response ({(int)response.StatusCode}).");
 
     private WithProjectItemRequestBuilder Project(CloudCredentials credentials) => _api.V2.Projects[ParseProjectId(credentials)];
+
+    private Generated.V3.Projects.Item.WithProjectItemRequestBuilder ProjectV3(CloudCredentials credentials) => _api.V3.Projects[ParseProjectId(credentials)];
+
+    /// <summary>
+    /// Sends a request that's safe to repeat, retrying transient failures (429, 5xx, network errors and timeouts) with backoff, up to <see cref="MaxPollAttempts" /> attempts.
+    /// The request is created for each attempt, as a JSON body can only be sent once.
+    /// </summary>
+    private async Task<T> SendIdempotentAsync<T>(
+        Func<RequestInformation> createRequest,
+        CloudCredentials credentials,
+        ParsableFactory<T> factory,
+        string action,
+        TimeSpan timeout,
+        Func<HttpStatusCode, ProblemDetails?, Exception?>? mapError,
+        CancellationToken cancellationToken)
+        where T : IParsable
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            TimeSpan? retryAfter;
+            string failure;
+            try
+            {
+                using HttpRequestMessage request = await CreateRequestAsync(createRequest(), credentials, cancellationToken);
+                using CancellationTokenSource timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutSource.CancelAfter(timeout);
+                using HttpResponseMessage response = await _httpClient.SendAsync(request, timeoutSource.Token);
+                if (IsTransient(response.StatusCode) is false || attempt == MaxPollAttempts)
+                {
+                    return await ReadAsync(response, factory, cancellationToken, mapError);
+                }
+
+                retryAfter = GetRetryAfter(response);
+                failure = $"HTTP {(int)response.StatusCode}";
+            }
+            catch (Exception exception) when (IsTransient(exception, cancellationToken))
+            {
+                failure = exception is OperationCanceledException ? $"no response within {timeout.TotalSeconds:0} seconds" : exception.Message;
+                if (attempt == MaxPollAttempts)
+                {
+                    throw new CliException($"Umbraco Cloud failed {action} ({failure}).", ExitCodes.Error, innerException: exception);
+                }
+
+                retryAfter = null;
+            }
+
+            TimeSpan delay = retryAfter is TimeSpan requested ? (requested > MaxRetryAfter ? MaxRetryAfter : requested) : GetBackoff(attempt);
+            _reporter.Verbose($"Umbraco Cloud failed {action} ({failure}), retrying in {delay.TotalSeconds:0} seconds (attempt {attempt} of {MaxPollAttempts}).");
+            await Task.Delay(delay, _timeProvider, cancellationToken);
+        }
+    }
 
     private TimeSpan? GetRetryAfter(HttpResponseMessage response)
     {

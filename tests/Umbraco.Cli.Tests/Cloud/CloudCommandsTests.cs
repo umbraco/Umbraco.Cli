@@ -58,13 +58,29 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileName": "site.zip", "fileSize": 3 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileName": "site.zip", "fileSize": 3 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-1"));
-        Assert.That(_handler.Requests.Single().Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
+        Assert.That(_handler.Requests[0].Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
+        Assert.That(_handler.Requests[1].Uri.Host, Is.EqualTo("storage.test"));
+        Assert.That(_handler.Requests[1].Headers.Keys, Has.None.EqualTo(CloudApiClient.ApiKeyHeaderName), "the API key is never sent to storage");
+        Assert.That(_handler.Requests[2].Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
+    }
+
+    [Test]
+    public async Task Upload_NeverShowsTheUploadUrl()
+    {
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--verbose");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.ToString(), Does.Not.Contain("s3cr3t-signature").And.Not.Contain("storage.test"));
     }
 
     [Test]
@@ -72,15 +88,15 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--project-id", "00000000-0000-0000-0000-000000000002");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B)."));
-        RecordedRequest request = _handler.Requests.Single();
-        Assert.That(request.Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000002/deployments/artifacts"));
-        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
+        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Is.EqualTo("/v3/projects/00000000-0000-0000-0000-000000000002/deployments/artifacts/upload-url"));
+        Assert.That(_handler.Requests[2].Uri.AbsolutePath, Is.EqualTo("/v3/projects/00000000-0000-0000-0000-000000000002/deployments/artifacts/a-1/complete"));
+        Assert.That(_handler.Requests[0].Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
     }
 
     [Test]
@@ -88,15 +104,15 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Build 42", "--version", "42");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42): \"Build 42\"."));
-        IReadOnlyDictionary<string, string> fields = _handler.Requests.Single().FormFields();
-        Assert.That(fields["description"], Is.EqualTo("Build 42"));
-        Assert.That(fields["version"], Is.EqualTo("42"));
+        JsonNode body = JsonNode.Parse(_handler.Requests[0].BodyText)!;
+        Assert.That(body["description"]!.GetValue<string>(), Is.EqualTo("Build 42"));
+        Assert.That(body["version"]!.GetValue<string>(), Is.EqualTo("42"));
     }
 
     [Test]
@@ -104,15 +120,15 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "version": "42" }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "version": "42" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--version", "42");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Trim(), Is.EqualTo("Artifact a-1 uploaded (3 B, version 42)."));
-        IReadOnlyDictionary<string, string> fields = _handler.Requests.Single().FormFields();
-        Assert.That(fields["version"], Is.EqualTo("42"));
-        Assert.That(fields, Does.Not.ContainKey("description"));
+        JsonObject body = JsonNode.Parse(_handler.Requests[0].BodyText)!.AsObject();
+        Assert.That(body["version"]!.GetValue<string>(), Is.EqualTo("42"));
+        Assert.That(body.ContainsKey("description"), Is.False);
     }
 
     [Test]
@@ -120,7 +136,7 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Hotfix" }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "description": "Hotfix" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Hotfix");
 
@@ -133,7 +149,7 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": " Line one\r\n\tLine two\u001b[31m ", "version": "4\n2" }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "description": " Line one\r\n\tLine two\u001b[31m ", "version": "4\n2" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--file", zip, "--description", "Hotfix");
 
@@ -146,17 +162,16 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""")
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""")
             .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync(
             "cloud", "deployments", "deploy", "--file", zip, "--description", "Build 42", "--version", "42", "--environment", "dev", "--no-wait");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        IReadOnlyDictionary<string, string> fields = _handler.Requests[0].FormFields();
-        Assert.That(fields["description"], Is.EqualTo("Build 42"));
-        Assert.That(fields["version"], Is.EqualTo("42"));
+        JsonNode body = JsonNode.Parse(_handler.Requests[0].BodyText)!;
+        Assert.That(body["description"]!.GetValue<string>(), Is.EqualTo("Build 42"));
+        Assert.That(body["version"]!.GetValue<string>(), Is.EqualTo("42"));
         Assert.That(result.Stderr, Does.Contain("Artifact a-1 uploaded (version 42): \"Build 42\"."));
     }
 
@@ -216,7 +231,7 @@ public class CloudCommandsTests
         Directory.CreateDirectory(source);
         await File.WriteAllTextAsync(Path.Combine(source, "Site.csproj"), "<Project />");
         _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(["Site.csproj"]);
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 100 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--path", source);
 
@@ -246,12 +261,12 @@ public class CloudCommandsTests
         string publish = Directory.CreateDirectory(Path.Combine(_directory, "publish")).FullName;
         await File.WriteAllTextAsync(Path.Combine(publish, "Umbraco.Core.dll"), "dll");
         await File.WriteAllTextAsync(Path.Combine(publish, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000005" } } }""");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 100 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload", "--path", publish);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000005/deployments/artifacts"));
+        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Is.EqualTo("/v3/projects/00000000-0000-0000-0000-000000000005/deployments/artifacts/upload-url"));
     }
 
     [Test]
@@ -263,19 +278,18 @@ public class CloudCommandsTests
         await File.WriteAllTextAsync(Path.Combine(project, "Site.csproj"), "<Project />");
         await File.WriteAllTextAsync(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000009" } } }""");
         _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/umbraco-cloud.json"]);
-        _handler
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 100 }""")
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-2", "fileSize": 100 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+        RespondToUpload("""{ "artifactId": "a-2", "fileSize": 100 }""", artifactId: "a-2");
 
         CliResult fromOption = await RunAsync("cloud", "deployments", "upload", "--path", Path.Combine(_directory, "repo"), "--project-id", "00000000-0000-0000-0000-000000000011");
         CliResult fromFile = await RunAsync("cloud", "deployments", "upload", "--path", Path.Combine(_directory, "repo"));
 
         Assert.That(fromOption.ExitCode, Is.EqualTo(ExitCodes.Success), fromOption.ToString());
         Assert.That(fromFile.ExitCode, Is.EqualTo(ExitCodes.Success), fromFile.ToString());
-        Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[]
+        Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath).Where(path => path.EndsWith("/upload-url", StringComparison.Ordinal)), Is.EqualTo(new[]
         {
-            "/v2/projects/00000000-0000-0000-0000-000000000011/deployments/artifacts",
-            "/v2/projects/00000000-0000-0000-0000-000000000009/deployments/artifacts",
+            "/v3/projects/00000000-0000-0000-0000-000000000011/deployments/artifacts/upload-url",
+            "/v3/projects/00000000-0000-0000-0000-000000000009/deployments/artifacts/upload-url",
         }));
     }
 
@@ -430,8 +444,7 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
             .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "--environment", "dev", "--no-wait", "-o", "json");
@@ -439,8 +452,8 @@ public class CloudCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
         Assert.That(result.Stderr, Does.Contain("Artifact a-9 uploaded."));
-        Assert.That(JsonNode.Parse(_handler.Requests[1].BodyText)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
-        Assert.That(JsonNode.Parse(_handler.Requests[1].BodyText)!["commitMessage"]!.GetValue<string>(), Is.EqualTo(DeployCommandHandler.DefaultCommitMessage));
+        Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
+        Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["commitMessage"]!.GetValue<string>(), Is.EqualTo(DeployCommandHandler.DefaultCommitMessage));
     }
 
     [Test]
@@ -448,8 +461,7 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
             .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "dev", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "--environment", "dev", "--no-wait");
@@ -488,13 +500,13 @@ public class CloudCommandsTests
         string repository = CreateRepository(dotUmbraco: true);
         _environment.CurrentDirectory = Path.Combine(repository, "src");
         _git.Setup(x => x.ListFilesAsync(repository, It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/umbraco-cloud.json"]);
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 100 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "upload");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"Zipping '{repository}' for a Git deployment"));
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000008/deployments/artifacts"));
+        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Is.EqualTo("/v3/projects/00000000-0000-0000-0000-000000000008/deployments/artifacts/upload-url"));
     }
 
     [Test]
@@ -732,8 +744,7 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
             .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending", "artifactId": "a-other" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--file", zip, "--environment", "dev", "--no-wait", "-o", "json");
@@ -843,8 +854,7 @@ public class CloudCommandsTests
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
-        _handler
-            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-9", "fileSize": 3 }""")
+        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
             .Respond(HttpStatusCode.NotFound, """{ "title": "Not Found" }""")
             .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
 
@@ -1301,6 +1311,16 @@ public class CloudCommandsTests
         return repository;
     }
 
+    /// <summary>
+    /// Queues the responses to uploading an Artifact (the v3 upload): the upload URL, the upload to storage (sent through the same handler),
+    /// and completing the upload with <paramref name="artifact" />. The API requests are the first and third requests; the upload to storage is the second.
+    /// </summary>
+    private FakeHttpMessageHandler RespondToUpload(string artifact, string artifactId = "a-1")
+        => _handler
+            .Respond(HttpStatusCode.OK, $$"""{ "artifactId": "{{artifactId}}", "uploadUri": "https://storage.test/artifacts/{{artifactId}}.zip?sig=s3cr3t-signature", "blobType": "BlockBlob", "maxUploadBytes": 2147483648 }""")
+            .Respond(HttpStatusCode.Created)
+            .Respond(HttpStatusCode.OK, artifact);
+
     private Task<CliResult> RunAsync(params string[] args)
         => CliRunner.RunAsync(
             _environment,
@@ -1313,6 +1333,7 @@ public class CloudCommandsTests
                 }
 
                 services.AddHttpClient<ICloudApiClient, CloudApiClient>().ConfigurePrimaryHttpMessageHandler(() => _handler);
+                services.AddHttpClient<IArtifactStorageClient, ArtifactStorageClient>().ConfigurePrimaryHttpMessageHandler(() => _handler);
             },
             args);
 }

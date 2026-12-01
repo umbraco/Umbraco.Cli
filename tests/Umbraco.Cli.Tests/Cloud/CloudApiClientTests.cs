@@ -35,34 +35,102 @@ public class CloudApiClientTests
     [TearDown]
     public void TearDown() => _handler.Dispose();
 
+    private const string UploadUrlResponse = """
+        { "artifactId": "a-1", "uploadUri": "https://storage.test/artifacts/a-1.zip?sv=2025-01-05&sig=s3cr3t-signature", "blobType": "BlockBlob", "maxUploadBytes": 2147483648 }
+        """;
+
     [Test]
-    public async Task UploadArtifactAsync_PostsMultipartFormWithApiKeyHeader()
+    public async Task CreateArtifactUploadAsync_PostsDescriptionAndVersionToTheUploadUrlEndpoint()
     {
-        string zipPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.zip");
-        await File.WriteAllTextAsync(zipPath, "zip-content");
-        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileName": "site.zip", "fileSize": 11 }""");
-        var reported = new List<long>();
+        _handler.Respond(HttpStatusCode.OK, UploadUrlResponse);
 
-        try
-        {
-            ArtifactResponse artifact = await CreateClient().UploadArtifactAsync(Credentials, zipPath, "My site", "1.2.3", new CallbackProgress(reported.Add), CancellationToken.None);
+        ArtifactUploadTarget target = await CreateClient().CreateArtifactUploadAsync(Credentials, "My site", "1.2.3", CancellationToken.None);
 
-            Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
-            RecordedRequest request = _handler.Requests.Single();
-            Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
-            Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts"));
-            Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
-            Assert.That(request.ContentType, Is.EqualTo("multipart/form-data"));
-            IReadOnlyDictionary<string, string> fields = request.FormFields();
-            Assert.That(fields["file"], Is.EqualTo("zip-content"));
-            Assert.That(fields["description"], Is.EqualTo("My site"));
-            Assert.That(fields["version"], Is.EqualTo("1.2.3"));
-            Assert.That(reported.Last(), Is.EqualTo(11));
-        }
-        finally
-        {
-            File.Delete(zipPath);
-        }
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
+        Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v3/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/upload-url"));
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
+        JsonNode body = JsonNode.Parse(request.BodyText)!;
+        Assert.That(body["description"]!.GetValue<string>(), Is.EqualTo("My site"));
+        Assert.That(body["version"]!.GetValue<string>(), Is.EqualTo("1.2.3"));
+        Assert.That(target.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(target.UploadUri, Is.EqualTo(new Uri("https://storage.test/artifacts/a-1.zip?sv=2025-01-05&sig=s3cr3t-signature")));
+        Assert.That(target.MaxUploadBytes, Is.EqualTo(2147483648));
+    }
+
+    [Test]
+    public async Task CreateArtifactUploadAsync_TargetNeverShowsTheUploadUri()
+    {
+        _handler.Respond(HttpStatusCode.OK, UploadUrlResponse);
+
+        ArtifactUploadTarget target = await CreateClient().CreateArtifactUploadAsync(Credentials, null, null, CancellationToken.None);
+
+        Assert.That(target.ToString(), Does.Not.Contain("s3cr3t-signature").And.Not.Contain("storage.test"));
+    }
+
+    [Test]
+    public void CreateArtifactUploadAsync_WithoutUploadUri_Fails()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "maxUploadBytes": 2147483648 }""");
+
+        Assert.ThrowsAsync<CliException>(() => CreateClient().CreateArtifactUploadAsync(Credentials, null, null, CancellationToken.None));
+    }
+
+    [Test]
+    public async Task CompleteArtifactUploadAsync_PostsTheContentMd5()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileName": "a-1.zip", "fileSize": 11, "detectedDeploymentType": "ArtifactDeployment" }""");
+
+        ArtifactResponse artifact = await CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
+        Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v3/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/a-1/complete"));
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
+        Assert.That(JsonNode.Parse(request.BodyText)!["contentMd5"]!.GetValue<string>(), Is.EqualTo("q83vEjRWeJA="));
+        Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(artifact.FileSize, Is.EqualTo(11));
+    }
+
+    [Test]
+    public async Task CompleteArtifactUploadAsync_RetriesTransientFailures()
+    {
+        // Completing is idempotent (a completed upload is completed again with the same checksum), so a lost response can be retried
+        _handler
+            .Respond(HttpStatusCode.BadGateway, """{ "title": "Could not complete artifact upload" }""")
+            .Throw(new HttpRequestException("Connection reset"))
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1" }""");
+
+        ArtifactResponse artifact = await TimeAdvancer.RunAsync(
+            CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None),
+            _timeProvider,
+            TimeSpan.FromSeconds(1));
+
+        Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(3));
+    }
+
+    [Test]
+    public void CompleteArtifactUploadAsync_Conflict_SaysToUploadAgain()
+    {
+        _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "The artifact upload 'a-1' can no longer be completed - the upload window closed." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.Contain("can no longer be completed - the upload window closed"));
+        Assert.That(exception.Hint, Does.Contain("again"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void CompleteArtifactUploadAsync_Refused_ShowsWhy()
+    {
+        _handler.Respond(HttpStatusCode.UnprocessableEntity, """{ "title": "The uploaded artifact was refused", "detail": "The archive has no Umbraco.Core.dll at its root." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud refused the uploaded artifact (The archive has no Umbraco.Core.dll at its root)."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -720,13 +788,4 @@ public class CloudApiClientTests
     private CloudApiClient CreateClient() => new(CreateHttpClient(), _timeProvider, Mock.Of<IReporter>());
 
     private HttpClient CreateHttpClient() => new(_handler, disposeHandler: false) { BaseAddress = new Uri("https://api.test/") };
-
-    private sealed class CallbackProgress : IProgress<long>
-    {
-        private readonly Action<long> _callback;
-
-        public CallbackProgress(Action<long> callback) => _callback = callback;
-
-        public void Report(long value) => _callback(value);
-    }
 }

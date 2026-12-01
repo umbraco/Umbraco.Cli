@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -10,17 +11,26 @@ namespace Umbraco.Cli.Cloud.Artifacts;
 internal sealed class ArtifactUploader
 {
     /// <summary>
-    /// The maximum size of an Artifact accepted by the CI/CD API v2 (256 MiB; Cloudflare in front of the API allows 500 MB).
+    /// The maximum size of an Artifact (2 GiB), as the v3 upload URL endpoint documents it in the CI/CD API's OpenAPI document (<c>maxUploadBytes</c>),
+    /// set by <c>DefaultMaxArtifactUploadBytes</c> in the Update service of Umbraco.Cloud.Deployment. Umbraco Cloud returns the current limit with each
+    /// upload URL, and the upload is checked against it too; this one lets a folder that is too large fail while it's being zipped.
     /// </summary>
-    public const long DefaultMaxArtifactSize = 256L * 1024 * 1024;
+    public const long DefaultMaxArtifactSize = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// The hint for an Artifact that is too large.
+    /// </summary>
+    public const string TooLargeHint = "Check that the artifact only holds what to deploy: folders such as node_modules, media or build output often make it too large.";
 
     private readonly ICloudApiClient _cloudApiClient;
+    private readonly IArtifactStorageClient _storageClient;
     private readonly ArtifactZipBuilder _zipBuilder;
     private readonly IReporter _reporter;
 
-    public ArtifactUploader(ICloudApiClient cloudApiClient, ArtifactZipBuilder zipBuilder, IReporter reporter)
+    public ArtifactUploader(ICloudApiClient cloudApiClient, IArtifactStorageClient storageClient, ArtifactZipBuilder zipBuilder, IReporter reporter)
     {
         _cloudApiClient = cloudApiClient;
+        _storageClient = storageClient;
         _zipBuilder = zipBuilder;
         _reporter = reporter;
     }
@@ -49,16 +59,48 @@ internal sealed class ArtifactUploader
         }
 
         long length = package.Length;
-        if (length > MaxArtifactSize)
+        ThrowIfTooLarge(length, MaxArtifactSize);
+
+        // Hashed before the upload URL is requested, so it takes no time from the window the URL is valid for
+        string contentMd5 = await ComputeMd5Async(package.ZipPath, cancellationToken);
+
+        // The content goes straight to storage (CI/CD API v3): the API gives the URL to upload it to, and completes the upload once Umbraco Cloud has checked it
+        ArtifactUploadTarget target = await _cloudApiClient.CreateArtifactUploadAsync(credentials, source.Description, source.Version, cancellationToken);
+        if (target.MaxUploadBytes is long maxUploadBytes)
         {
-            throw new UsageException($"The artifact is {ByteSize.Format(length)}, but Umbraco Cloud accepts at most {ByteSize.Format(MaxArtifactSize)}.");
+            ThrowIfTooLarge(length, maxUploadBytes);
         }
 
         string description = source.File is not null ? Path.GetFileName(source.File) : "artifact";
-        return await _reporter.TrackUploadAsync(
+        await _reporter.TrackUploadAsync(
             $"Uploading {description}",
             length,
-            progress => _cloudApiClient.UploadArtifactAsync(credentials, package.ZipPath, source.Description, source.Version, progress, cancellationToken));
+            async progress =>
+            {
+                await _storageClient.UploadAsync(target.UploadUri, package.ZipPath, progress, cancellationToken);
+                return true;
+            });
+
+        // Umbraco Cloud reads the whole artifact back to check it, which takes a while for a large one
+        _reporter.Info("Umbraco Cloud is checking the uploaded artifact.");
+        return await _cloudApiClient.CompleteArtifactUploadAsync(credentials, target.ArtifactId, contentMd5, cancellationToken);
+    }
+
+    private static void ThrowIfTooLarge(long length, long maxLength)
+    {
+        if (length > maxLength)
+        {
+            throw new UsageException($"The artifact is {ByteSize.Format(length)}, but Umbraco Cloud accepts at most {ByteSize.Format(maxLength)}.", TooLargeHint);
+        }
+    }
+
+    /// <summary>
+    /// Gets the base64 MD5 hash of a file, which Umbraco Cloud checks the uploaded content against (it's a checksum, not a security measure).
+    /// </summary>
+    private static async Task<string> ComputeMd5Async(string path, CancellationToken cancellationToken)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
+        return Convert.ToBase64String(await MD5.HashDataAsync(file, cancellationToken));
     }
 
     private async Task<ArtifactPackage> PrepareAsync(ArtifactSource source, CancellationToken cancellationToken)
@@ -91,7 +133,7 @@ internal sealed class ArtifactUploader
             _reporter.Info($"Left out files that are never deployed (environment files, local databases, logs and temporary files): {string.Join(", ", files.ExcludedFiles.Take(listed))}{more}.");
         }
 
-        ArtifactPackage package = await _reporter.TrackProgressAsync("Zipping", files.TotalBytes, progress => _zipBuilder.ZipAsync(files, progress, cancellationToken));
+        ArtifactPackage package = await _reporter.TrackProgressAsync("Zipping", files.TotalBytes, progress => _zipBuilder.ZipAsync(files, MaxArtifactSize, progress, cancellationToken));
         _reporter.Info($"Zipped to {ByteSize.Format(package.Length)}.");
         return package;
     }
