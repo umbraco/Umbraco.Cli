@@ -11,7 +11,7 @@ namespace Umbraco.Cli.Cloud.Api;
 
 /// <inheritdoc />
 /// <remarks>
-/// Uses the Azure Storage SDK (see ADR 0013) through the <see cref="HttpClient" /> from <c>IHttpClientFactory</c>: it uploads a zip larger than one block
+/// Uses the Azure Storage SDK (see ADR 0014) through the <see cref="HttpClient" /> from <c>IHttpClientFactory</c>: it uploads a zip larger than one block
 /// as blocks of <see cref="BlockSize" /> (Put Block), several at a time, then commits them (Put Block List), and retries each request on its own,
 /// so a dropped connection costs one block rather than the whole upload. Memory use stays at about <see cref="BlockSize" /> times <see cref="MaxConcurrency" />.
 /// </remarks>
