@@ -165,12 +165,35 @@ internal sealed class WebProjectLocatorTests
     }
 
     [Test]
-    public void FindProjectToSetUp_OutsideRepository_DoesNotSearchBelow()
+    public void FindProjectToSetUp_OutsideRepository_SearchesBelowTheCurrentDirectory()
+    {
+        // Right after 'umbraco cloud init', which puts the project in src/{Name} and doesn't create a git repository
+        Directory.Delete(Path.Combine(_root, ".git"));
+        string web = Csproj("src/Web/Web.csproj", null);
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.EqualTo(web));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_OutsideRepository_SeveralProjectsBelow_ThrowsUsageExceptionNamingThem()
     {
         Directory.Delete(Path.Combine(_root, ".git"));
         Csproj("src/Web/Web.csproj", null);
+        Csproj("src/Core/Core.csproj", null);
 
-        Assert.That(WebProjectLocator.FindProjectToSetUp(_root), Is.Null);
+        UsageException exception = Assert.Throws<UsageException>(() => WebProjectLocator.FindProjectToSetUp(_root))!;
+
+        Assert.That(exception.Message, Does.Contain(Path.Combine("src", "Web", "Web.csproj")).And.Contain(Path.Combine("src", "Core", "Core.csproj")));
+    }
+
+    [Test]
+    public void FindProjectToSetUp_OutsideRepository_DoesNotSearchAboveTheCurrentDirectory()
+    {
+        Directory.Delete(Path.Combine(_root, ".git"));
+        Csproj("Web.csproj", null);
+        Directory.CreateDirectory(Path.Combine(_root, "empty"));
+
+        Assert.That(WebProjectLocator.FindProjectToSetUp(Path.Combine(_root, "empty")), Is.Null);
     }
 
     [Test]
@@ -225,12 +248,44 @@ internal sealed class WebProjectLocatorTests
     }
 
     [Test]
-    public void FindCloudProject_OutsideRepository_DoesNotSearchBelow()
+    public void FindCloudProject_OutsideRepository_SearchesBelowTheCurrentDirectory()
     {
         Directory.Delete(Path.Combine(_root, ".git"));
-        Csproj("a/A.csproj", $"umbraco-cloud-{IdA}");
+        string web = Csproj("a/A.csproj", $"umbraco-cloud-{IdA}");
+
+        Assert.That(WebProjectLocator.FindCloudProject(_root)!.CsprojPath, Is.EqualTo(web));
+    }
+
+    [Test]
+    public void FindCloudProject_OutsideRepository_CsprojBelowIsASymbolicLinkOutsideTheCurrentDirectory_IsSkipped()
+    {
+        Directory.Delete(Path.Combine(_root, ".git"));
+        string outside = Path.Combine(_temp, "outside", "Outside.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
+        File.WriteAllText(outside, $"<Project><PropertyGroup><UserSecretsId>umbraco-cloud-{IdA}</UserSecretsId></PropertyGroup></Project>");
+        AssumeSymbolicLink(Path.Combine(_root, "a", "Link.csproj"), outside);
 
         Assert.That(WebProjectLocator.FindCloudProject(_root), Is.Null);
+    }
+
+    [Test]
+    public void FindCloudProject_UnreadableProjectFile_IsSkipped()
+    {
+        string locked = Csproj("a/Locked.csproj", $"umbraco-cloud-{IdB}");
+        string web = Csproj("b/B.csproj", $"umbraco-cloud-{IdA}");
+
+        using var hold = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        Assert.That(WebProjectLocator.FindCloudProject(_root)!.CsprojPath, Is.EqualTo(web));
+    }
+
+    [Test]
+    public void FindCloudProject_DanglingSymbolicLinkInsideTheRepository_IsSkipped()
+    {
+        string web = Csproj("b/B.csproj", $"umbraco-cloud-{IdA}");
+        AssumeSymbolicLink(Path.Combine(_root, "a", "Dangling.csproj"), Path.Combine(_root, "a", "Missing.csproj"));
+
+        Assert.That(WebProjectLocator.FindCloudProject(_root)!.CsprojPath, Is.EqualTo(web));
     }
 
     [Test]

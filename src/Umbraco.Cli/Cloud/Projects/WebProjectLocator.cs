@@ -53,11 +53,12 @@ internal static class WebProjectLocator
     }
 
     /// <summary>
-    /// Finds the web project with a fixed Cloud <c>UserSecretsId</c>: <see cref="FindProject" />'s when it has one, else the one below the repository root (up to four levels deep;
-    /// <c>bin</c>, <c>obj</c>, <c>node_modules</c> and folders starting with a dot are skipped, as are symbolic links to files outside the repository). Several project files of
-    /// the same Cloud project give the one nearest to <paramref name="currentDirectory" />. Returns <c>null</c> when there's none, and outside a repository doesn't search below.
+    /// Finds the web project with a fixed Cloud <c>UserSecretsId</c>: <see cref="FindProject" />'s when it has one, else the one below the repository root, or below the current
+    /// directory outside a repository (up to four levels deep; <c>bin</c>, <c>obj</c>, <c>node_modules</c> and folders starting with a dot are skipped, as are symbolic links to
+    /// files outside it, and project files that can't be read). Several project files of the same Cloud project give the one nearest to <paramref name="currentDirectory" />.
+    /// Returns <c>null</c> when there's none.
     /// </summary>
-    /// <exception cref="UsageException">Project files of several Cloud projects were found below the repository root, or <see cref="FindProject" />'s is outside the repository.</exception>
+    /// <exception cref="UsageException">Project files of several Cloud projects were found below the root, or <see cref="FindProject" />'s is outside it.</exception>
     public static WebProject? FindCloudProject(string currentDirectory)
     {
         string start = Path.GetFullPath(currentDirectory);
@@ -66,12 +67,7 @@ internal static class WebProjectLocator
             return own;
         }
 
-        if (RepositoryRoot.Find(start) is not string root)
-        {
-            return null;
-        }
-
-        List<WebProject> projects = ProjectFilesBelow(root)
+        List<WebProject> projects = ProjectFilesBelow(SearchRoot(start))
             .Select(Cloud)
             .OfType<WebProject>()
             .ToList();
@@ -91,10 +87,10 @@ internal static class WebProjectLocator
 
     /// <summary>
     /// Finds the project file to set the fixed <c>UserSecretsId</c> on: <see cref="FindProject" />'s, else the one with a fixed Cloud <c>UserSecretsId</c> below the
-    /// repository root (<see cref="FindCloudProject" />), else the only project file below the repository root whatever its <c>UserSecretsId</c>. Returns <c>null</c>
-    /// when there's none, and outside a repository doesn't search below.
+    /// repository root, or the current directory outside a repository (<see cref="FindCloudProject" />), else the only project file below it whatever its <c>UserSecretsId</c>.
+    /// Returns <c>null</c> when there's none.
     /// </summary>
-    /// <exception cref="UsageException">Several projects were found below the repository root, or <see cref="FindProject" />'s is outside the repository.</exception>
+    /// <exception cref="UsageException">Several projects were found below the root, or <see cref="FindProject" />'s is outside it.</exception>
     public static string? FindProjectToSetUp(string currentDirectory)
     {
         string start = Path.GetFullPath(currentDirectory);
@@ -103,12 +99,7 @@ internal static class WebProjectLocator
             return found;
         }
 
-        if (RepositoryRoot.Find(start) is not string root)
-        {
-            return null;
-        }
-
-        List<string> projects = ProjectFilesBelow(root).ToList();
+        List<string> projects = ProjectFilesBelow(SearchRoot(start)).ToList();
         return projects.Count > 1
             ? throw new UsageException($"Several Umbraco projects were found: {Describe(projects, start)}.", "Run the command in the directory of the Umbraco project.")
             : projects.SingleOrDefault();
@@ -138,11 +129,16 @@ internal static class WebProjectLocator
     }
 
     /// <summary>
-    /// Gets the project files below the repository root (see <see cref="ProjectDirectories" />), leaving out symbolic links to files outside it.
+    /// Gets the root of the search below: the git repository root, else the current directory (for example right after <c>umbraco cloud init</c>, which doesn't create a repository).
+    /// </summary>
+    private static string SearchRoot(string start) => RepositoryRoot.Find(start) ?? start;
+
+    /// <summary>
+    /// Gets the project files below <paramref name="root" /> (see <see cref="ProjectDirectories" />), leaving out symbolic links to files outside it and folders that can't be read.
     /// </summary>
     private static IEnumerable<string> ProjectFilesBelow(string root)
         => ProjectDirectories.Enumerate(root)
-            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.csproj"))
+            .SelectMany(directory => Directory.EnumerateFiles(directory, "*.csproj", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 }))
             .Select(Path.GetFullPath)
             .Where(csproj => IsInside(csproj, root));
 
@@ -153,9 +149,9 @@ internal static class WebProjectLocator
         {
             id = CsprojUserSecretsId.Read(csprojPath);
         }
-        catch (XmlException)
+        catch (Exception exception) when (exception is XmlException or IOException or UnauthorizedAccessException)
         {
-            // A project file that isn't valid XML can't be the web project
+            // A project file that can't be read (not valid XML, locked, without read permission, or a link to a missing file) can't be the web project
             return null;
         }
 
