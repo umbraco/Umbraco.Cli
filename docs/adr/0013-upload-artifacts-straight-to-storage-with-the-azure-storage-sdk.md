@@ -1,0 +1,25 @@
+# Upload Artifacts straight to storage with the Azure Storage SDK
+
+The CLI uploads Artifacts through the CI/CD API v3 instead of `POST v2/projects/{projectId}/deployments/artifacts`, which took the zip through the API (and Azure API Management in front of it), so an Artifact was limited to 256 MiB. The v3 upload is three steps:
+
+1. `POST v3/projects/{projectId}/deployments/artifacts/upload-url` returns the Artifact's ID, a short-lived URL to upload it to, and the largest Artifact Umbraco Cloud completes (`maxUploadBytes`, 2 GiB).
+2. The zip is uploaded to that URL: an Azure Blob Storage block blob, with a write-only SAS token for that one blob, valid for 60 minutes by default (`DefaultUploadSasExpiry` in the Update service of Umbraco.Cloud.Deployment).
+3. `POST v3/projects/{projectId}/deployments/artifacts/{artifactId}/complete` with the zip's MD5 hash (`contentMd5`). Umbraco Cloud reads the uploaded Artifact back, checks its size, hash and deployment type, and only then makes it deployable.
+
+Steps 1 and 3 are generated with Kiota like the other endpoints (ADR 0011). Step 2 uses the Azure Storage SDK (`Azure.Storage.Blobs`, `ArtifactStorageClient`): it uploads a zip larger than one block of 8 MiB as blocks, four at a time, from the file on disk (Put Block), then commits them (Put Block List), and retries each request on its own. The SDK sends its requests through the `HttpClient` from `IHttpClientFactory`, so tests use the same fake handler as for the API.
+
+`ArtifactUploader` checks the zip against 2 GiB while zipping (and a `--file` zip before anything else), calculates its MD5 hash before requesting the upload URL (so the hashing takes no time from the URL's 60 minutes), and checks it against `maxUploadBytes` before uploading. Starting and completing the upload are retried on transient failures, as both are safe to repeat: an upload that's never completed leaves nothing to deploy, and completing a completed upload with the same hash succeeds again. Completing has a longer timeout (5 minutes, the default of a request forwarded by Azure API Management), as Umbraco Cloud reads the whole Artifact back.
+
+The upload URL is a credential. It's never shown: `ArtifactUploadTarget.ToString()` leaves it out, errors from storage only give the status code and Azure's error code (the SDK's exceptions, which the CLI would show with `--verbose`, aren't passed on), and the SDK's logging and tracing are turned off. The CI/CD API key is never sent to storage.
+
+## Considered Options
+
+- **Upload the blocks with `HttpClient` ourselves**: no new package, and the CLI keeps sending every request itself, as ADR 0011 decided for the API. But the CLI would own Azure Storage's protocol (block IDs of equal length, the block list's XML, the storage service version and its error responses) and its retries per block. The endpoint's own documentation points clients at an Azure Storage SDK, and the CLI is expected to use more of Azure Storage later.
+- **Keep the v2 upload**: one request instead of three, but limited to 256 MiB and to the request time limits of the API. The CLI isn't on nuget.org yet, so nothing depends on it, and there's no fallback to it.
+
+## Consequences
+
+- The CLI depends on `Azure.Storage.Blobs`, and with it on Azure.Core, System.ClientModel, Microsoft.Identity.Client (MSAL, which Azure.Core depends on, though the CLI authenticates with the SAS token only), Apache.Arrow and more `Microsoft.Extensions.*` packages: 14 more assemblies, and about 5 MB more (from 18 to 23 MB of assemblies). A trimmed publish of the CLI gives no trim warnings with it.
+- The SDK has its own retry policy (5 retries, exponential from 1 to 30 seconds) and per-request timeout, separate from the CLI's retries of API requests.
+- A network that only allows the CI/CD API must also allow HTTPS to Umbraco Cloud's storage, as the README says.
+- Umbraco Cloud doesn't return when the upload URL expires, and returns the reason for refusing a completed upload (a checksum that doesn't match, or an Artifact the project can't deploy) only in the text of the problem. #74408 asks for both, so the CLI can say more than "run the command again".
