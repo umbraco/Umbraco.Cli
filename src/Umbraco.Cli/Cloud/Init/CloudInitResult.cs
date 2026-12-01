@@ -19,7 +19,7 @@ internal sealed record CloudInitResult
         NuGetVersion cmsVersion,
         UmbracoMajor major,
         DateTimeOffset now,
-        CloudSettingsOutcome settings,
+        IReadOnlyList<CloudInitPackage> packages,
         CloudFinishOutcome finish,
         IEnumerable<string> filesWritten)
         => new()
@@ -31,9 +31,8 @@ internal sealed record CloudInitResult
             CmsVersion = cmsVersion.ToNormalizedString(),
             ReleaseType = major.ReleaseType == Releases.ReleaseType.Lts ? "LTS" : "STS",
             LifecyclePhase = CloudInitText.FormatPhase(major.GetPhase(now)),
-            Packages = settings.Packages,
+            Packages = packages,
             FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            Identity = settings.Identity,
             Built = finish.Built,
             Configuration = finish.Configuration,
             ConfigurationEnvironment = finish.ConfigurationEnvironment,
@@ -68,11 +67,6 @@ internal sealed record CloudInitResult
     public required IReadOnlyList<CloudInitPackage> Packages { get; init; }
 
     public required IReadOnlyList<string> FilesWritten { get; init; }
-
-    /// <summary>
-    /// Gets <c>placeholder</c> (a new <c>umbraco-cloud.json</c> with placeholder Umbraco ID values) or <c>unchanged</c>.
-    /// </summary>
-    public required string Identity { get; init; }
 
     public required bool Built { get; init; }
 

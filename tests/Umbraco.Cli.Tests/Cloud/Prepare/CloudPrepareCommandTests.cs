@@ -49,7 +49,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         string[] add = _commands.First(command => command[0] == "package");
         Assert.That(add, Is.EqualTo(new[] { "package", "add", "Umbraco.Cloud.Cms", "--version", "17.2.3", "--project", project, "--no-restore" }));
         Assert.That(File.Exists(Path.Combine(_directory, ".umbraco")), Is.False);
-        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.False);
     }
 
     [Test]
@@ -158,12 +158,12 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task SomethingMissing_SaysPrepared()
     {
-        CreateExistingProject(CloudPackages);
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
 
         CliResult result = await RunAsync("cloud", "prepare", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.False);
         Assert.That(result.Stdout, Does.StartWith("Prepared "));
     }
 

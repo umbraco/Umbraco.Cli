@@ -69,9 +69,9 @@ internal sealed class CloudInitCommandHandler
 
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
         var referenced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        CloudSettingsOutcome settingsOutcome = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, filesWritten, cancellationToken);
+        IReadOnlyList<CloudInitPackage> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
+        var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, finish, filesWritten);
 
         _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, currentDirectory, finish.PreviousUserSecretsId));
         return ExitCodes.Success;

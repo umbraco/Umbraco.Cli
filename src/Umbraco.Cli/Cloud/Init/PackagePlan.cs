@@ -1,9 +1,9 @@
 namespace Umbraco.Cli.Cloud.Init;
 
 /// <summary>
-/// The packages to install and the licensed Products that are present afterwards.
+/// The packages to install.
 /// </summary>
-internal sealed record PackagePlan(IReadOnlyList<PlannedPackage> Packages, IReadOnlyList<ProductCatalog.Product> PresentProducts)
+internal sealed record PackagePlan(IReadOnlyList<PlannedPackage> Packages)
 {
     /// <summary>
     /// Plans the packages: the required packages, the selected Products and the Integration packages whose Products are all present
@@ -55,6 +55,6 @@ internal sealed record PackagePlan(IReadOnlyList<PlannedPackage> Packages, IRead
             }
         }
 
-        return new PackagePlan(packages, present);
+        return new PackagePlan(packages);
     }
 }

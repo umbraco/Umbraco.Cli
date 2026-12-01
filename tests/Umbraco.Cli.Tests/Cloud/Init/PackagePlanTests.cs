@@ -28,7 +28,6 @@ public class PackagePlanTests
             ("Umbraco.Cloud.StorageProviders.AzureBlob", "required"),
             ("Umbraco.Deploy.Cloud", "required"),
         }));
-        Assert.That(plan.PresentProducts.Select(product => product.Key), Is.EqualTo(new[] { "deploy" }));
     }
 
     [Test]
@@ -37,7 +36,6 @@ public class PackagePlanTests
         PackagePlan plan = PackagePlan.Create(Catalog, ["forms"], References());
 
         Assert.That(plan.Packages.Select(package => (package.Id, package.Reason)), Does.Contain(("Umbraco.Forms", "--add forms")).And.Contain(("Umbraco.Forms.Deploy", "integration")));
-        Assert.That(plan.PresentProducts.Select(product => product.LicenseKey), Is.EqualTo(new[] { "Umbraco.Deploy", "Umbraco.Forms" }));
     }
 
     [Test]
@@ -48,7 +46,6 @@ public class PackagePlanTests
         Assert.That(plan.Packages.Single(package => package.Id == "Umbraco.Forms.Deploy").IsReferenced, Is.False);
         Assert.That(plan.Packages.Single(package => package.Id == "Umbraco.Cloud.Cms").ExistingVersion, Is.EqualTo("17.0.0"));
         Assert.That(plan.Packages.Any(package => package.Id == "Umbraco.Forms"), Is.False);
-        Assert.That(plan.PresentProducts.Select(product => product.Key), Does.Contain("forms"));
     }
 
     private static Dictionary<string, string> References(params (string Id, string Version)[] references)

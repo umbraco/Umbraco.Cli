@@ -32,7 +32,6 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(json["cmsVersion"]!.GetValue<string>(), Is.EqualTo("18.2.0"));
         Assert.That(json["releaseType"]!.GetValue<string>(), Is.EqualTo("STS"));
         Assert.That(json["lifecyclePhase"]!.GetValue<string>(), Is.EqualTo("active"));
-        Assert.That(json["identity"]!.GetValue<string>(), Is.EqualTo("placeholder"));
         Assert.That(json["built"]!.GetValue<bool>(), Is.True);
         Assert.That(json["packages"]!.AsArray().Select(package => $"{package!["id"]} {package["version"]} {package["action"]}"), Is.EqualTo(new[]
         {
@@ -49,7 +48,8 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(File.Exists(Path.Combine(_directory, "Directory.Packages.props")), Is.True);
         Assert.That(File.Exists(Path.Combine(project, "Directory.Packages.props")), Is.False);
         Assert.That(File.ReadAllText(Path.Combine(_directory, "MySite.slnx")), Does.Contain("<File Path=\".umbraco\" />"));
-        Assert.That(File.ReadAllText(Path.Combine(project, "appsettings.json")), Does.Contain("\"Umbraco.Forms\": \"UMBRACO-CLOUD\""));
+        Assert.That(File.ReadAllText(Path.Combine(project, "appsettings.json")), Does.Not.Contain("UMBRACO-CLOUD"));
+        Assert.That(File.Exists(Path.Combine(project, "umbraco-cloud.json")), Is.False);
 
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
         Assert.That(newProject, Does.Contain("--package-management").And.Contain("--use-https-redirect").And.Contain("--debug:custom-hive"));
@@ -490,16 +490,14 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task IdentityVariables_AreNotWrittenToUmbracoCloudJson()
+    public async Task New_WritesNoUmbracoCloudJsonOrLicences()
     {
-        _environment.Variables["UMBRACO_CLOUD_IDENTITY_CLIENT_ID"] = "my-id";
-        _environment.Variables["UMBRACO_CLOUD_IDENTITY_CLIENT_SECRET"] = "my-secret";
-
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--add", "forms", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        string umbracoCloudJson = File.ReadAllText(Path.Combine(_directory, "src", "MySite", "umbraco-cloud.json"));
-        Assert.That(umbracoCloudJson, Does.Not.Contain("my-secret").And.Contain(IdentityValues.PlaceholderClientSecret));
+        string project = Path.Combine(_directory, "src", "MySite");
+        Assert.That(File.Exists(Path.Combine(project, "umbraco-cloud.json")), Is.False);
+        Assert.That(File.ReadAllText(Path.Combine(project, "appsettings.json")), Does.Not.Contain("Licenses"));
     }
 
     [Test]

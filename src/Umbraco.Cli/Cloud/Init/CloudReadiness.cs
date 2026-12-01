@@ -50,17 +50,16 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Adds the Umbraco Cloud packages, the licence keys and <c>umbraco-cloud.json</c>.
+    /// Adds the Umbraco Cloud packages. The licences and Umbraco ID values come from the configuration pulled from Umbraco Cloud.
     /// When no Products are requested and the run is interactive, asks which Products to add.
     /// </summary>
-    public async Task<CloudSettingsOutcome> AddPackagesAndSettingsAsync(
+    public async Task<IReadOnlyList<CloudInitPackage>> AddPackagesAndSettingsAsync(
         string projectPath,
         NuGetVersion cmsVersion,
         ProductCatalog catalog,
         IReadOnlyList<string> requestedProducts,
         IReadOnlyDictionary<string, string> referenced,
         bool interactive,
-        List<string> filesWritten,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<string> selected = requestedProducts.Count > 0 || interactive is false
@@ -68,15 +67,7 @@ internal sealed class CloudReadiness(
             : await SelectProductsAsync(catalog, referenced, cancellationToken);
 
         PackagePlan plan = PackagePlan.Create(catalog, selected, referenced);
-        IReadOnlyList<CloudInitPackage> packageResults = await InstallPackagesAsync(plan, projectPath, cmsVersion, cancellationToken);
-
-        string projectDirectory = Path.GetDirectoryName(projectPath)!;
-        CloudProjectSettings.EnsureLicenses(
-            projectDirectory,
-            plan.PresentProducts.Select(product => product.LicenseKey).OfType<string>(),
-            filesWritten);
-        string identityState = CloudProjectSettings.EnsureUmbracoCloudJson(projectDirectory, filesWritten);
-        return new CloudSettingsOutcome(packageResults, identityState);
+        return await InstallPackagesAsync(plan, projectPath, cmsVersion, cancellationToken);
     }
 
     /// <summary>
@@ -237,13 +228,6 @@ internal sealed class CloudReadiness(
         }
     }
 }
-
-/// <summary>
-/// What <see cref="CloudReadiness.AddPackagesAndSettingsAsync"/> did.
-/// </summary>
-/// <param name="Packages">The outcome per package.</param>
-/// <param name="Identity">The state of the Umbraco ID values in <c>umbraco-cloud.json</c>.</param>
-internal sealed record CloudSettingsOutcome(IReadOnlyList<CloudInitPackage> Packages, string Identity);
 
 /// <summary>
 /// What <see cref="CloudReadiness.FinishAsync"/> did.

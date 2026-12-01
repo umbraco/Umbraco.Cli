@@ -40,11 +40,6 @@ internal sealed class ProductCatalog
 
         public List<string> Packages { get; set; } = [];
 
-        /// <summary>
-        /// Gets or sets the product key in <c>Umbraco:Licenses:Products</c> that is set to <c>UMBRACO-CLOUD</c>, if the Product is licensed.
-        /// </summary>
-        public string? LicenseKey { get; set; }
-
         public bool Required { get; set; }
     }
 

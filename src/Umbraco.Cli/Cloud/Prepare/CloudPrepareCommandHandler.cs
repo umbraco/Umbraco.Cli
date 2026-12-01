@@ -60,7 +60,7 @@ internal sealed class CloudPrepareCommandHandler
         _readiness.WarnAboutLifecycle(major);
 
         var filesWritten = new List<string>();
-        CloudSettingsOutcome settingsOutcome = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, filesWritten, cancellationToken);
+        IReadOnlyList<CloudInitPackage> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
         bool dotUmbracoLeftUnchanged = false;
         if (settings.IsGitDeployment)
         {
@@ -83,7 +83,7 @@ internal sealed class CloudPrepareCommandHandler
         }
 
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = CloudInitResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
+        var result = CloudInitResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, finish, filesWritten);
 
         _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, _environment.CurrentDirectory, finish.PreviousUserSecretsId, dotUmbracoLeftUnchanged));
         return ExitCodes.Success;

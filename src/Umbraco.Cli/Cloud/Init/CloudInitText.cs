@@ -39,11 +39,6 @@ internal static class CloudInitText
             text.AppendLine($"  Wrote {file}");
         }
 
-        if (result.Identity == "placeholder")
-        {
-            text.AppendLine("  umbraco-cloud.json has placeholder Umbraco ID values: the backoffice login works locally, but Umbraco ID login doesn't (Umbraco Cloud environments use their own values). The CLI never writes the real values, because the client secret is a secret.");
-        }
-
         if (result.CsprojUpdated)
         {
             text.AppendLine($"  Set UserSecretsId in {Path.GetRelativePath(currentDirectory, result.ProjectPath)}. Commit it, so your team uses the same user secrets.");

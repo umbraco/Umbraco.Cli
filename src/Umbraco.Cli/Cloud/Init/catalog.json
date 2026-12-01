@@ -8,14 +8,12 @@
       "key": "deploy",
       "name": "Umbraco Deploy",
       "packages": [ "Umbraco.Deploy.Cloud" ],
-      "licenseKey": "Umbraco.Deploy",
       "required": true
     },
     {
       "key": "forms",
       "name": "Umbraco Forms",
-      "packages": [ "Umbraco.Forms" ],
-      "licenseKey": "Umbraco.Forms"
+      "packages": [ "Umbraco.Forms" ]
     }
   ],
   "integrationPackages": [
