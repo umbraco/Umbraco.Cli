@@ -14,7 +14,7 @@ internal class ForwardedTemplateOptionsTests
     public void Parser_KeepsTheDoubleDashToken()
     {
         // Get relies on the parser recording the first -- in ParseResult.Tokens (guards a System.CommandLine upgrade)
-        ParseResult parseResult = Parse("cloud", "init", "--name", "MySite", "--", "--a", "--", "--b");
+        ParseResult parseResult = Parse("new", "--name", "MySite", "--", "--a", "--", "--b");
 
         Assert.That(parseResult.Errors, Is.Empty);
         Token[] doubleDashes = parseResult.Tokens.Where(token => token.Type == TokenType.DoubleDash).ToArray();
@@ -25,7 +25,7 @@ internal class ForwardedTemplateOptionsTests
     [Test]
     public void Get_ReturnsTheTokensAfterTheFirstDoubleDash()
     {
-        ParseResult parseResult = Parse("cloud", "init", "--name", "MySite", "--", "--a", "--", "--b");
+        ParseResult parseResult = Parse("new", "--name", "MySite", "--", "--a", "--", "--b");
 
         Assert.That(ForwardedTemplateOptions.Get(parseResult, TemplateOptions(parseResult)), Is.EqualTo(new[] { "--a", "--", "--b" }));
     }
@@ -33,7 +33,7 @@ internal class ForwardedTemplateOptionsTests
     [Test]
     public void Get_RefusesTokensBeforeTheDoubleDash()
     {
-        ParseResult parseResult = Parse("cloud", "init", "--name", "MySite", "--nme", "hunter2", "--", "--a");
+        ParseResult parseResult = Parse("new", "--name", "MySite", "--nme", "hunter2", "--", "--a");
 
         UsageException exception = Assert.Throws<UsageException>(() => ForwardedTemplateOptions.Get(parseResult, TemplateOptions(parseResult)))!;
         Assert.That(exception.Message, Does.StartWith("Unknown option --nme."));

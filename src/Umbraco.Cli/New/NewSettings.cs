@@ -1,9 +1,9 @@
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
-/// The options of <c>umbraco cloud init</c>.
+/// The options of <c>umbraco new</c>.
 /// </summary>
-internal sealed record CloudInitSettings
+internal sealed record NewSettings
 {
     /// <summary>
     /// Gets <c>artifact</c> (published output, the default) or <c>git</c> (source code): how the Umbraco project is deployed to Umbraco Cloud.

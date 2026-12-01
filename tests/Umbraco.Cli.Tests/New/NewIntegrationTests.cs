@@ -5,14 +5,14 @@ using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Tests.TestHelpers;
 
-namespace Umbraco.Cli.Tests.Cloud.Init;
+namespace Umbraco.Cli.Tests.New;
 
 /// <summary>
 /// Creates a real Umbraco project: installs Umbraco.Templates into a temporary template store, queries nuget.org, restores and builds (needs network access).
 /// </summary>
 [TestFixture]
 [Category("Integration")]
-public class CloudInitIntegrationTests
+public class NewIntegrationTests
 {
     private string _directory = null!;
 
@@ -48,7 +48,7 @@ public class CloudInitIntegrationTests
         environment.Variables["HOME"] = Path.Combine(_directory, ".home");
         environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
 
-        CliResult result = await CliRunner.RunAsync(environment, null, "cloud", "init", "--name", "MySite", "--add", "forms", "-o", "json");
+        CliResult result = await CliRunner.RunAsync(environment, null, "new", "--name", "MySite", "--add", "forms", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;

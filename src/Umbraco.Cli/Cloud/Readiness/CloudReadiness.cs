@@ -10,7 +10,7 @@ namespace Umbraco.Cli.Cloud.Readiness;
 
 /// <summary>
 /// The steps that make an Umbraco project ready for Umbraco Cloud, apart from its packages (planned by <see cref="PackagePlan" />): the Cloud scaffold files and
-/// <c>.umbraco</c>, and the local development configuration. Shared by <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
+/// <c>.umbraco</c>, and the local development configuration. Shared by <c>umbraco new</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
 internal sealed class CloudReadiness(
     LocalConfigurationPuller configurationPuller,

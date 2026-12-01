@@ -1,13 +1,12 @@
-using Umbraco.Cli.New;
 using System.CommandLine;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
-/// Defines <c>umbraco cloud init</c>.
+/// Defines <c>umbraco new</c>.
 /// </summary>
-internal static class CloudInitCommand
+internal static class NewCommand
 {
     public static Command Create(Func<IServiceProvider> services)
     {
@@ -35,7 +34,7 @@ internal static class CloudInitCommand
             Arity = ArgumentArity.ZeroOrMore,
         };
 
-        var command = new Command("init", "Create a new Umbraco project for Umbraco Cloud, laid out like the Cloud scaffold.")
+        var command = new Command("new", "Create a new Umbraco project in the current directory, optionally for Umbraco Cloud.")
         {
             deploymentType,
             name,
@@ -52,7 +51,7 @@ internal static class CloudInitCommand
         command.SetAction((parseResult, cancellationToken) =>
         {
             IReadOnlyList<string> forwardedTemplateOptions = ForwardedTemplateOptions.Get(parseResult, templateOptions);
-            var settings = new CloudInitSettings
+            var settings = new NewSettings
             {
                 DeploymentType = parseResult.GetValue(deploymentType) ?? "artifact",
                 Name = parseResult.GetValue(name),
@@ -66,7 +65,7 @@ internal static class CloudInitCommand
                 TemplateOptions = forwardedTemplateOptions,
             };
 
-            return services().GetRequiredService<CloudInitCommandHandler>().HandleAsync(settings, cancellationToken);
+            return services().GetRequiredService<NewCommandHandler>().HandleAsync(settings, cancellationToken);
         });
 
         return command;

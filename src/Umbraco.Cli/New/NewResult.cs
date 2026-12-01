@@ -1,20 +1,19 @@
 using NuGet.Versioning;
 using Umbraco.Cli.Cloud.Readiness;
-using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
-/// The result of <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>, as written with <c>--output json</c> (a public contract: don't rename properties).
+/// The result of <c>umbraco new</c> and <c>umbraco cloud prepare</c>, as written with <c>--output json</c> (a public contract: don't rename properties).
 /// </summary>
-internal sealed record CloudInitResult
+internal sealed record NewResult
 {
     /// <summary>
     /// Builds the result of either command from what the shared <see cref="CloudReadiness" /> steps did: <c>setUp</c> is what
     /// <see cref="CloudReadiness.SetUpUserSecretsAsync" /> did (<c>null</c> when it didn't run), and <c>built</c> whether the project was built (not only restored).
     /// </summary>
-    public static CloudInitResult Create(
+    public static NewResult Create(
         bool created,
         string deploymentType,
         string repositoryRoot,
@@ -34,7 +33,7 @@ internal sealed record CloudInitResult
             ProjectPath = projectPath,
             CmsVersion = cmsVersion.ToNormalizedString(),
             ReleaseType = major.ReleaseType == Releases.ReleaseType.Lts ? "LTS" : "STS",
-            LifecyclePhase = CloudInitText.FormatPhase(major.GetPhase(now)),
+            LifecyclePhase = NewText.FormatPhase(major.GetPhase(now)),
             Packages = packages,
             FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Built = built,

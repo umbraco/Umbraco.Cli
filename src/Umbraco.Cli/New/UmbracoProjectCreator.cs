@@ -54,7 +54,7 @@ internal sealed partial class UmbracoProjectCreator
         {
             throw new UsageException(
                 $"'{repositoryRoot}' already contains {string.Join(", ", conflicts)}.",
-                "Run umbraco cloud init in a directory without these files.");
+                "Run umbraco new in a directory without these files.");
         }
     }
 

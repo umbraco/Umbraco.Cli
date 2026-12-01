@@ -2,15 +2,14 @@ using NuGet.Versioning;
 using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
-using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
-/// <c>umbraco cloud init</c>: creates a new Umbraco project, laid out like the Cloud scaffold, and makes it ready for Umbraco Cloud.
+/// <c>umbraco new</c>: creates a new Umbraco project, laid out like the Cloud scaffold, and makes it ready for Umbraco Cloud.
 /// </summary>
-internal sealed class CloudInitCommandHandler
+internal sealed class NewCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly CloudReadiness _readiness;
@@ -23,7 +22,7 @@ internal sealed class CloudInitCommandHandler
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public CloudInitCommandHandler(
+    public NewCommandHandler(
         IEnvironment environment,
         UmbracoReleases releases,
         CloudReadiness readiness,
@@ -47,20 +46,20 @@ internal sealed class CloudInitCommandHandler
         _reporter = reporter;
     }
 
-    public async Task<int> HandleAsync(CloudInitSettings settings, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(NewSettings settings, CancellationToken cancellationToken)
     {
         bool interactive = settings.NonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
         ProductCatalog catalog = ProductCatalog.LoadEmbedded();
         catalog.ValidateAddKeys(settings.Add);
 
         string currentDirectory = _environment.CurrentDirectory;
-        // Any project file: init doesn't check whether it's an Umbraco project, which needs a restore, so prepare is only suggested
+        // Any project file: new doesn't check whether it's an Umbraco project, which needs a restore
         string[] projectFiles = Directory.EnumerateFiles(currentDirectory, "*.csproj").Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToArray();
         if (projectFiles.Length > 0)
         {
             throw new UsageException(
                 $"'{currentDirectory}' already contains a project ({string.Join(", ", projectFiles)}).",
-                "If it's an Umbraco project, use umbraco cloud prepare to prepare it for Umbraco Cloud. To create a new Umbraco project, run umbraco cloud init in another directory.");
+                "Run umbraco new in an empty directory.");
         }
 
         string name = settings.Name ?? (interactive
@@ -88,13 +87,13 @@ internal sealed class CloudInitCommandHandler
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken);
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
+        var result = NewResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
-        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, plan.Products, currentDirectory, setUp.PreviousUserSecretsId));
+        _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp.PreviousUserSecretsId));
         return ExitCodes.Success;
     }
 
-    private async Task<NuGetVersion> ResolveNewVersionAsync(CloudInitSettings settings, bool interactive, CancellationToken cancellationToken)
+    private async Task<NuGetVersion> ResolveNewVersionAsync(NewSettings settings, bool interactive, CancellationToken cancellationToken)
     {
         IReadOnlyList<NuGetVersion> versions = await _releases.GetTemplateVersionsAsync(cancellationToken);
         DateTimeOffset now = _timeProvider.GetUtcNow();

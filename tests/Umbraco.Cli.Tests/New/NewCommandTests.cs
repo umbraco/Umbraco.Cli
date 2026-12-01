@@ -5,17 +5,17 @@ using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
-using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
-using Umbraco.Cli.New;
 using Umbraco.Cli.Infrastructure.UserSecrets;
+using Umbraco.Cli.New;
+using Umbraco.Cli.Tests.Cloud;
 using Umbraco.Cli.Tests.TestHelpers;
 
-namespace Umbraco.Cli.Tests.Cloud.Init;
+namespace Umbraco.Cli.Tests.New;
 
 [TestFixture]
-internal class CloudInitCommandTests : CloudProjectCommandTestBase
+internal class NewCommandTests : CloudProjectCommandTestBase
 {
     private const string ProjectId = "00000000-0000-0000-0000-000000000001";
 
@@ -24,7 +24,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task New_CreatesTheCloudScaffoldAndAddsPackages()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--deployment-type", "git", "--add", "forms", "-o", "json", "--", "--development-database-type", "SQLite");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--deployment-type", "git", "--add", "forms", "-o", "json", "--", "--development-database-type", "SQLite");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
@@ -69,7 +69,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [TestCase("ide", "IDEDevelopment")]
     public async Task New_DevelopmentMode_IsPassedToTheTemplate(string mode, string expected)
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--development-mode", mode, "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--development-mode", mode, "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
@@ -84,7 +84,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [TestCase("-dm=BackofficeDevelopment")]
     public async Task New_DevelopmentModeInTemplateOptions_WinsOverTheDefault(params string[] templateOptions)
     {
-        CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", "--", .. templateOptions]);
+        CliResult result = await RunAsync(["new", "--name", "MySite", "--no-build", "--", .. templateOptions]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
@@ -95,7 +95,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task New_TextOutput_RecommendsDeployInitAndARunBeforePublishing()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain("umbraco deploy init --project").And.Contain("Run the project locally first").And.Contain("dotnet publish"));
@@ -106,7 +106,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     {
         ProductCatalog.Product deploy = ProductCatalog.LoadEmbedded().FindProduct("deploy")!;
 
-        string text = CloudInitText.Format(PulledResult(), [deploy], _directory, previousUserSecretsId: null);
+        string text = NewText.Format(PulledResult(), [deploy], _directory, previousUserSecretsId: null);
 
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
             "  1. Optionally configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret):",
@@ -121,7 +121,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     {
         ProductCatalog.Product forms = ProductCatalog.LoadEmbedded().FindProduct("forms")!;
 
-        string text = CloudInitText.Format(PulledResult(), [forms], _directory, previousUserSecretsId: null);
+        string text = NewText.Format(PulledResult(), [forms], _directory, previousUserSecretsId: null);
 
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
             "  1. Run the project locally, so Umbraco installs:",
@@ -133,7 +133,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task New_ArtifactDeployment_IsTheDefaultAndHasNoDotUmbracoOrReadme()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["deploymentType"]!.GetValue<string>(), Is.EqualTo("artifact"));
@@ -148,9 +148,9 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     public async Task New_TextOutput_ShowsTheNextStepsForTheDeploymentType()
     {
         UseSubdirectory("a");
-        CliResult artifact = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult artifact = await RunAsync("new", "--name", "MySite", "--no-build");
         UseSubdirectory("g");
-        CliResult git = await RunAsync("cloud", "init", "--name", "MySite", "--deployment-type", "git", "--no-build");
+        CliResult git = await RunAsync("new", "--name", "MySite", "--deployment-type", "git", "--no-build");
 
         Assert.That(artifact.Stdout, Does.Contain("dotnet publish").And.Not.Contain("Git deployment"));
         Assert.That(git.Stdout, Does.Contain("Git deployment").And.Not.Contain("dotnet publish"));
@@ -159,7 +159,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task New_ExcludeGitignore_CreatesNoGitignoreFiles()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--exclude-gitignore", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--exclude-gitignore", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
@@ -175,8 +175,8 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     {
         File.WriteAllText(Path.Combine(_directory, ".gitignore"), "mine");
 
-        CliResult conflict = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
-        CliResult excluded = await RunAsync("cloud", "init", "--name", "MySite", "--exclude-gitignore", "--no-build");
+        CliResult conflict = await RunAsync("new", "--name", "MySite", "--no-build");
+        CliResult excluded = await RunAsync("new", "--name", "MySite", "--exclude-gitignore", "--no-build");
 
         Assert.That(conflict.ExitCode, Is.EqualTo(ExitCodes.Usage), conflict.ToString());
         Assert.That(conflict.Stderr, Does.Contain(".gitignore"));
@@ -188,9 +188,9 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     public async Task New_ReusesTheCachedTemplate()
     {
         UseSubdirectory("a");
-        await RunAsync("cloud", "init", "--name", "First", "--no-build");
+        await RunAsync("new", "--name", "First", "--no-build");
         UseSubdirectory("b");
-        await RunAsync("cloud", "init", "--name", "Second", "--no-build");
+        await RunAsync("new", "--name", "Second", "--no-build");
 
         Assert.That(_commands.Count(command => command[0] == "new" && command[1] == "install"), Is.EqualTo(1));
     }
@@ -198,7 +198,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task New_Lts_UsesTheNewestLtsVersion()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--version", "lts", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--version", "lts", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["cmsVersion"]!.GetValue<string>(), Is.EqualTo("17.7.0"));
@@ -211,9 +211,9 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         var timeProvider = new FakeTimeProvider(new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
         UseSubdirectory("a");
-        CliResult refused = await RunAsync(timeProvider, "cloud", "init", "--name", "Old", "--version", "17");
+        CliResult refused = await RunAsync(timeProvider, "new", "--name", "Old", "--version", "17");
         UseSubdirectory("b");
-        CliResult allowed = await RunAsync(timeProvider, "cloud", "init", "--name", "Old", "--version", "17", "--allow-end-of-life", "--no-build");
+        CliResult allowed = await RunAsync(timeProvider, "new", "--name", "Old", "--version", "17", "--allow-end-of-life", "--no-build");
 
         Assert.That(refused.ExitCode, Is.EqualTo(ExitCodes.Usage), refused.ToString());
         Assert.That(refused.Stderr, Does.Contain("end-of-life"));
@@ -227,10 +227,10 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         File.WriteAllText(Path.Combine(_directory, "Directory.Packages.props"), "x");
         Directory.CreateDirectory(Path.Combine(_directory, "src", "MySite"));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite");
+        CliResult result = await RunAsync("new", "--name", "MySite");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("already contains").And.Contain("Directory.Packages.props").And.Contain("MySite").And.Contain("Run umbraco cloud init in a directory without these files."));
+        Assert.That(result.Stderr, Does.Contain("already contains").And.Contain("Directory.Packages.props").And.Contain("MySite").And.Contain("Run umbraco new in a directory without these files."));
         Assert.That(_commands, Is.Empty);
     }
 
@@ -240,7 +240,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         File.WriteAllText(Path.Combine(_directory, "setup.ps1"), "x");
         Directory.CreateDirectory(Path.Combine(_directory, "nupkg"));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Path.Combine(_directory, "setup.ps1")), Is.EqualTo("x"));
@@ -258,7 +258,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
             .Setup(x => x.SelectManyAsync(It.IsAny<string>(), It.Is<IReadOnlyList<string>>(choices => choices.SequenceEqual(new[] { "Umbraco Forms (forms)" })), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["Umbraco Forms (forms)"]);
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
@@ -269,7 +269,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task UnknownProduct_ReturnsUsageExitCode()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--add", "commerce");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--add", "commerce");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Use --add with one of: forms"));
@@ -278,7 +278,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task NoNameAndNotInteractive_ReturnsUsageExitCodeSuggestingName()
     {
-        CliResult result = await RunAsync("cloud", "init");
+        CliResult result = await RunAsync("new");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("The new Umbraco project needs a name."));
@@ -287,14 +287,14 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task New_DirectoryWithAProjectFile_ReturnsUsageExitCodeSuggestingPrepare()
+    public async Task New_DirectoryWithAProjectFile_ReturnsUsageExitCodeSuggestingAnEmptyDirectory()
     {
         CreateExistingProject(("Umbraco.Cms", "17.7.0"));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite");
+        CliResult result = await RunAsync("new", "--name", "MySite");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("umbraco cloud prepare"));
+        Assert.That(result.Stderr, Does.Contain("Run umbraco new in an empty directory.").And.Not.Contain("prepare"));
         Assert.That(_commands, Is.Empty);
     }
 
@@ -304,11 +304,11 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         // init doesn't check the project's references, so a class library is refused without being called an Umbraco project
         File.WriteAllText(Path.Combine(_directory, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite");
+        CliResult result = await RunAsync("new", "--name", "MySite");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("already contains a project (Library.csproj)."));
-        Assert.That(result.Stderr, Does.Contain("If it's an Umbraco project, use umbraco cloud prepare"));
+        Assert.That(result.Stderr, Does.Contain("Run umbraco new in an empty directory.").And.Not.Contain("prepare"));
         Assert.That(result.Stderr, Does.Not.Contain("already contains an Umbraco project"));
         Assert.That(_commands, Is.Empty);
     }
@@ -320,18 +320,18 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         _environment.IsErrorRedirected = false;
         CreateExistingProject(("Umbraco.Cms", "17.7.0"));
 
-        CliResult result = await RunAsync("cloud", "init");
+        CliResult result = await RunAsync("new");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("umbraco cloud prepare"));
+        Assert.That(result.Stderr, Does.Contain("Run umbraco new in an empty directory.").And.Not.Contain("prepare"));
         Assert.That(_commands, Is.Empty);
     }
 
     [Test]
     public async Task New_OutputOption_IsTheOutputFormat()
     {
-        CliResult invalid = await RunAsync("cloud", "init", "--name", "MySite", "--output", "a");
-        CliResult json = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+        CliResult invalid = await RunAsync("new", "--name", "MySite", "--output", "a");
+        CliResult json = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(invalid.ExitCode, Is.EqualTo(ExitCodes.Usage), invalid.ToString());
         Assert.That(json.ExitCode, Is.EqualTo(ExitCodes.Success), json.ToString());
@@ -347,8 +347,8 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [TestCase("--api-key", "@hunter2")]
     public async Task TokensBeforeDoubleDash_AreRefusedWithoutEchoingValues(params string[] tokens)
     {
-        CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", .. tokens]);
-        CliResult json = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", "-o", "json", .. tokens]);
+        CliResult result = await RunAsync(["new", "--name", "MySite", "--no-build", .. tokens]);
+        CliResult json = await RunAsync(["new", "--name", "MySite", "--no-build", "-o", "json", .. tokens]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Options for 'dotnet new umbraco' go after --"));
@@ -361,7 +361,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task TokensBeforeDoubleDash_AreRefusedEvenWithTokensAfterIt()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--my-secret", "hunter2", "--", "--development-database-type", "SQLite");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--my-secret", "hunter2", "--", "--development-database-type", "SQLite");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Unknown option --my-secret."));
@@ -372,19 +372,19 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task Typo_IsNamed()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--nme", "typo");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--nme", "typo");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Unknown option --nme. Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite."));
+        Assert.That(result.Stderr, Does.Contain("Unknown option --nme. Options for 'dotnet new umbraco' go after --, e.g. umbraco new --name MySite -- --development-database-type SQLite."));
         Assert.That(result.Stderr, Does.Not.Contain("typo"));
-        Assert.That(result.Stderr, Does.Not.Contain("umbraco cloud prepare"));
+        Assert.That(result.Stderr, Does.Not.Contain("prepare"));
         Assert.That(_commands, Is.Empty);
     }
 
     [Test]
     public async Task SeveralUnknownOptions_AreNamedTogether()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--a", "x", "--b", "y");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--a", "x", "--b", "y");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Unknown options --a, --b. Options for 'dotnet new umbraco' go after --"));
@@ -394,7 +394,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task RepeatedUnknownOption_IsNamedOnce()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--a", "x", "--a", "y");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--a", "x", "--a", "y");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Unknown option --a. Options for 'dotnet new umbraco' go after --"));
@@ -403,39 +403,35 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task ProjectOption_PointsToPrepareWithoutEchoingThePath()
+    public async Task ProjectOption_IsAnUnknownOptionWithoutEchoingThePath()
     {
         CreateExistingProject(Path.Combine("src", "Site"), ("Umbraco.Cms", "17.7.0"));
 
-        CliResult result = await RunAsync("cloud", "init", "--project", "src/Site");
+        CliResult result = await RunAsync("new", "--project", "src/Site");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Unknown option --project."));
-        Assert.That(result.Stderr, Does.Contain("To prepare an existing Umbraco project, use umbraco cloud prepare --project <path>."));
+        Assert.That(result.Stderr, Does.Not.Contain("prepare"));
         Assert.That(result.Stderr, Does.Not.Contain("src/Site").And.Not.Contain(Path.Combine("src", "Site")));
         Assert.That(_commands, Is.Empty);
     }
 
     [Test]
-    public async Task ProjectOption_InADirectoryWithAProjectFile_PointsToPrepare()
+    public async Task CloudInit_IsAnUnknownCommand()
     {
-        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
-
-        CliResult result = await RunAsync("cloud", "init", "--project=Site.csproj");
+        CliResult result = await RunAsync("cloud", "init", "--name", "MySite");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("umbraco cloud prepare --project"));
-        Assert.That(result.Stderr, Does.Not.Contain("Site.csproj"));
         Assert.That(_commands, Is.Empty);
     }
 
     [Test]
     public async Task NoSafeName_SaysThereAreUnknownOptions()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "-pHunter2");
+        CliResult result = await RunAsync("new", "--name", "MySite", "-pHunter2");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Unknown options before --. Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite."));
+        Assert.That(result.Stderr, Does.Contain("Unknown options before --. Options for 'dotnet new umbraco' go after --, e.g. umbraco new --name MySite -- --development-database-type SQLite."));
     }
 
     [TestCase("-o", "elsewhere")]
@@ -444,18 +440,18 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [TestCase("--name=Other")]
     public async Task ReservedTemplateOptions_AreRefused(params string[] tokens)
     {
-        CliResult result = await RunAsync(["cloud", "init", "--name", "MySite", "--no-build", "--", .. tokens]);
+        CliResult result = await RunAsync(["new", "--name", "MySite", "--no-build", "--", .. tokens]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"{tokens[0].Split('=')[0]} can't be passed to 'dotnet new umbraco'."));
-        Assert.That(result.Stderr, Does.Contain("Use --name for the project name, and run umbraco cloud init in the directory to create it in."));
+        Assert.That(result.Stderr, Does.Contain("Use --name for the project name, and run umbraco new in the directory to create it in."));
         Assert.That(_commands, Is.Empty);
     }
 
     [Test]
     public async Task NameWithEquals_IsTheName()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name=MySite", "--no-build");
+        CliResult result = await RunAsync("new", "--name=MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.Exists(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.True);
@@ -464,7 +460,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task SecondDoubleDash_IsForwarded()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--", "--a", "--", "--b");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--", "--a", "--", "--b");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
@@ -477,7 +473,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         string responseFile = Path.Combine(_directory, "file");
         File.WriteAllText(responseFile, "--development-database-type SQLite");
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "--", $"@{responseFile}");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--", $"@{responseFile}");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
@@ -491,7 +487,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         string responseFile = Path.Combine(_directory, "file");
         File.WriteAllText(responseFile, "--from-the-file value-from-the-file");
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", $"@{responseFile}");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", $"@{responseFile}");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Unknown options before --."));
@@ -500,9 +496,9 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Help_ShowsOnlyInitOptions()
+    public async Task Help_ShowsOnlyNewOptions()
     {
-        CliResult result = await RunAsync("cloud", "init", "--help");
+        CliResult result = await RunAsync("new", "--help");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain("--name").And.Contain("--version").And.Contain("--development-mode").And.Contain("--exclude-gitignore").And.Contain("--allow-end-of-life"));
@@ -513,7 +509,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task Help_HasNoIdentityOptions()
     {
-        CliResult result = await RunAsync("cloud", "init", "--help");
+        CliResult result = await RunAsync("new", "--help");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Not.Contain("--identity-client"));
@@ -522,7 +518,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task New_WritesNoUmbracoCloudJsonOrLicences()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--add", "forms", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--add", "forms", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         string project = Path.Combine(_directory, "src", "MySite");
@@ -533,7 +529,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task CloudInit_NoProjectIdVariable_LeavesCsprojAndSuggestsConfigurationInit()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
@@ -544,7 +540,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(Directory.Exists(Path.Combine(_directory, ".appdata")), Is.False);
 
         UseSubdirectory("other");
-        CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
+        CliResult text = await RunAsync("new", "--name", "Other", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Set the project's UserSecretsId, save its CI/CD API key"));
         Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration init").And.Contain("4. Deploy"));
     }
@@ -554,7 +550,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     {
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-0000000000AB";
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         const string fixedId = "umbraco-cloud-00000000-0000-0000-0000-0000000000ab";
@@ -568,7 +564,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
 
         // Only the key is missing: the next step is to pull, not to set the UserSecretsId
         UseSubdirectory("other");
-        CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
+        CliResult text = await RunAsync("new", "--name", "Other", "--no-build");
         Assert.That(text.ExitCode, Is.EqualTo(ExitCodes.Success), text.ToString());
         Assert.That(text.Stdout, Does.Not.Contain("Set the project's UserSecretsId"));
         Assert.That(text.Stdout, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("umbraco cloud configuration pull").And.Contain("umbraco cloud configuration init"));
@@ -580,7 +576,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "project-1";
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "key-1";
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain("warning").And.Contain(CloudCredentialsResolver.ProjectIdVariable));
@@ -591,7 +587,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task CloudInit_DoesNotWriteEnvUmbracoToGitignore()
     {
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Path.Combine(_directory, ".gitignore")), Does.Not.Contain(".env"));
@@ -606,7 +602,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
             .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == ProjectId && credentials.ApiKey == "key-1"), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t", ["Umbraco__CMS__Global__Id"] = "s3cr3t-id" }));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--deployment-type", "git", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--deployment-type", "git", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
@@ -630,7 +626,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
             .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain($"Pulled the configuration from the development environment into the user secrets ({FixedId})."));
@@ -647,7 +643,7 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
             .Setup(x => x.GetConfigurationAsync(It.IsAny<CloudCredentials>(), null, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new CloudApiException(System.Net.HttpStatusCode.NotFound, "Not available."));
 
-        CliResult result = await RunAsync("cloud", "init", "--name", "MySite", "--no-build", "-o", "json");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration").And.Contain("umbraco cloud configuration pull"));
@@ -657,11 +653,11 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         Assert.That(File.Exists(SecretsPath(FixedId)), Is.False);
 
         UseSubdirectory("other");
-        CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
+        CliResult text = await RunAsync("new", "--name", "Other", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
     }
 
-    private static CloudInitResult PulledResult() => new()
+    private static NewResult PulledResult() => new()
     {
         Created = true,
         DeploymentType = "artifact",

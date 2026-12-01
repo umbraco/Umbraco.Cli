@@ -1,7 +1,7 @@
 namespace Umbraco.Cli.New;
 
 /// <summary>
-/// A package <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c> install, or found already referenced.
+/// A package <c>umbraco new</c> and <c>umbraco cloud prepare</c> install, or found already referenced.
 /// </summary>
 /// <param name="Id">The package ID.</param>
 /// <param name="Reason">Why it's installed: <c>required</c>, <c>--add &lt;key&gt;</c> or <c>integration</c>.</param>

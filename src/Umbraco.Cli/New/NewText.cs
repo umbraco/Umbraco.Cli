@@ -1,14 +1,14 @@
 using System.Text;
+using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Infrastructure;
-using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
-/// The text output of <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
+/// The text output of <c>umbraco new</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
-internal static class CloudInitText
+internal static class NewText
 {
     /// <summary>
     /// The next step when the Products have none, in the format of <see cref="ProductCatalog.Product.NextSteps" />.
@@ -26,7 +26,7 @@ internal static class CloudInitText
     /// <param name="previousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
     /// <param name="dotUmbracoLeftUnchanged">Whether <c>prepare</c> left an existing <c>.umbraco</c> file unchanged that points at another project (with a warning).</param>
     public static string Format(
-        CloudInitResult result,
+        NewResult result,
         IReadOnlyList<ProductCatalog.Product> products,
         string currentDirectory,
         string? previousUserSecretsId,
@@ -124,7 +124,7 @@ internal static class CloudInitText
         return text.ToString().TrimEnd();
     }
 
-    private static string FormatHeadline(CloudInitResult result, bool dotUmbracoLeftUnchanged)
+    private static string FormatHeadline(NewResult result, bool dotUmbracoLeftUnchanged)
     {
         string project = $"{result.ProjectPath} (Umbraco {result.CmsVersion})";
         if (result.Created)

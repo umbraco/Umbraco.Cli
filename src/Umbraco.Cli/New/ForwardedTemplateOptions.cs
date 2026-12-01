@@ -5,14 +5,12 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.New;
 
 /// <summary>
-/// The options <c>umbraco cloud init</c> forwards to <c>dotnet new umbraco</c>: only the tokens after the first <c>--</c>.
+/// The options <c>umbraco new</c> forwards to <c>dotnet new umbraco</c>: only the tokens after the first <c>--</c>.
 /// A token given before <c>--</c> may be a value typed on the wrong command (for example a secret), so it's never forwarded, and an error only names it when it's clearly a long option name.
 /// </summary>
 internal static class ForwardedTemplateOptions
 {
-    private const string Example = "Options for 'dotnet new umbraco' go after --, e.g. umbraco cloud init --name MySite -- --development-database-type SQLite.";
-
-    private const string PrepareHint = "To prepare an existing Umbraco project, use umbraco cloud prepare --project <path>.";
+    private const string Example = "Options for 'dotnet new umbraco' go after --, e.g. umbraco new --name MySite -- --development-database-type SQLite.";
 
     /// <summary>
     /// The options the CLI passes to <c>dotnet new umbraco</c> itself, and relies on to find the new project file.
@@ -46,7 +44,7 @@ internal static class ForwardedTemplateOptions
             {
                 throw new UsageException(
                     $"{name} can't be passed to 'dotnet new umbraco'.",
-                    "Use --name for the project name, and run umbraco cloud init in the directory to create it in.");
+                    "Use --name for the project name, and run umbraco new in the directory to create it in.");
             }
         }
 
@@ -57,11 +55,9 @@ internal static class ForwardedTemplateOptions
     {
         List<string> names = tokens.Select(OptionTokens.GetSafeName).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
 
-        // init used to prepare existing projects with --project, which now belongs to prepare
-        string? hint = names.Contains("--project", StringComparer.Ordinal) ? PrepareHint : null;
         return names.Count == 0
-            ? new UsageException($"Unknown options before --. {Example}", hint)
-            : new UsageException($"Unknown option{(names.Count == 1 ? string.Empty : "s")} {string.Join(", ", names)}. {Example}", hint);
+            ? new UsageException($"Unknown options before --. {Example}")
+            : new UsageException($"Unknown option{(names.Count == 1 ? string.Empty : "s")} {string.Join(", ", names)}. {Example}");
     }
 
     private static string[] GetTokensAfterDoubleDash(IReadOnlyList<Token> tokens)

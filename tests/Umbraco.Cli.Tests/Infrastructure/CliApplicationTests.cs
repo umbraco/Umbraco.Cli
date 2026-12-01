@@ -88,7 +88,7 @@ public class CliApplicationTests
     [TestCase("cloud", "prepare", "-pHunter2")]
     [TestCase("cloud", "prepare", "--Hunter2")]
     [TestCase("cloud", "prepare", "--", "hunter2")]
-    [TestCase("--x", "hunter2", "cloud", "init", "--name", "MySite")]
+    [TestCase("--x", "hunter2", "new", "--name", "MySite")]
     [TestCase("cloud", "deployments", "show", "42", "-ohunter2")]
     public async Task UnrecognizedToken_IsNotRepeated(params string[] args)
     {
