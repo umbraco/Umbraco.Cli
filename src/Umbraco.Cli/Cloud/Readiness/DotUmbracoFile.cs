@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Umbraco.Cli.Infrastructure;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.Cloud.Readiness;
 
 /// <summary>
 /// The <c>.umbraco</c> file at the root of a Cloud project's repository, which tells Umbraco Cloud where the Umbraco project is.

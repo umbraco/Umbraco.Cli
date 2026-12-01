@@ -1,4 +1,4 @@
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// The packages to install.

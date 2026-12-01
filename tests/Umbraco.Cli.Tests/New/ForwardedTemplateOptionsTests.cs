@@ -1,11 +1,11 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using NUnit.Framework;
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Tests.TestHelpers;
 
-namespace Umbraco.Cli.Tests.Cloud.Init;
+namespace Umbraco.Cli.Tests.New;
 
 [TestFixture]
 internal class ForwardedTemplateOptionsTests

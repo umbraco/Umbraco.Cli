@@ -1,5 +1,7 @@
-using NuGet.Versioning;
 using Umbraco.Cli.Cloud.Init;
+using NuGet.Versioning;
+using Umbraco.Cli.Cloud.Readiness;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Deploy.ProjectDetection;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -60,7 +62,7 @@ internal sealed class CloudPrepareCommandHandler
         _readiness.WarnAboutLifecycle(major);
 
         var filesWritten = new List<string>();
-        IReadOnlyList<CloudInitPackage> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
+        IReadOnlyList<PackageOutcome> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
         bool dotUmbracoLeftUnchanged = false;
         if (settings.IsGitDeployment)
         {

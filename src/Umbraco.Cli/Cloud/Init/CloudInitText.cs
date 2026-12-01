@@ -1,5 +1,6 @@
 using System.Text;
 using Umbraco.Cli.Infrastructure;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
 namespace Umbraco.Cli.Cloud.Init;
@@ -23,7 +24,7 @@ internal static class CloudInitText
         var text = new StringBuilder();
         text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged));
 
-        foreach (CloudInitPackage package in result.Packages)
+        foreach (PackageOutcome package in result.Packages)
         {
             string reason = package.Reason == PlannedPackage.IntegrationReason ? "Integration package" : package.Reason;
             text.AppendLine(package.Action switch

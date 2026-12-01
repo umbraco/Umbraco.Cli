@@ -1,4 +1,4 @@
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// A package <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c> install, or found already referenced.

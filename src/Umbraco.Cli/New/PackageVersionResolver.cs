@@ -1,7 +1,7 @@
 using NuGet.Versioning;
 using Umbraco.Cli.Infrastructure.NuGet;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// Finds the newest version of an Umbraco package that is compatible with an Umbraco CMS version.

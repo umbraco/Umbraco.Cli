@@ -1,9 +1,11 @@
+using Umbraco.Cli.Cloud.Init;
 using Microsoft.Extensions.DependencyInjection;
 using Spectre.Console;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Readiness;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Environments;
@@ -82,6 +84,8 @@ internal static class ServiceRegistration
 
         // umbraco cloud init and umbraco cloud prepare
         services.AddTransient<UmbracoProjectCreator>();
+        services.AddTransient<PackageInstaller>();
+        services.AddTransient<ProductPrompt>();
         services.AddTransient<CloudReadiness>();
         services.AddTransient<CloudInitCommandHandler>();
         services.AddTransient<CloudPrepareCommandHandler>();

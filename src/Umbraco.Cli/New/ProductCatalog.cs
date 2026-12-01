@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// The packages <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c> install: the required packages, the Products and their Integration packages.
@@ -23,7 +23,7 @@ internal sealed class ProductCatalog
         using Stream stream = typeof(ProductCatalog).Assembly.GetManifestResourceStream("catalog.json")
             ?? throw new InvalidOperationException("The embedded Product catalogue is missing.");
 
-        return JsonSerializer.Deserialize(stream, InitJsonContext.Default.ProductCatalog)
+        return JsonSerializer.Deserialize(stream, CatalogJsonContext.Default.ProductCatalog)
             ?? throw new InvalidOperationException("The embedded Product catalogue is empty.");
     }
 

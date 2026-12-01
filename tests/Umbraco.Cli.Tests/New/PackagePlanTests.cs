@@ -1,7 +1,7 @@
 using NUnit.Framework;
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.New;
 
-namespace Umbraco.Cli.Tests.Cloud.Init;
+namespace Umbraco.Cli.Tests.New;
 
 [TestFixture]
 public class PackagePlanTests

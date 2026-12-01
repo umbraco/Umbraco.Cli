@@ -1,13 +1,13 @@
 using System.Text.Json.Nodes;
 using NUnit.Framework;
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Tests.TestHelpers;
 
-namespace Umbraco.Cli.Tests.Cloud.Init;
+namespace Umbraco.Cli.Tests.Cloud.Readiness;
 
 [TestFixture]
-public class CloudInitFilesTests
+public class CloudReadinessFilesTests
 {
     private string _directory = null!;
 
@@ -84,26 +84,6 @@ public class CloudInitFilesTests
 
         Assert.That(written, Is.Null);
         Assert.That(warnings.Single(), Does.Contain("Other.csproj"));
-    }
-
-    [Test]
-    public void SolutionFile_AddSolutionItems_AddsASortedFolderFirst()
-    {
-        string slnx = Path.Combine(_directory, "Site.slnx");
-        File.WriteAllText(slnx, "<Solution>\n  <Folder Name=\"/src/\">\n    <Project Path=\"src/Site/Site.csproj\" />\n  </Folder>\n</Solution>\n");
-
-        SolutionFile.AddSolutionItems(slnx, ["README.md", ".umbraco", "README.md"]);
-
-        Assert.That(File.ReadAllText(slnx), Is.EqualTo(
-            "<Solution>\n" +
-            "  <Folder Name=\"/Solution Items/\">\n" +
-            "    <File Path=\".umbraco\" />\n" +
-            "    <File Path=\"README.md\" />\n" +
-            "  </Folder>\n" +
-            "  <Folder Name=\"/src/\">\n" +
-            "    <Project Path=\"src/Site/Site.csproj\" />\n" +
-            "  </Folder>\n" +
-            "</Solution>\n"));
     }
 
     [Test]

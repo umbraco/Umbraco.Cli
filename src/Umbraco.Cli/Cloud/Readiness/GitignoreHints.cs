@@ -1,4 +1,4 @@
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.Cloud.Readiness;
 
 /// <summary>
 /// Checks a repository's <c>.gitignore</c> for the entries the Cloud scaffold uses to keep generated and environment-specific files out of git.

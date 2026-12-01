@@ -1,4 +1,6 @@
 using NuGet.Versioning;
+using Umbraco.Cli.Cloud.Readiness;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
 namespace Umbraco.Cli.Cloud.Init;
@@ -19,7 +21,7 @@ internal sealed record CloudInitResult
         NuGetVersion cmsVersion,
         UmbracoMajor major,
         DateTimeOffset now,
-        IReadOnlyList<CloudInitPackage> packages,
+        IReadOnlyList<PackageOutcome> packages,
         CloudFinishOutcome finish,
         IEnumerable<string> filesWritten)
         => new()
@@ -64,7 +66,7 @@ internal sealed record CloudInitResult
     /// </summary>
     public required string LifecyclePhase { get; init; }
 
-    public required IReadOnlyList<CloudInitPackage> Packages { get; init; }
+    public required IReadOnlyList<PackageOutcome> Packages { get; init; }
 
     public required IReadOnlyList<string> FilesWritten { get; init; }
 

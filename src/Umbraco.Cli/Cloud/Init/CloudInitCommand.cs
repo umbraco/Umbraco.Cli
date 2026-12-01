@@ -1,3 +1,4 @@
+using Umbraco.Cli.New;
 using System.CommandLine;
 using Microsoft.Extensions.DependencyInjection;
 

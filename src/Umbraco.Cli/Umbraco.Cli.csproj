@@ -76,7 +76,7 @@
 
   <!-- The Product catalogue used by umbraco cloud init and umbraco cloud prepare, and the Cloud scaffold files used by umbraco cloud init -->
   <ItemGroup>
-    <EmbeddedResource Include="Cloud\Init\catalog.json" LogicalName="catalog.json" />
-    <EmbeddedResource Include="Cloud\Init\Scaffold\**\*.template" LogicalName="Scaffold/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="New\catalog.json" LogicalName="catalog.json" />
+    <EmbeddedResource Include="Cloud\Readiness\Scaffold\**\*.template" LogicalName="Scaffold/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

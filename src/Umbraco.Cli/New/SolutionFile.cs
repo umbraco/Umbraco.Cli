@@ -1,7 +1,7 @@
 using System.Xml;
 using System.Xml.Linq;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// Edits an <c>.slnx</c> solution file (<c>dotnet sln</c> can only add projects, not files).

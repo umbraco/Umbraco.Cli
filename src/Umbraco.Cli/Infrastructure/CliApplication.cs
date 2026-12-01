@@ -36,7 +36,7 @@ internal sealed class CliApplication
     /// POSIX bundling and response files are off, so a value typed on the wrong command reaches the command as it was typed.
     /// Bundling would split a value such as <c>-oHunter2</c> or <c>-hunter2</c> into a known option and the rest of the value, which then shows help or is repeated in a parse error.
     /// Response files would read a value such as <c>@hunter2</c> as a file name, repeated in a parse error when there's no such file, and spliced in as tokens when there is.
-    /// As typed, it's refused without being repeated (see <see cref="GetErrorMessages" />, and <see cref="Cloud.Init.ForwardedTemplateOptions" /> for <c>umbraco cloud init</c>).
+    /// As typed, it's refused without being repeated (see <see cref="GetErrorMessages" />, and <see cref="New.ForwardedTemplateOptions" /> for <c>umbraco cloud init</c>).
     /// </summary>
     private static readonly ParserConfiguration ParserConfiguration = new() { EnablePosixBundling = false, ResponseFileTokenReplacer = null };
 

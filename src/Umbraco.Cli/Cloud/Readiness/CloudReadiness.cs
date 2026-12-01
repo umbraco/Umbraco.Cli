@@ -3,20 +3,19 @@ using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
-using Umbraco.Cli.Infrastructure.Processes;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.Cloud.Readiness;
 
 /// <summary>
 /// The packages and settings, restore and build, and local development configuration that make an Umbraco project ready for Umbraco Cloud.
 /// Shared by <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
 internal sealed class CloudReadiness(
-    IDotnetCli dotnetCli,
-    PackageVersionResolver versionResolver,
+    PackageInstaller packageInstaller,
+    ProductPrompt productPrompt,
     LocalConfigurationPuller configurationPuller,
-    IPrompter prompter,
     IEnvironment environment,
     TimeProvider timeProvider,
     IReporter reporter)
@@ -53,7 +52,7 @@ internal sealed class CloudReadiness(
     /// Adds the Umbraco Cloud packages. The licences and Umbraco ID values come from the configuration pulled from Umbraco Cloud.
     /// When no Products are requested and the run is interactive, asks which Products to add.
     /// </summary>
-    public async Task<IReadOnlyList<CloudInitPackage>> AddPackagesAndSettingsAsync(
+    public async Task<IReadOnlyList<PackageOutcome>> AddPackagesAndSettingsAsync(
         string projectPath,
         NuGetVersion cmsVersion,
         ProductCatalog catalog,
@@ -64,10 +63,10 @@ internal sealed class CloudReadiness(
     {
         IReadOnlyList<string> selected = requestedProducts.Count > 0 || interactive is false
             ? requestedProducts
-            : await SelectProductsAsync(catalog, referenced, cancellationToken);
+            : await productPrompt.SelectAsync(GetOptionalProducts(catalog, referenced), cancellationToken);
 
         PackagePlan plan = PackagePlan.Create(catalog, selected, referenced);
-        return await InstallPackagesAsync(plan, projectPath, cmsVersion, cancellationToken);
+        return await packageInstaller.InstallAsync(plan, projectPath, cmsVersion, cancellationToken);
     }
 
     /// <summary>
@@ -78,7 +77,7 @@ internal sealed class CloudReadiness(
     {
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await SetUpUserSecretsAsync(projectPath, cancellationToken);
-        bool built = await RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
+        bool built = await packageInstaller.RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
         return new CloudFinishOutcome(
             built,
             failed ? "failed" : setUp is null || setUp.Configuration == "skipped" ? "not-configured" : setUp.Configuration,
@@ -89,99 +88,11 @@ internal sealed class CloudReadiness(
             setUp?.Id.PreviousId);
     }
 
-    private async Task<IReadOnlyList<string>> SelectProductsAsync(ProductCatalog catalog, IReadOnlyDictionary<string, string> referenced, CancellationToken cancellationToken)
-    {
-        List<ProductCatalog.Product> optional = catalog.Products
+
+    private static List<ProductCatalog.Product> GetOptionalProducts(ProductCatalog catalog, IReadOnlyDictionary<string, string> referenced)
+        => catalog.Products
             .Where(product => product.Required is false && product.Packages.All(referenced.ContainsKey) is false)
             .ToList();
-
-        if (optional.Count == 0)
-        {
-            return [];
-        }
-
-        IReadOnlyList<string> labels = optional.Select(product => $"{product.Name} ({product.Key})").ToList();
-        IReadOnlyList<string> selected = await prompter.SelectManyAsync("Which Umbraco Products should be added?", labels, cancellationToken);
-        return optional.Where(product => selected.Contains($"{product.Name} ({product.Key})")).Select(product => product.Key).ToList();
-    }
-
-    private async Task<IReadOnlyList<CloudInitPackage>> InstallPackagesAsync(PackagePlan plan, string projectPath, NuGetVersion cmsVersion, CancellationToken cancellationToken)
-    {
-        var results = new List<CloudInitPackage>();
-
-        // With central package management, 'dotnet package add' only writes the version to Directory.Packages.props when it restores:
-        // with --no-restore it writes it on the PackageReference, which fails the restore with NU1008
-        string[] restoreOption = UsesCentralPackageManagement(projectPath) ? [] : ["--no-restore"];
-        foreach (PlannedPackage package in plan.Packages)
-        {
-            if (package.IsReferenced)
-            {
-                if (NuGetVersion.TryParse(package.ExistingVersion, out NuGetVersion? existing) && existing.Major != cmsVersion.Major)
-                {
-                    reporter.Warning($"{package.Id} {existing} doesn't match Umbraco {cmsVersion.Major}; Umbraco Cloud requires the same major.");
-                }
-
-                results.Add(new CloudInitPackage(package.Id, package.ExistingVersion, "referenced", package.Reason));
-                continue;
-            }
-
-            NuGetVersion? version = await versionResolver.ResolveAsync(package.Id, cmsVersion, cancellationToken);
-            if (version is null)
-            {
-                if (package.IsIntegration)
-                {
-                    reporter.Warning($"No version of {package.Id} is compatible with Umbraco {cmsVersion}, so it was skipped.");
-                    results.Add(new CloudInitPackage(package.Id, null, "unavailable", package.Reason));
-                    continue;
-                }
-
-                throw new UsageException($"No version of {package.Id} is compatible with Umbraco {cmsVersion}.");
-            }
-
-            reporter.Info($"Adding {package.Id} {version}.");
-
-            await dotnetCli.RunAsync(
-                ["package", "add", package.Id, "--version", version.ToNormalizedString(), "--project", projectPath, .. restoreOption],
-                Path.GetDirectoryName(projectPath)!,
-                cancellationToken);
-
-            results.Add(new CloudInitPackage(package.Id, version.ToNormalizedString(), "added", package.Reason));
-        }
-
-        return results;
-    }
-
-    /// <summary>
-    /// Checks whether a <c>Directory.Packages.props</c> applies to the project, as MSBuild finds it: in the project's directory or any directory above it.
-    /// </summary>
-    private static bool UsesCentralPackageManagement(string projectPath)
-    {
-        for (DirectoryInfo? directory = new FileInfo(projectPath).Directory; directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Directory.Packages.props")))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private async Task<bool> RestoreAndBuildAsync(string projectPath, bool noBuild, CancellationToken cancellationToken)
-    {
-        string directory = Path.GetDirectoryName(projectPath)!;
-        reporter.Info("Restoring the project.");
-        await dotnetCli.RunAsync(["restore", projectPath], directory, cancellationToken);
-        if (noBuild)
-        {
-            return false;
-        }
-
-        reporter.Info("Building the project.");
-        await dotnetCli.RunAsync(["build", projectPath, "--no-restore"], directory, cancellationToken);
-        return true;
-    }
-
     /// <summary>
     /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set to a project ID, copying the developer's own values when
     /// another ID is replaced, and pulls into the user secrets of that ID when the CI/CD API key environment variable is set too: the same steps as

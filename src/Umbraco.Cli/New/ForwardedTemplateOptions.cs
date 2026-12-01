@@ -2,7 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using Umbraco.Cli.Infrastructure;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// The options <c>umbraco cloud init</c> forwards to <c>dotnet new umbraco</c>: only the tokens after the first <c>--</c>.

@@ -1,7 +1,7 @@
 using System.Reflection;
 using Umbraco.Cli.Infrastructure;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.Cloud.Readiness;
 
 /// <summary>
 /// Writes the files of the Cloud scaffold (the layout Umbraco Cloud creates for new Cloud projects), embedded in the CLI.

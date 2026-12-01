@@ -1,3 +1,4 @@
+using Umbraco.Cli.Cloud.Readiness;
 using System.Text.RegularExpressions;
 using NuGet.Versioning;
 using Umbraco.Cli.Infrastructure;
@@ -5,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
 using Umbraco.Cli.Releases;
 
-namespace Umbraco.Cli.Cloud.Init;
+namespace Umbraco.Cli.New;
 
 /// <summary>
 /// Creates a new Umbraco project with the Umbraco.Templates <c>umbraco</c> template, laid out like the Cloud scaffold.

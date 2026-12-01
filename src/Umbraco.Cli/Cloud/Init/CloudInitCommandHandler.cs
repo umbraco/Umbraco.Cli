@@ -1,6 +1,8 @@
 using NuGet.Versioning;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
+using Umbraco.Cli.Cloud.Readiness;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
 namespace Umbraco.Cli.Cloud.Init;
@@ -69,7 +71,7 @@ internal sealed class CloudInitCommandHandler
 
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
         var referenced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<CloudInitPackage> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
+        IReadOnlyList<PackageOutcome> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
         CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, finish, filesWritten);
 

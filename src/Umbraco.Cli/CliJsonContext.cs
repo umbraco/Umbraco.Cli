@@ -1,8 +1,8 @@
 using System.Text.Json.Serialization;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
-using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Cloud.Configuration;
+using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Deploy.Configuration;
 using Umbraco.Cli.Deploy.Schema;
 
