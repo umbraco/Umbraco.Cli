@@ -1,7 +1,7 @@
 using NuGet.Versioning;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
-using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
@@ -16,6 +16,8 @@ internal sealed class CloudInitCommandHandler
     private readonly CloudReadiness _readiness;
     private readonly UmbracoReleases _releases;
     private readonly UmbracoProjectCreator _creator;
+    private readonly PackageInstaller _packageInstaller;
+    private readonly ProductPrompt _productPrompt;
     private readonly IPrompter _prompter;
     private readonly TimeProvider _timeProvider;
     private readonly IOutput _output;
@@ -26,6 +28,8 @@ internal sealed class CloudInitCommandHandler
         UmbracoReleases releases,
         CloudReadiness readiness,
         UmbracoProjectCreator creator,
+        PackageInstaller packageInstaller,
+        ProductPrompt productPrompt,
         IPrompter prompter,
         TimeProvider timeProvider,
         IOutput output,
@@ -35,6 +39,8 @@ internal sealed class CloudInitCommandHandler
         _releases = releases;
         _readiness = readiness;
         _creator = creator;
+        _packageInstaller = packageInstaller;
+        _productPrompt = productPrompt;
         _prompter = prompter;
         _timeProvider = timeProvider;
         _output = output;
@@ -45,7 +51,7 @@ internal sealed class CloudInitCommandHandler
     {
         bool interactive = settings.NonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
         ProductCatalog catalog = ProductCatalog.LoadEmbedded();
-        CloudReadiness.ValidateProductKeys(settings.Add, catalog);
+        catalog.ValidateAddKeys(settings.Add);
 
         string currentDirectory = _environment.CurrentDirectory;
         // Any project file: init doesn't check whether it's an Umbraco project, which needs a restore, so prepare is only suggested
@@ -65,17 +71,26 @@ internal sealed class CloudInitCommandHandler
 
         var filesWritten = new List<string>();
         string repositoryRoot = currentDirectory;
-        UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, settings.IsGitDeployment, repositoryRoot);
+        UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, CloudReadiness.GetRootFileNames(settings.IsGitDeployment), repositoryRoot);
         NuGetVersion cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
-        string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, settings.IsGitDeployment, settings.TemplateOptions, catalog, filesWritten, cancellationToken);
+
+        // The Products are chosen before anything is written, as the creator adds their extras
+        IReadOnlyList<string> selected = settings.Add.Count > 0 || interactive is false
+            ? settings.Add
+            : await _productPrompt.SelectAsync(catalog.GetAddable(), cancellationToken);
+        PackagePlan plan = PackagePlan.Create(catalog, cloud: true, selected, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+
+        string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, plan.Products, settings.TemplateOptions, filesWritten, cancellationToken);
+        _readiness.AddScaffold(repositoryRoot, projectPath, cmsVersion.Major, settings.IsGitDeployment, catalog, filesWritten);
 
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
-        var referenced = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        IReadOnlyList<PackageOutcome> packageResults = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, cancellationToken);
-        CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, finish, filesWritten);
+        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.InstallAsync(plan, projectPath, cmsVersion, cancellationToken);
+        // Before the build, which puts the UserSecretsId in the assembly the site reads it from
+        CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken);
+        bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
+        var result = CloudInitResult.Create(created: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
-        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, currentDirectory, finish.PreviousUserSecretsId));
+        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, plan.Products, currentDirectory, setUp.PreviousUserSecretsId));
         return ExitCodes.Success;
     }
 

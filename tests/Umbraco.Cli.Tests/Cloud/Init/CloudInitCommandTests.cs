@@ -5,10 +5,10 @@ using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
-using Umbraco.Cli.Cloud.Readiness;
-using Umbraco.Cli.New;
+using Umbraco.Cli.Cloud.Init;
 using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Infrastructure.UserSecrets;
 using Umbraco.Cli.Tests.TestHelpers;
 
@@ -99,6 +99,35 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain("umbraco deploy init --project").And.Contain("Run the project locally first").And.Contain("dotnet publish"));
+    }
+
+    [Test]
+    public void Text_ListsTheProductsNextStepsWithTheProjectPath()
+    {
+        ProductCatalog.Product deploy = ProductCatalog.LoadEmbedded().FindProduct("deploy")!;
+
+        string text = CloudInitText.Format(PulledResult(), [deploy], _directory, previousUserSecretsId: null);
+
+        Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
+            "  1. Optionally configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret):",
+            "       umbraco deploy init --project \"/repo/src/MySite/MySite.csproj\"",
+            "  2. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:",
+            "       dotnet run --project \"/repo/src/MySite/MySite.csproj\"",
+            "  3. Deploy the published output")));
+    }
+
+    [Test]
+    public void Text_WithoutProductNextSteps_SuggestsARun()
+    {
+        ProductCatalog.Product forms = ProductCatalog.LoadEmbedded().FindProduct("forms")!;
+
+        string text = CloudInitText.Format(PulledResult(), [forms], _directory, previousUserSecretsId: null);
+
+        Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
+            "  1. Run the project locally, so Umbraco installs:",
+            "       dotnet run --project \"/repo/src/MySite/MySite.csproj\"",
+            "  2. Deploy the published output")));
+        Assert.That(text, Does.Not.Contain("umbraco deploy init"));
     }
 
     [Test]
@@ -631,6 +660,24 @@ internal class CloudInitCommandTests : CloudProjectCommandTestBase
         CliResult text = await RunAsync("cloud", "init", "--name", "Other", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
     }
+
+    private static CloudInitResult PulledResult() => new()
+    {
+        Created = true,
+        DeploymentType = "artifact",
+        RepositoryRoot = "/repo",
+        ProjectPath = "/repo/src/MySite/MySite.csproj",
+        CmsVersion = "18.2.0",
+        ReleaseType = "STS",
+        LifecyclePhase = "active",
+        Packages = [],
+        FilesWritten = [],
+        Built = true,
+        Configuration = "pulled",
+        UserSecretsId = FixedId,
+        CsprojUpdated = false,
+        CopiedValues = 0,
+    };
 
     private void UseSubdirectory(string name)
     {

@@ -11,7 +11,7 @@ internal static class SolutionFile
     public const string SolutionItemsFolder = "/Solution Items/";
 
     /// <summary>
-    /// Adds files (relative to the solution's directory) to the Solution Items folder, creating it as the first folder when missing.
+    /// Adds files (relative to the solution's directory) to the Solution Items folder in sorted order, creating it as the first folder when missing.
     /// </summary>
     public static void AddSolutionItems(string slnxPath, IEnumerable<string> relativeFiles)
     {
@@ -29,7 +29,17 @@ internal static class SolutionFile
         {
             if (folder.Elements("File").Any(element => (string?)element.Attribute("Path") == file) is false)
             {
-                folder.Add(new XElement("File", new XAttribute("Path", file)));
+                // Before the first file that sorts after it, so the folder stays sorted when files are added in several calls
+                var item = new XElement("File", new XAttribute("Path", file));
+                XElement? next = folder.Elements("File").FirstOrDefault(element => StringComparer.OrdinalIgnoreCase.Compare((string?)element.Attribute("Path"), file) > 0);
+                if (next is null)
+                {
+                    folder.Add(item);
+                }
+                else
+                {
+                    next.AddBeforeSelf(item);
+                }
             }
         }
 

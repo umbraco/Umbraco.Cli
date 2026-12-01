@@ -1,4 +1,3 @@
-using Umbraco.Cli.Cloud.Readiness;
 using System.Text.RegularExpressions;
 using NuGet.Versioning;
 using Umbraco.Cli.Infrastructure;
@@ -19,14 +18,8 @@ internal sealed partial class UmbracoProjectCreator
     private static readonly string[] CloudTemplateOptions =
     [
         "--use-https-redirect",
-        "--no-nodes-view-path", "~/umbraco/UmbracoWebsite/Deploy/NoNodes.cshtml",
         "--package-management", "Central",
     ];
-
-    /// <summary>
-    /// The Umbraco Deploy rules added to the template's minimal (Umbraco-specific) <c>.gitignore</c>.
-    /// </summary>
-    internal const string DeployGitignoreRules = "\n# Umbraco Deploy trigger and status files (the schema files in umbraco/Deploy/Revision are committed)\n/umbraco/Deploy/deploy*\n";
 
     private readonly IDotnetCli _dotnetCli;
     private readonly IEnvironment _environment;
@@ -42,7 +35,11 @@ internal sealed partial class UmbracoProjectCreator
     /// <summary>
     /// Validates the project name and the repository root (the current directory) before anything is created.
     /// </summary>
-    public static void ValidateTarget(string name, bool excludeGitignore, bool gitDeployment, string repositoryRoot)
+    /// <param name="name">The name of the Umbraco project.</param>
+    /// <param name="excludeGitignore">Whether no <c>.gitignore</c> files are created.</param>
+    /// <param name="extraRootFiles">Other files that will be written at the repository root, such as the Cloud scaffold's.</param>
+    /// <param name="repositoryRoot">The directory the Umbraco project is created in.</param>
+    public static void ValidateTarget(string name, bool excludeGitignore, IReadOnlyCollection<string> extraRootFiles, string repositoryRoot)
     {
         if (NamePattern().IsMatch(name) is false)
         {
@@ -50,7 +47,7 @@ internal sealed partial class UmbracoProjectCreator
         }
 
         // Other files (such as a README, LICENSE or local package feed) may exist, as long as nothing would be overwritten
-        List<string> conflicts = GetCreatedPaths(name, excludeGitignore, gitDeployment)
+        List<string> conflicts = GetCreatedPaths(name, excludeGitignore, extraRootFiles)
             .Where(path => File.Exists(Path.Combine(repositoryRoot, path)) || Directory.Exists(Path.Combine(repositoryRoot, path)))
             .ToList();
         if (conflicts.Count > 0)
@@ -62,26 +59,29 @@ internal sealed partial class UmbracoProjectCreator
     }
 
     /// <summary>
-    /// Gets the paths (relative to the repository root) that creating an Umbraco project writes.
+    /// Gets the paths (relative to the repository root) that creating an Umbraco project writes, with the other root files.
     /// </summary>
-    internal static IEnumerable<string> GetCreatedPaths(string name, bool excludeGitignore, bool gitDeployment)
-        => [Path.Combine("src", name), .. GetRootFiles(name, excludeGitignore, gitDeployment)];
+    internal static IEnumerable<string> GetCreatedPaths(string name, bool excludeGitignore, IReadOnlyCollection<string> extraRootFiles)
+        => [Path.Combine("src", name), $"{name}.slnx", .. GetSolutionItems(excludeGitignore), .. extraRootFiles];
 
     /// <summary>
-    /// Gets the files created at the repository root (also listed as Solution Items, apart from the solution itself).
+    /// Gets the files created at the repository root that are listed as Solution Items.
     /// </summary>
-    private static IEnumerable<string> GetRootFiles(string name, bool excludeGitignore, bool gitDeployment)
-        => [
-            .. gitDeployment ? [DotUmbracoFile.FileName] : Array.Empty<string>(),
-            $"{name}.slnx",
-            "Directory.Packages.props",
-            .. CloudScaffold.GetRootFileNames(gitDeployment),
-            .. excludeGitignore ? Array.Empty<string>() : [".gitignore"],
-        ];
+    private static IEnumerable<string> GetSolutionItems(bool excludeGitignore)
+        => ["Directory.Packages.props", .. excludeGitignore ? Array.Empty<string>() : [".gitignore"]];
 
     /// <summary>
-    /// Creates the Umbraco project, the Cloud scaffold files and the solution.
+    /// Creates the Umbraco project, with the extras of its Products, and the solution.
     /// </summary>
+    /// <param name="name">The name of the Umbraco project (and the solution).</param>
+    /// <param name="repositoryRoot">The directory to create the solution in, with the Umbraco project in <c>src/{name}</c>.</param>
+    /// <param name="templateVersion">The Umbraco.Templates version.</param>
+    /// <param name="developmentMode"><c>ide</c> or <c>backoffice</c>.</param>
+    /// <param name="excludeGitignore">Whether no <c>.gitignore</c> files are created.</param>
+    /// <param name="products">The Products the Umbraco project gets, whose template options and <c>.gitignore</c> rules are added.</param>
+    /// <param name="templateOptions">The user's options for the <c>umbraco</c> template (after <c>--</c>), passed last.</param>
+    /// <param name="filesWritten">The list the full paths of the files written are added to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The full path of the project file.</returns>
     public async Task<string> CreateAsync(
         string name,
@@ -89,16 +89,14 @@ internal sealed partial class UmbracoProjectCreator
         NuGetVersion templateVersion,
         string developmentMode,
         bool excludeGitignore,
-        bool gitDeployment,
+        IReadOnlyList<ProductCatalog.Product> products,
         IReadOnlyList<string> templateOptions,
-        ProductCatalog catalog,
         List<string> filesWritten,
         CancellationToken cancellationToken)
     {
         string hive = await EnsureTemplateAsync(templateVersion, cancellationToken);
 
-        string relativeProjectDirectory = Path.Combine("src", name);
-        string projectDirectory = Path.Combine(repositoryRoot, relativeProjectDirectory);
+        string projectDirectory = Path.Combine(repositoryRoot, "src", name);
         _reporter.Info($"Creating the Umbraco {templateVersion} project {name} in {projectDirectory}.");
         // A development mode given in the template options (also as -dm=value or -dm:value) wins over the --development-mode option
         string[] developmentModeOptions = templateOptions.Any(option => OptionTokens.GetName(option) is "-dm" or "--development-mode")
@@ -108,7 +106,8 @@ internal sealed partial class UmbracoProjectCreator
             [
                 "new", "umbraco", "-n", name, "-o", projectDirectory, .. CloudTemplateOptions, .. developmentModeOptions,
                 excludeGitignore ? "--exclude-gitignore" : "--minimal-gitignore",
-                "--no-restore", "--no-update-check", "--debug:custom-hive", hive, .. templateOptions,
+                "--no-restore", "--no-update-check", "--debug:custom-hive", hive,
+                .. products.SelectMany(product => product.TemplateOptions), .. templateOptions,
             ],
             repositoryRoot,
             cancellationToken);
@@ -128,26 +127,12 @@ internal sealed partial class UmbracoProjectCreator
             filesWritten.Add(rootPackagesProps);
         }
 
-        filesWritten.AddRange(CloudScaffold.Write(repositoryRoot, projectDirectory, name, templateVersion.Major, gitDeployment));
         if (excludeGitignore is false)
         {
-            filesWritten.AddRange(await CreateGitignoreAsync(repositoryRoot, projectDirectory, cancellationToken));
+            filesWritten.AddRange(await CreateGitignoreAsync(repositoryRoot, projectDirectory, products, cancellationToken));
         }
 
-        if (catalog.Scaffold.VerifiedMajors.Contains(templateVersion.Major) is false)
-        {
-            _reporter.Warning($"The Cloud scaffold wasn't verified for Umbraco {templateVersion.Major}; compare it with a new Cloud project of that version.");
-        }
-
-        // Umbraco Cloud builds a Git deployment from the project .umbraco points at (an Artifact deployment is already built)
-        if (gitDeployment)
-        {
-            string dotUmbraco = Path.Combine(repositoryRoot, DotUmbracoFile.FileName);
-            AtomicFile.WriteAllBytes(dotUmbraco, System.Text.Encoding.UTF8.GetBytes(DotUmbracoFile.Create(relativeProjectDirectory, $"{name}.csproj")));
-            filesWritten.Add(dotUmbraco);
-        }
-
-        string solution = await CreateSolutionAsync(name, repositoryRoot, projectPath, excludeGitignore, gitDeployment, cancellationToken);
+        string solution = await CreateSolutionAsync(name, repositoryRoot, projectPath, excludeGitignore, cancellationToken);
         filesWritten.Add(solution);
         return projectPath;
     }
@@ -180,25 +165,34 @@ internal sealed partial class UmbracoProjectCreator
     }
 
     /// <summary>
-    /// Creates the .NET <c>.gitignore</c> at the repository root, and adds the Umbraco Deploy rules to the template's Umbraco-specific one.
+    /// Creates the .NET <c>.gitignore</c> at the repository root, and adds the Products' rules to the template's minimal (Umbraco-specific) one.
     /// </summary>
-    private async Task<IReadOnlyList<string>> CreateGitignoreAsync(string repositoryRoot, string projectDirectory, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<string>> CreateGitignoreAsync(
+        string repositoryRoot,
+        string projectDirectory,
+        IReadOnlyList<ProductCatalog.Product> products,
+        CancellationToken cancellationToken)
     {
         await _dotnetCli.RunAsync(["new", "gitignore", "-o", repositoryRoot], repositoryRoot, cancellationToken);
 
         string projectGitignore = Path.Combine(projectDirectory, ".gitignore");
-        await File.AppendAllTextAsync(projectGitignore, DeployGitignoreRules, cancellationToken);
+        string rules = string.Concat(products.Select(product => product.GitignoreRules));
+        if (rules.Length > 0)
+        {
+            await File.AppendAllTextAsync(projectGitignore, rules, cancellationToken);
+        }
+
         return [Path.Combine(repositoryRoot, ".gitignore"), projectGitignore];
     }
 
-    private async Task<string> CreateSolutionAsync(string name, string repositoryRoot, string projectPath, bool excludeGitignore, bool gitDeployment, CancellationToken cancellationToken)
+    private async Task<string> CreateSolutionAsync(string name, string repositoryRoot, string projectPath, bool excludeGitignore, CancellationToken cancellationToken)
     {
         await _dotnetCli.RunAsync(["new", "sln", "-n", name, "-o", repositoryRoot, "--format", "slnx"], repositoryRoot, cancellationToken);
 
         string solution = Path.Combine(repositoryRoot, $"{name}.slnx");
         await _dotnetCli.RunAsync(["sln", solution, "add", projectPath], repositoryRoot, cancellationToken);
 
-        SolutionFile.AddSolutionItems(solution, GetRootFiles(name, excludeGitignore, gitDeployment).Where(file => file != $"{name}.slnx"));
+        SolutionFile.AddSolutionItems(solution, GetSolutionItems(excludeGitignore));
         return solution;
     }
 }

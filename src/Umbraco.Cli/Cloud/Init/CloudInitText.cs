@@ -10,16 +10,27 @@ namespace Umbraco.Cli.Cloud.Init;
 /// </summary>
 internal static class CloudInitText
 {
+    /// <summary>
+    /// The next step when the Products have none, in the format of <see cref="ProductCatalog.Product.NextSteps" />.
+    /// </summary>
+    private const string RunLocallyStep = "Run the project locally, so Umbraco installs:\ndotnet run --project \"{projectPath}\"";
+
     public static string FormatPhase(LifecyclePhase phase) => phase == LifecyclePhase.EndOfLife ? "end-of-life" : phase.ToString().ToLowerInvariant();
 
     /// <summary>
     /// Formats the result as text: a headline, what was added and written, and the next steps.
     /// </summary>
     /// <param name="result">The result of the command.</param>
+    /// <param name="products">The Products installed or already present, whose next steps are listed.</param>
     /// <param name="currentDirectory">The directory the command was run in, which paths in sentences are relative to.</param>
     /// <param name="previousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
     /// <param name="dotUmbracoLeftUnchanged">Whether <c>prepare</c> left an existing <c>.umbraco</c> file unchanged that points at another project (with a warning).</param>
-    public static string Format(CloudInitResult result, string currentDirectory, string? previousUserSecretsId, bool dotUmbracoLeftUnchanged = false)
+    public static string Format(
+        CloudInitResult result,
+        IReadOnlyList<ProductCatalog.Product> products,
+        string currentDirectory,
+        string? previousUserSecretsId,
+        bool dotUmbracoLeftUnchanged = false)
     {
         var text = new StringBuilder();
         text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged));
@@ -82,10 +93,22 @@ internal static class CloudInitText
             text.AppendLine("       umbraco cloud configuration pull");
         }
 
-        text.AppendLine($"  {step++}. Optionally configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret):");
-        text.AppendLine($"       umbraco deploy init --project \"{result.ProjectPath}\"");
-        text.AppendLine($"  {step++}. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:");
-        text.AppendLine($"       dotnet run --project \"{result.ProjectPath}\"");
+        List<string> productSteps = products.SelectMany(product => product.NextSteps).ToList();
+        if (productSteps.Count == 0)
+        {
+            productSteps.Add(RunLocallyStep);
+        }
+
+        foreach (string productStep in productSteps)
+        {
+            string[] lines = productStep.Replace("{projectPath}", result.ProjectPath, StringComparison.Ordinal).Split('\n');
+            text.AppendLine($"  {step++}. {lines[0]}");
+            foreach (string command in lines.Skip(1))
+            {
+                text.AppendLine($"       {command}");
+            }
+        }
+
         if (result.DeploymentType == "git")
         {
             text.AppendLine($"  {step}. Deploy the source code to Umbraco Cloud (a Git deployment, which needs a git work tree):");

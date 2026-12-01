@@ -1,4 +1,4 @@
-using NuGet.Versioning;
+using System.Text;
 using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Infrastructure;
@@ -9,29 +9,20 @@ using Umbraco.Cli.Releases;
 namespace Umbraco.Cli.Cloud.Readiness;
 
 /// <summary>
-/// The packages and settings, restore and build, and local development configuration that make an Umbraco project ready for Umbraco Cloud.
-/// Shared by <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
+/// The steps that make an Umbraco project ready for Umbraco Cloud, apart from its packages (planned by <see cref="PackagePlan" />): the Cloud scaffold files and
+/// <c>.umbraco</c>, and the local development configuration. Shared by <c>umbraco cloud init</c> and <c>umbraco cloud prepare</c>.
 /// </summary>
 internal sealed class CloudReadiness(
-    PackageInstaller packageInstaller,
-    ProductPrompt productPrompt,
     LocalConfigurationPuller configurationPuller,
     IEnvironment environment,
     TimeProvider timeProvider,
     IReporter reporter)
 {
-    public static void ValidateProductKeys(IReadOnlyList<string> keys, ProductCatalog catalog)
-    {
-        foreach (string key in keys)
-        {
-            ProductCatalog.Product? product = catalog.FindProduct(key);
-            if (product is null || product.Required)
-            {
-                string available = string.Join(", ", catalog.Products.Where(candidate => candidate.Required is false).Select(candidate => candidate.Key));
-                throw new UsageException($"'{key}' is not a Product that can be added.", $"Use --add with one of: {available}.");
-            }
-        }
-    }
+    /// <summary>
+    /// Gets the files <see cref="AddScaffold" /> writes at the repository root: the README and <c>.umbraco</c> for Git deployments, none otherwise.
+    /// </summary>
+    public static IReadOnlyList<string> GetRootFileNames(bool gitDeployment)
+        => [.. CloudScaffold.GetRootFileNames(gitDeployment), .. gitDeployment ? [DotUmbracoFile.FileName] : Array.Empty<string>()];
 
     public void WarnAboutLifecycle(UmbracoMajor major)
     {
@@ -49,37 +40,50 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Adds the Umbraco Cloud packages. The licences and Umbraco ID values come from the configuration pulled from Umbraco Cloud.
-    /// When no Products are requested and the run is interactive, asks which Products to add.
+    /// Writes the Cloud scaffold files and, for Git deployments, <c>.umbraco</c> into a new Umbraco project, adds the root ones to its solution
+    /// (<c>{name}.slnx</c> at the repository root) as Solution Items, and warns when the scaffold wasn't verified for the major.
     /// </summary>
-    public async Task<IReadOnlyList<PackageOutcome>> AddPackagesAndSettingsAsync(
-        string projectPath,
-        NuGetVersion cmsVersion,
-        ProductCatalog catalog,
-        IReadOnlyList<string> requestedProducts,
-        IReadOnlyDictionary<string, string> referenced,
-        bool interactive,
-        CancellationToken cancellationToken)
+    /// <param name="repositoryRoot">The directory the solution is in.</param>
+    /// <param name="projectPath">The full path of the project file.</param>
+    /// <param name="major">The Umbraco major of the project.</param>
+    /// <param name="gitDeployment">Whether the project is deployed with Git deployments (else Artifact deployments).</param>
+    /// <param name="catalog">The Product catalogue, with the majors the scaffold was verified against.</param>
+    /// <param name="filesWritten">The list the full paths of the files written are added to.</param>
+    public void AddScaffold(string repositoryRoot, string projectPath, int major, bool gitDeployment, ProductCatalog catalog, List<string> filesWritten)
     {
-        IReadOnlyList<string> selected = requestedProducts.Count > 0 || interactive is false
-            ? requestedProducts
-            : await productPrompt.SelectAsync(GetOptionalProducts(catalog, referenced), cancellationToken);
+        string projectDirectory = Path.GetDirectoryName(projectPath)!;
+        string name = Path.GetFileNameWithoutExtension(projectPath);
+        filesWritten.AddRange(CloudScaffold.Write(repositoryRoot, projectDirectory, name, major, gitDeployment));
 
-        PackagePlan plan = PackagePlan.Create(catalog, selected, referenced);
-        return await packageInstaller.InstallAsync(plan, projectPath, cmsVersion, cancellationToken);
+        if (catalog.Cloud.VerifiedMajors.Contains(major) is false)
+        {
+            reporter.Warning($"The Cloud scaffold wasn't verified for Umbraco {major}; compare it with a new Cloud project of that version.");
+        }
+
+        // Umbraco Cloud builds a Git deployment from the project .umbraco points at (an Artifact deployment is already built)
+        if (gitDeployment)
+        {
+            string dotUmbraco = Path.Combine(repositoryRoot, DotUmbracoFile.FileName);
+            AtomicFile.WriteAllBytes(dotUmbraco, Encoding.UTF8.GetBytes(DotUmbracoFile.Create(Path.GetRelativePath(repositoryRoot, projectDirectory), Path.GetFileName(projectPath))));
+            filesWritten.Add(dotUmbraco);
+        }
+
+        IReadOnlyList<string> rootFiles = GetRootFileNames(gitDeployment);
+        if (rootFiles.Count > 0)
+        {
+            SolutionFile.AddSolutionItems(Path.Combine(repositoryRoot, $"{name}.slnx"), rootFiles);
+        }
     }
 
     /// <summary>
     /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set, and pulls the configuration from Umbraco Cloud into its user
-    /// secrets when the CI/CD API key environment variable is set too, then restores and builds the project. The credentials are never saved.
+    /// secrets when the CI/CD API key environment variable is set too. The credentials are never saved. Call it before the build, which puts the
+    /// <c>UserSecretsId</c> in the assembly the site reads it from.
     /// </summary>
-    public async Task<CloudFinishOutcome> FinishAsync(string projectPath, bool noBuild, CancellationToken cancellationToken)
+    public async Task<CloudSetUpOutcome> SetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
     {
-        // Before the build, which puts the UserSecretsId in the assembly the site reads it from
-        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await SetUpUserSecretsAsync(projectPath, cancellationToken);
-        bool built = await packageInstaller.RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
-        return new CloudFinishOutcome(
-            built,
+        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await TrySetUpUserSecretsAsync(projectPath, cancellationToken);
+        return new CloudSetUpOutcome(
             failed ? "failed" : setUp is null || setUp.Configuration == "skipped" ? "not-configured" : setUp.Configuration,
             setUp?.Environment,
             setUp?.Id.UserSecretsId,
@@ -88,11 +92,6 @@ internal sealed class CloudReadiness(
             setUp?.Id.PreviousId);
     }
 
-
-    private static List<ProductCatalog.Product> GetOptionalProducts(ProductCatalog catalog, IReadOnlyDictionary<string, string> referenced)
-        => catalog.Products
-            .Where(product => product.Required is false && product.Packages.All(referenced.ContainsKey) is false)
-            .ToList();
     /// <summary>
     /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set to a project ID, copying the developer's own values when
     /// another ID is replaced, and pulls into the user secrets of that ID when the CI/CD API key environment variable is set too: the same steps as
@@ -100,7 +99,7 @@ internal sealed class CloudReadiness(
     /// A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration init</c> can set it up later.
     /// </summary>
     /// <returns>What was done, or <c>null</c> when the project ID variable isn't set or isn't a project ID, or the set-up failed (<c>Failed</c>).</returns>
-    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> SetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
+    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> TrySetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
     {
         string? projectId = environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable);
         if (string.IsNullOrWhiteSpace(projectId))
@@ -141,13 +140,12 @@ internal sealed class CloudReadiness(
 }
 
 /// <summary>
-/// What <see cref="CloudReadiness.FinishAsync"/> did.
+/// What <see cref="CloudReadiness.SetUpUserSecretsAsync"/> did.
 /// </summary>
-/// <param name="Built">Whether the project was built (not only restored).</param>
 /// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</param>
 /// <param name="ConfigurationEnvironment">The alias of the environment the configuration was pulled from (the API's default), when it was pulled and Umbraco Cloud says.</param>
 /// <param name="UserSecretsId">The project's <c>UserSecretsId</c> when it was set (or already was the project's), as written in the project file; <c>null</c> without a project ID.</param>
 /// <param name="CsprojUpdated">Whether the <c>UserSecretsId</c> was added to the project file or replaced in it.</param>
 /// <param name="CopiedValues">The number of the developer's own values copied from the user secrets of the replaced <c>UserSecretsId</c>.</param>
 /// <param name="PreviousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
-internal sealed record CloudFinishOutcome(bool Built, string Configuration, string? ConfigurationEnvironment, string? UserSecretsId, bool CsprojUpdated, int CopiedValues, string? PreviousUserSecretsId);
+internal sealed record CloudSetUpOutcome(string Configuration, string? ConfigurationEnvironment, string? UserSecretsId, bool CsprojUpdated, int CopiedValues, string? PreviousUserSecretsId);

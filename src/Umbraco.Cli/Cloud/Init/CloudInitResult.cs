@@ -11,7 +11,8 @@ namespace Umbraco.Cli.Cloud.Init;
 internal sealed record CloudInitResult
 {
     /// <summary>
-    /// Builds the result of either command from what the shared <see cref="CloudReadiness" /> steps did.
+    /// Builds the result of either command from what the shared <see cref="CloudReadiness" /> steps did: <c>setUp</c> is what
+    /// <see cref="CloudReadiness.SetUpUserSecretsAsync" /> did (<c>null</c> when it didn't run), and <c>built</c> whether the project was built (not only restored).
     /// </summary>
     public static CloudInitResult Create(
         bool created,
@@ -22,7 +23,8 @@ internal sealed record CloudInitResult
         UmbracoMajor major,
         DateTimeOffset now,
         IReadOnlyList<PackageOutcome> packages,
-        CloudFinishOutcome finish,
+        CloudSetUpOutcome? setUp,
+        bool built,
         IEnumerable<string> filesWritten)
         => new()
         {
@@ -35,12 +37,12 @@ internal sealed record CloudInitResult
             LifecyclePhase = CloudInitText.FormatPhase(major.GetPhase(now)),
             Packages = packages,
             FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-            Built = finish.Built,
-            Configuration = finish.Configuration,
-            ConfigurationEnvironment = finish.ConfigurationEnvironment,
-            UserSecretsId = finish.UserSecretsId,
-            CsprojUpdated = finish.CsprojUpdated,
-            CopiedValues = finish.CopiedValues,
+            Built = built,
+            Configuration = setUp?.Configuration ?? "not-configured",
+            ConfigurationEnvironment = setUp?.ConfigurationEnvironment,
+            UserSecretsId = setUp?.UserSecretsId,
+            CsprojUpdated = setUp?.CsprojUpdated ?? false,
+            CopiedValues = setUp?.CopiedValues ?? 0,
         };
 
     public required bool Created { get; init; }
