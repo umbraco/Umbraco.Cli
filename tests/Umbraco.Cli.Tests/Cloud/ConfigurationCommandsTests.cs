@@ -100,13 +100,80 @@ public class ConfigurationCommandsTests
         WriteSecrets(FixedId, """{ "A": "old-a", "B": "old-b", "Mine": "mine" }""");
         _handler.Respond(HttpStatusCode.OK, """{ "environmentVariables": [ { "name": "B", "value": "new-b" }, { "name": "C", "value": "new-c" } ] }""");
 
-        CliResult result = await RunAsync("cloud", "configuration", "pull");
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(ReadSecrets(), Is.EquivalentTo(new Dictionary<string, string> { ["B"] = "new-b", ["C"] = "new-c", ["Mine"] = "mine" }));
         CloudCredentialsFile credentials = ReadCredentials()!;
         Assert.That(credentials.PulledKeys, Is.EqualTo(new[] { "B", "C" }));
         Assert.That(credentials.ApiKey, Is.Null, "a pull never saves the key from the environment variable");
+        Assert.That(JsonNode.Parse(result.Stdout)!["removed"]!.AsArray().Select(name => name!.GetValue<string>()), Is.EqualTo(new[] { "A" }));
+    }
+
+    [Test]
+    public async Task Pull_RemovedStaleKeys_SaysSo()
+    {
+        StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, PulledKeys = ["A", "B"] });
+        WriteSecrets(FixedId, """{ "A": "old-a", "B": "old-b", "Mine": "mine" }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "environmentVariables": [ { "name": "B", "value": "new-b" } ] }""");
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
+        {
+            "Removed 1 value of the previous pull that Umbraco Cloud no longer has:",
+            "  - A",
+        }));
+    }
+
+    [Test]
+    public async Task Pull_NoConfiguration_SaysWhichValuesOfThePreviousPullWereRemoved()
+    {
+        StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, PulledKeys = ["A", "B"] });
+        WriteSecrets(FixedId, """{ "A": "old-a", "B": "old-b", "Mine": "mine" }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "environmentAlias": "development", "environmentVariables": [] }""");
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(ReadSecrets(), Is.EquivalentTo(new Dictionary<string, string> { ["Mine"] = "mine" }));
+        Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
+        {
+            $"Umbraco Cloud has no configuration for this project from the development environment, so no values were written to the user secrets of Site.csproj ({FixedId}).",
+            "Removed 2 values of the previous pull that Umbraco Cloud no longer has:",
+            "  - A",
+            "  - B",
+        }));
+    }
+
+    [Test]
+    public async Task Pull_StaleKeyInsideTheDevelopersArray_WarnsAndKeepsIt()
+    {
+        StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, PulledKeys = ["Umbraco:CMS:Hosting:0"] });
+        WriteSecrets(FixedId, """{ "Umbraco": { "CMS": { "Hosting": [ "a" ] } } }""");
+        _handler.Respond(HttpStatusCode.OK, """{ "environmentVariables": [ { "name": "B", "value": "new-b" } ] }""");
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Umbraco:CMS:Hosting:0"));
+        Assert.That(ReadSecrets(), Is.EquivalentTo(new Dictionary<string, string> { ["Umbraco:CMS:Hosting:0"] = "a", ["B"] = "new-b" }));
+        Assert.That(ReadCredentials()!.PulledKeys, Is.EqualTo(new[] { "B" }));
+    }
+
+    [Test]
+    public async Task Pull_SecretsFileCannotBeWritten_StillRecordsTheNewKeys()
+    {
+        // The pulled keys are recorded before secrets.json is written, so a later pull can always remove what this one wrote
+        StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, PulledKeys = ["A"] });
+        Directory.CreateDirectory(SecretsPath(FixedId));
+        _handler.Respond(HttpStatusCode.OK, """{ "environmentVariables": [ { "name": "B", "value": "new-b" } ] }""");
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.Not.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(ReadCredentials()!.PulledKeys, Is.EquivalentTo(new[] { "A", "B" }));
     }
 
     [Test]
@@ -652,7 +719,7 @@ public class ConfigurationCommandsTests
         CliResult result = await RunAsync("cloud", "configuration", "init");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("No Umbraco project was found.").And.Contain("Run the command in the directory of the Umbraco project."));
+        Assert.That(result.Stderr, Does.Contain("No Umbraco project was found.").And.Contain("Run the command in the directory of the Umbraco project, or point to its .csproj with --project."));
         Assert.That(_handler.Requests, Is.Empty);
         Assert.That(File.Exists(CredentialsPath()), Is.False);
     }
@@ -707,6 +774,111 @@ public class ConfigurationCommandsTests
         Assert.That(result.Stderr, Does.Contain(Path.Combine("src", "Web", "Web.csproj")).And.Contain(Path.Combine("src", "Core", "Core.csproj")));
         Assert.That(result.Stderr, Does.Contain("Run the command in the directory of the Umbraco project."));
         Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Init_AfterCloudInitWithoutAGitRepository_SetsUpTheProjectBelow()
+    {
+        // 'umbraco cloud init' puts the project in src/{Name} and doesn't create a git repository
+        File.Delete(Csproj);
+        string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(web)!);
+        File.WriteAllText(web, CsprojText(null));
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(web));
+        Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
+    }
+
+    [TestCase("src/Web")]
+    [TestCase("src/Web/Web.csproj")]
+    public async Task Init_ProjectOption_SetsUpThatProject(string project)
+    {
+        string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(web)!);
+        File.WriteAllText(web, CsprojText(null));
+        WriteCsproj(null);
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--project", project, "--no-pull", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(web));
+        Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
+        Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(null)), "the project of the current directory is left alone");
+        _prompter.VerifyNoOtherCalls();
+    }
+
+    [Test]
+    public async Task Init_ProjectOptionDoesNotExist_IsUsageErrorWithoutAskingUmbracoCloud()
+    {
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--project", "nope");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("'nope' does not exist."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task Init_Interactive_ProjectFoundOutsideTheCurrentDirectory_AsksToConfirmIt()
+    {
+        File.Delete(Csproj);
+        string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(web)!);
+        File.WriteAllText(web, CsprojText(null));
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _prompter.Setup(x => x.ConfirmAsync($"Set the UserSecretsId on {Path.Combine("src", "Web", "Web.csproj")}?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
+        _prompter.Verify(x => x.ConfirmAsync(It.IsAny<string>(), true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Init_Interactive_ConfirmationDeclined_SetsUpNothing()
+    {
+        File.Delete(Csproj);
+        string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(web)!);
+        File.WriteAllText(web, CsprojText(null));
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _prompter.Setup(x => x.ConfirmAsync(It.IsAny<string>(), true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--project"));
+        Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(null)));
+        Assert.That(_handler.Requests, Is.Empty);
+        Assert.That(File.Exists(CredentialsPath()), Is.False);
+    }
+
+    [Test]
+    public async Task Init_NonInteractive_ProjectFoundOutsideTheCurrentDirectory_TakesItWithoutAsking()
+    {
+        File.Delete(Csproj);
+        string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
+        Directory.CreateDirectory(Path.GetDirectoryName(web)!);
+        File.WriteAllText(web, CsprojText(null));
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _handler.Respond(HttpStatusCode.OK, NoDeployments);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "--non-interactive");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
+        _prompter.VerifyNoOtherCalls();
     }
 
     [Test]
@@ -821,6 +993,23 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
+    public async Task Init_RunAgain_SaysWhichValuesOfThePreviousPullWereRemoved()
+    {
+        StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, ApiKey = "key-1", PulledKeys = ["A"] });
+        WriteSecrets(FixedId, """{ "A": "old-a" }""");
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "init");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
+        {
+            "  Removed 1 value of the previous pull that Umbraco Cloud no longer has:",
+            "    - A",
+        }));
+    }
+
+    [Test]
     public async Task Json_NeverContainsValuesOrKey()
     {
         WriteCsproj(null);
@@ -834,9 +1023,9 @@ public class ConfigurationCommandsTests
         Assert.That(pull.ExitCode, Is.EqualTo(ExitCodes.Success), pull.ToString());
         Assert.That(JsonNode.Parse(init.Stdout)!.AsObject().Select(property => property.Key), Is.EquivalentTo(new[]
         {
-            "project", "projectId", "userSecretsId", "secretsFile", "credentialsFile", "csprojUpdated", "copiedValues", "configuration", "environment", "names",
+            "project", "projectId", "userSecretsId", "secretsFile", "credentialsFile", "csprojUpdated", "copiedValues", "configuration", "environment", "names", "removed",
         }));
-        Assert.That(JsonNode.Parse(pull.Stdout)!.AsObject().Select(property => property.Key), Is.EquivalentTo(new[] { "project", "userSecretsId", "secretsFile", "environment", "names" }));
+        Assert.That(JsonNode.Parse(pull.Stdout)!.AsObject().Select(property => property.Key), Is.EquivalentTo(new[] { "project", "userSecretsId", "secretsFile", "environment", "names", "removed" }));
         Assert.That(init.ToString() + pull, Does.Not.Contain("s3cr3t"));
     }
 

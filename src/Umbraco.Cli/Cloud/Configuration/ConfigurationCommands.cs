@@ -14,19 +14,25 @@ internal static class ConfigurationCommands
         {
             Description = $"The Umbraco Cloud project ID, from the Umbraco Cloud Portal (Configuration > CI/CD Flow) [env: {CloudCredentialsResolver.ProjectIdVariable}] (asked for when not given).",
         };
+        var project = new Option<string>("--project")
+        {
+            Description = "The Umbraco project to set up: its project file, or a directory containing it (default: the one found from the current directory, which you're asked to confirm when it's in another directory).",
+        };
         var noPull = new Option<bool>("--no-pull") { Description = "Only set the UserSecretsId and save the CI/CD API key; don't pull the configuration." };
-        var nonInteractive = new Option<bool>("--non-interactive") { Description = "Never prompt; fail when the project ID or CI/CD API key is missing." };
+        var nonInteractive = new Option<bool>("--non-interactive") { Description = "Never prompt; fail when the project ID or CI/CD API key is missing, and take the project found without asking." };
 
         var init = new Command(
             "init",
             $"Set up the Umbraco project for local development with an Umbraco Cloud project: set its UserSecretsId to umbraco-cloud-{{project ID}} (commit that), save the CI/CD API key in the CLI's credentials file in your user profile, so the commands run in the repository use them, then pull the configuration into the project's .NET user secrets. The CI/CD API key is read from the {CloudCredentialsResolver.ApiKeyVariable} environment variable, or asked for without echoing it.")
         {
             initProjectId,
+            project,
             noPull,
             nonInteractive,
         };
         init.SetAction((parseResult, cancellationToken) => services().GetRequiredService<ConfigurationInitCommandHandler>().HandleAsync(
             parseResult.GetValue(initProjectId),
+            parseResult.GetValue(project),
             parseResult.GetValue(noPull),
             parseResult.GetValue(nonInteractive),
             cancellationToken));

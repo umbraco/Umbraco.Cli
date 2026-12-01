@@ -86,11 +86,11 @@ internal sealed class CloudReadiness(
     public async Task<CloudFinishOutcome> FinishAsync(string projectPath, bool noBuild, CancellationToken cancellationToken)
     {
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
-        LocalConfigurationPuller.SetUpResult? setUp = await SetUpUserSecretsAsync(projectPath, cancellationToken);
+        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await SetUpUserSecretsAsync(projectPath, cancellationToken);
         bool built = await RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
         return new CloudFinishOutcome(
             built,
-            setUp is null || setUp.Configuration == "skipped" ? "not-configured" : setUp.Configuration,
+            failed ? "failed" : setUp is null || setUp.Configuration == "skipped" ? "not-configured" : setUp.Configuration,
             setUp?.Environment,
             setUp?.Id.UserSecretsId,
             setUp?.Id.Changed ?? false,
@@ -195,15 +195,15 @@ internal sealed class CloudReadiness(
     /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set to a project ID, copying the developer's own values when
     /// another ID is replaced, and pulls into the user secrets of that ID when the CI/CD API key environment variable is set too: the same steps as
     /// <c>umbraco cloud configuration init</c>, except that the project ID and key are only read from the process environment here (see ADR 0009), and never saved.
+    /// A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration init</c> can set it up later.
     /// </summary>
-    /// <returns>What was done, or <c>null</c> when the project ID variable isn't set or isn't a project ID.</returns>
-    /// <exception cref="UsageException">The project file isn't valid XML, or is a symbolic link.</exception>
-    private async Task<LocalConfigurationPuller.SetUpResult?> SetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
+    /// <returns>What was done, or <c>null</c> when the project ID variable isn't set or isn't a project ID, or the set-up failed (<c>Failed</c>).</returns>
+    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> SetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
     {
         string? projectId = environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable);
         if (string.IsNullOrWhiteSpace(projectId))
         {
-            return null;
+            return (null, false);
         }
 
         try
@@ -213,17 +213,28 @@ internal sealed class CloudReadiness(
         catch (UsageException exception)
         {
             reporter.Warning($"{CloudCredentialsResolver.ProjectIdVariable}: {exception.Message} The UserSecretsId wasn't set and the configuration wasn't pulled.", exception.Hint);
-            return null;
+            return (null, false);
         }
 
         string? apiKey = environment.GetVariable(CloudCredentialsResolver.ApiKeyVariable);
-        return await configurationPuller.SetUpAsync(
-            projectId,
-            string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim(),
-            projectPath,
-            saveApiKey: false,
-            pull: true,
-            cancellationToken);
+        try
+        {
+            return (await configurationPuller.SetUpAsync(
+                projectId,
+                string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim(),
+                projectPath,
+                saveApiKey: false,
+                pull: true,
+                cancellationToken), false);
+        }
+        catch (Exception exception) when (exception is CliException or IOException or UnauthorizedAccessException)
+        {
+            // An invalid or symbolically linked project file, or one that can't be written (the messages name the file, never its content)
+            reporter.Warning(
+                $"The UserSecretsId wasn't set and the configuration wasn't pulled: {exception.Message}",
+                "Fix it, then run 'umbraco cloud configuration init' in the project's directory.");
+            return (null, true);
+        }
     }
 }
 

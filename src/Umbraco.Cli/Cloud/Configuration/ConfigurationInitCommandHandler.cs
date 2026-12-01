@@ -3,6 +3,7 @@ using System.Xml;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Projects;
+using Umbraco.Cli.Deploy.ProjectDetection;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.UserSecrets;
@@ -42,15 +43,18 @@ internal sealed class ConfigurationInitCommandHandler
     }
 
     /// <param name="projectId">The <c>--project-id</c> option.</param>
+    /// <param name="project">The <c>--project</c> option: the project file, or a directory containing it.</param>
     /// <param name="noPull">Whether to only save the credentials (<c>--no-pull</c>).</param>
     /// <param name="nonInteractive">Whether to never prompt (<c>--non-interactive</c>).</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public async Task<int> HandleAsync(string? projectId, bool noPull, bool nonInteractive, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(string? projectId, string? project, bool noPull, bool nonInteractive, CancellationToken cancellationToken)
     {
         bool interactive = nonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
 
-        // Found before asking for anything, as there's nothing to set up without it
-        string csprojPath = FindWebProject();
+        // Found before asking for anything else, as there's nothing to set up without it
+        string csprojPath = project is null
+            ? await FindWebProjectAsync(interactive, cancellationToken)
+            : ProjectLocator.Locate(project, _environment.CurrentDirectory, noProjectHint: "Point --project at the Umbraco project's .csproj, or a directory containing it.");
         string resolvedProjectId = ProjectIds.Normalize(await ResolveProjectIdAsync(projectId, csprojPath, interactive, cancellationToken));
         var credentials = new CloudCredentials(resolvedProjectId, await ResolveApiKeyAsync(resolvedProjectId, interactive, cancellationToken));
 
@@ -72,6 +76,7 @@ internal sealed class ConfigurationInitCommandHandler
             Configuration = setUp.Configuration,
             Environment = setUp.Environment,
             Names = setUp.Names,
+            Removed = setUp.Removed,
         };
         _output.Write(result, CliJsonContext.Default.ConfigurationInitResult, _ => FormatText(result, setUp.Id.PreviousId, _environment.CurrentDirectory));
         return ExitCodes.Success;
@@ -134,12 +139,31 @@ internal sealed class ConfigurationInitCommandHandler
     }
 
     /// <summary>
-    /// Finds the project file to set the <c>UserSecretsId</c> on (see <see cref="WebProjectLocator.FindProjectToSetUp" />).
+    /// Finds the project file to set the <c>UserSecretsId</c> on (see <see cref="WebProjectLocator.FindProjectToSetUp" />). One in another directory than the current
+    /// one (found through a <c>.umbraco</c> file or the search below) is confirmed first when the command is interactive, as the command edits it.
     /// </summary>
-    /// <exception cref="UsageException">There's none, there are several, or the one found is outside the repository.</exception>
-    private string FindWebProject()
-        => WebProjectLocator.FindProjectToSetUp(_environment.CurrentDirectory)
-            ?? throw new UsageException("No Umbraco project was found.", "Run the command in the directory of the Umbraco project.");
+    /// <exception cref="UsageException">There's none, there are several, the one found is outside the repository, or it wasn't confirmed.</exception>
+    private async Task<string> FindWebProjectAsync(bool interactive, CancellationToken cancellationToken)
+    {
+        string currentDirectory = _environment.CurrentDirectory;
+        string csprojPath = WebProjectLocator.FindProjectToSetUp(currentDirectory)
+            ?? throw new UsageException("No Umbraco project was found.", "Run the command in the directory of the Umbraco project, or point to its .csproj with --project.");
+
+        if (interactive
+            && IsCurrentDirectory(Path.GetDirectoryName(csprojPath)!, currentDirectory) is false
+            && await _prompter.ConfirmAsync($"Set the UserSecretsId on {Path.GetRelativePath(currentDirectory, csprojPath)}?", true, cancellationToken) is false)
+        {
+            throw new UsageException("No project was set up.", "Run the command in the directory of the Umbraco project, or point to its .csproj with --project.");
+        }
+
+        return csprojPath;
+    }
+
+    private static bool IsCurrentDirectory(string directory, string currentDirectory)
+        => string.Equals(
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory)),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     /// <summary>
     /// Describes where pulled values came from, for example <c> from the development environment</c> (empty when Umbraco Cloud doesn't say).
@@ -169,6 +193,20 @@ internal sealed class ConfigurationInitCommandHandler
         }
     }
 
+    /// <summary>
+    /// Lists the keys of the previous pull that were removed, when there are any.
+    /// </summary>
+    internal static void AppendRemoved(StringBuilder text, IReadOnlyList<string> removed, string indent)
+    {
+        if (removed.Count == 0)
+        {
+            return;
+        }
+
+        text.AppendLine($"{indent}Removed {removed.Count} value{(removed.Count == 1 ? string.Empty : "s")} of the previous pull that Umbraco Cloud no longer has:");
+        AppendNames(text, removed, indent + "  ");
+    }
+
     private static string FormatText(ConfigurationInitResult result, string? previousId, string currentDirectory)
     {
         var text = new StringBuilder();
@@ -195,6 +233,8 @@ internal sealed class ConfigurationInitCommandHandler
                 AppendNames(text, result.Names, "    ");
                 text.AppendLine($"  {ReadInDevelopment}");
             }
+
+            AppendRemoved(text, result.Removed, "  ");
         }
         else
         {

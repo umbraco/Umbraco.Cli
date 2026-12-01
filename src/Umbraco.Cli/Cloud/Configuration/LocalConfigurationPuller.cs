@@ -70,6 +70,7 @@ internal sealed class LocalConfigurationPuller
             SecretsFile = pulled.SecretsFile,
             Environment = pulled.Environment,
             Names = pulled.Names,
+            Removed = pulled.Removed,
         };
     }
 
@@ -80,7 +81,7 @@ internal sealed class LocalConfigurationPuller
     /// <param name="previousId">The replaced <c>UserSecretsId</c>, as written in the project file, or <c>null</c> when there was none.</param>
     /// <param name="newId">The new <c>UserSecretsId</c>.</param>
     /// <returns>The number of values copied.</returns>
-    /// <exception cref="CliException">The new store can't be read.</exception>
+    /// <remarks>A store that can't be read or written only warns: no values are copied.</remarks>
     public int CopyOwnValues(string? previousId, string newId)
     {
         if (previousId is null)
@@ -130,24 +131,33 @@ internal sealed class LocalConfigurationPuller
         }
 
         string newPath = UserSecretsPath.For(newId, _environment);
-        UserSecretsFile secrets = LoadSecrets(newPath);
-        IReadOnlyDictionary<string, string> existing = secrets.Flatten();
-        int copied = 0;
-        foreach ((string key, string value) in oldValues)
+        try
         {
-            if (excluded.Contains(key) is false && existing.ContainsKey(key) is false)
+            UserSecretsFile secrets = LoadSecrets(newPath);
+            IReadOnlyDictionary<string, string> existing = secrets.Flatten();
+            int copied = 0;
+            foreach ((string key, string value) in oldValues)
             {
-                secrets.Set(key, value);
-                copied++;
+                if (excluded.Contains(key) is false && existing.ContainsKey(key) is false)
+                {
+                    secrets.Set(key, value);
+                    copied++;
+                }
             }
-        }
 
-        if (copied > 0)
+            if (copied > 0)
+            {
+                secrets.Save(newPath);
+            }
+
+            return copied;
+        }
+        catch (Exception exception) when (exception is CliException or IOException or UnauthorizedAccessException)
         {
-            secrets.Save(newPath);
+            // Like an old store that can't be read: the UserSecretsId is set all the same, and the values can be copied by hand
+            _reporter.Warning($"The user secrets file {newPath} can't be read or written, so no values were copied into it from the user secrets of '{previousId}'.", "Fix or delete it, then run 'umbraco cloud configuration init' again.");
+            return 0;
         }
-
-        return copied;
     }
 
     /// <summary>
@@ -199,19 +209,19 @@ internal sealed class LocalConfigurationPuller
 
         if (pull is false || apiKey is null)
         {
-            return new SetUpResult(id, copied, "skipped", null, []);
+            return new SetUpResult(id, copied, "skipped", null, [], []);
         }
 
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
             Pulled pulled = await PullIntoAsync(new CloudCredentials(projectId, apiKey), environmentAlias: null, id.UserSecretsId, cancellationToken);
-            return new SetUpResult(id, copied, "pulled", pulled.Environment, pulled.Names);
+            return new SetUpResult(id, copied, "pulled", pulled.Environment, pulled.Names, pulled.Removed);
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
         {
             WarnPullFailed(exception);
-            return new SetUpResult(id, copied, "failed", null, []);
+            return new SetUpResult(id, copied, "failed", null, [], []);
         }
     }
 
@@ -235,9 +245,21 @@ internal sealed class LocalConfigurationPuller
         string secretsPath = UserSecretsPath.For(userSecretsId, _environment);
         UserSecretsFile secrets = LoadSecrets(secretsPath);
 
+        var removed = new List<string>();
         foreach (string stale in saved.PulledKeys.Where(key => values.ContainsKey(key) is false))
         {
-            secrets.Remove(stale);
+            try
+            {
+                if (secrets.Remove(stale))
+                {
+                    removed.Add(stale);
+                }
+            }
+            catch (CliException)
+            {
+                // The developer has made it part of an array of their own, which the CLI doesn't edit; it isn't worth failing the pull for
+                _reporter.Warning($"The user secret '{stale}' of the previous pull is now an array element in {secretsPath}, so it was left there.", "Remove it from secrets.json yourself if it isn't needed.");
+            }
         }
 
         foreach ((string key, string value) in values)
@@ -246,9 +268,13 @@ internal sealed class LocalConfigurationPuller
         }
 
         List<string> names = values.Keys.Order(StringComparer.Ordinal).ToList();
+
+        // Record the new keys before writing them, so that if a write fails, a later pull can still remove every key this one wrote
+        CloudCredentialsFile pulled = saved with { ProjectId = credentials.ProjectId };
+        store.Write(pulled with { PulledKeys = [.. saved.PulledKeys.Union(names, StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)] });
         secrets.Save(secretsPath);
-        store.Write(saved with { ProjectId = credentials.ProjectId, PulledKeys = names });
-        return new Pulled(secretsPath, environment, names);
+        store.Write(pulled with { PulledKeys = names });
+        return new Pulled(secretsPath, environment, names, [.. removed.Order(StringComparer.Ordinal)]);
     }
 
     /// <exception cref="CliException">The file can't be read or isn't valid JSON (the message names the file, never its content).</exception>
@@ -310,12 +336,14 @@ internal sealed class LocalConfigurationPuller
     /// <param name="SecretsFile">The path of the <c>secrets.json</c> written.</param>
     /// <param name="Environment">The alias of the environment the configuration was pulled from, when Umbraco Cloud says.</param>
     /// <param name="Names">The configuration keys pulled, in ordinal order.</param>
-    private sealed record Pulled(string SecretsFile, string? Environment, IReadOnlyList<string> Names);
+    /// <param name="Removed">The configuration keys of the previous pull that were removed, as Umbraco Cloud no longer has them, in ordinal order.</param>
+    private sealed record Pulled(string SecretsFile, string? Environment, IReadOnlyList<string> Names, IReadOnlyList<string> Removed);
 
     /// <param name="Id">What happened to the project file's <c>UserSecretsId</c>.</param>
     /// <param name="CopiedValues">The number of the developer's own values copied from the user secrets of the replaced ID.</param>
     /// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>skipped</c>.</param>
     /// <param name="Environment">The alias of the environment the configuration was pulled from, when it was pulled and Umbraco Cloud says.</param>
     /// <param name="Names">The configuration keys pulled.</param>
-    internal sealed record SetUpResult(CsprojUserSecretsId.EnsureResult Id, int CopiedValues, string Configuration, string? Environment, IReadOnlyList<string> Names);
+    /// <param name="Removed">The configuration keys of the previous pull that were removed.</param>
+    internal sealed record SetUpResult(CsprojUserSecretsId.EnsureResult Id, int CopiedValues, string Configuration, string? Environment, IReadOnlyList<string> Names, IReadOnlyList<string> Removed);
 }

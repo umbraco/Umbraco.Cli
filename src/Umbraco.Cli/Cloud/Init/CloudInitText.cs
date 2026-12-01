@@ -73,8 +73,9 @@ internal static class CloudInitText
             text.AppendLine("     Or save the key for this repository and pull with:");
             text.AppendLine("       umbraco cloud configuration init");
         }
-        else if (result.Configuration == "not-configured")
+        else if (result.Configuration != "pulled" && result.UserSecretsId is null)
         {
+            // No project ID, or setting the UserSecretsId failed (with a warning)
             text.AppendLine($"  {step++}. Set the project's UserSecretsId, save its CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
             text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run in the project's directory:");
             text.AppendLine("       umbraco cloud configuration init");

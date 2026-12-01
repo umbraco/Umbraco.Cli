@@ -39,13 +39,16 @@ internal sealed class ConfigurationPullCommandHandler
         var text = new StringBuilder();
         if (result.Names.Count == 0)
         {
-            text.Append($"Umbraco Cloud has no configuration for this project{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)}, so no values were written to {userSecrets}.");
-            return text.ToString();
+            text.AppendLine($"Umbraco Cloud has no configuration for this project{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)}, so no values were written to {userSecrets}.");
+        }
+        else
+        {
+            text.AppendLine($"{ConfigurationInitCommandHandler.DescribeWritten(result.Names.Count, result.Environment)} to {userSecrets}:");
+            ConfigurationInitCommandHandler.AppendNames(text, result.Names, "  ");
+            text.AppendLine($"  {ConfigurationInitCommandHandler.ReadInDevelopment}");
         }
 
-        text.AppendLine($"{ConfigurationInitCommandHandler.DescribeWritten(result.Names.Count, result.Environment)} to {userSecrets}:");
-        ConfigurationInitCommandHandler.AppendNames(text, result.Names, "  ");
-        text.Append($"  {ConfigurationInitCommandHandler.ReadInDevelopment}");
-        return text.ToString();
+        ConfigurationInitCommandHandler.AppendRemoved(text, result.Removed, string.Empty);
+        return text.ToString().TrimEnd();
     }
 }

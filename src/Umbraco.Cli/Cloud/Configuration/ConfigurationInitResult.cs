@@ -52,4 +52,9 @@ internal sealed record ConfigurationInitResult
     /// Gets the configuration keys of the pulled values (empty when they weren't pulled).
     /// </summary>
     public required IReadOnlyList<string> Names { get; init; }
+
+    /// <summary>
+    /// Gets the configuration keys of the previous pull that were removed from the user secrets, as Umbraco Cloud no longer has them (empty when the configuration wasn't pulled).
+    /// </summary>
+    public required IReadOnlyList<string> Removed { get; init; }
 }

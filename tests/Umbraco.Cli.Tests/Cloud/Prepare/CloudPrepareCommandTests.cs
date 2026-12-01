@@ -336,17 +336,58 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task CloudPrepare_InvalidCsproj_IsUsageErrorNamingTheFile()
+    public async Task CloudPrepare_InvalidCsproj_WarnsNamingTheFileAndStillRestores()
     {
+        // Setting up the user secrets is the last step: the project is prepared without it, as it was before a failed pull
         string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
         File.WriteAllText(project, "<Project><PropertyGroup>s3cr3t</Project>");
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
 
-        CliResult result = await RunAsync("cloud", "prepare", "--no-build", "--verbose");
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build", "--verbose", "-o", "json");
 
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain(project));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
+        Assert.That(_commands.Any(command => command[0] == "restore"), Is.True);
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("failed"));
+        Assert.That(json["userSecretsId"], Is.Null);
+    }
+
+    [Test]
+    public async Task CloudPrepare_SetUpFails_NextStepIsConfigurationInit()
+    {
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        File.WriteAllText(project, "<Project><PropertyGroup></Project>");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init").And.Not.Contain("umbraco cloud configuration pull"));
+    }
+
+    [Test]
+    public async Task CloudPrepare_UserSecretsOfTheNewIdCorrupt_WarnsAndStillRestores()
+    {
+        string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        File.WriteAllText(project, ProjectFile.Replace("<PropertyGroup>\n", "<PropertyGroup>\n    <UserSecretsId>5d2c1b0a-random</UserSecretsId>\n", StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.GetDirectoryName(SecretsPath("5d2c1b0a-random"))!);
+        File.WriteAllText(SecretsPath("5d2c1b0a-random"), """{ "Mine": "mine" }""");
+        Directory.CreateDirectory(Path.GetDirectoryName(SecretsPath(FixedId))!);
+        File.WriteAllText(SecretsPath(FixedId), """{ "Mine": s3cr3t""");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain(SecretsPath(FixedId)));
+        Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
+        Assert.That(_commands.Any(command => command[0] == "restore"), Is.True);
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.True);
+        Assert.That(json["copiedValues"]!.GetValue<int>(), Is.Zero);
+        Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo(FixedId));
     }
 
     [Test]
