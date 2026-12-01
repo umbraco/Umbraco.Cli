@@ -97,7 +97,7 @@ internal sealed class CloudPrepareCommandHandler
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken);
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = NewResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
+        var result = NewResult.Create(created: false, cloud: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
         _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, _environment.CurrentDirectory, setUp.PreviousUserSecretsId, dotUmbracoLeftUnchanged));
         return ExitCodes.Success;

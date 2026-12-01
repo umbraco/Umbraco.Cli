@@ -6,9 +6,15 @@ namespace Umbraco.Cli.New;
 internal sealed record NewSettings
 {
     /// <summary>
-    /// Gets <c>artifact</c> (published output, the default) or <c>git</c> (source code): how the Umbraco project is deployed to Umbraco Cloud.
+    /// Gets whether the Umbraco project is for Umbraco Cloud (<c>--cloud</c>), or <c>null</c> when not given.
     /// </summary>
-    public string DeploymentType { get; init; } = "artifact";
+    public bool? Cloud { get; init; }
+
+    /// <summary>
+    /// Gets <c>artifact</c> (published output) or <c>git</c> (source code): how the Umbraco project is deployed to Umbraco Cloud, or <c>null</c> when not given
+    /// (Umbraco Cloud projects then use <c>artifact</c>).
+    /// </summary>
+    public string? DeploymentType { get; init; }
 
     public bool IsGitDeployment => DeploymentType == "git";
 

@@ -6,16 +6,19 @@ namespace Umbraco.Cli.New;
 
 /// <summary>
 /// The result of <c>umbraco new</c> and <c>umbraco cloud prepare</c>, as written with <c>--output json</c> (a public contract: don't rename properties).
+/// The Umbraco Cloud properties are <see langword="null" /> (left out of the JSON) for a project that isn't for Umbraco Cloud.
 /// </summary>
 internal sealed record NewResult
 {
     /// <summary>
-    /// Builds the result of either command from what the shared <see cref="CloudReadiness" /> steps did: <c>setUp</c> is what
-    /// <see cref="CloudReadiness.SetUpUserSecretsAsync" /> did (<c>null</c> when it didn't run), and <c>built</c> whether the project was built (not only restored).
+    /// Builds the result of either command from what the shared <see cref="CloudReadiness" /> steps did: <c>cloud</c> whether the project is for Umbraco Cloud,
+    /// <c>setUp</c> what <see cref="CloudReadiness.SetUpUserSecretsAsync" /> did (<c>null</c> when it didn't run), and <c>built</c> whether the project was built
+    /// (not only restored).
     /// </summary>
     public static NewResult Create(
         bool created,
-        string deploymentType,
+        bool cloud,
+        string? deploymentType,
         string repositoryRoot,
         string projectPath,
         NuGetVersion cmsVersion,
@@ -28,7 +31,8 @@ internal sealed record NewResult
         => new()
         {
             Created = created,
-            DeploymentType = deploymentType,
+            Cloud = cloud,
+            DeploymentType = cloud ? deploymentType : null,
             RepositoryRoot = repositoryRoot,
             ProjectPath = projectPath,
             CmsVersion = cmsVersion.ToNormalizedString(),
@@ -37,19 +41,24 @@ internal sealed record NewResult
             Packages = packages,
             FilesWritten = filesWritten.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Built = built,
-            Configuration = setUp?.Configuration ?? "not-configured",
-            ConfigurationEnvironment = setUp?.ConfigurationEnvironment,
-            UserSecretsId = setUp?.UserSecretsId,
-            CsprojUpdated = setUp?.CsprojUpdated ?? false,
-            CopiedValues = setUp?.CopiedValues ?? 0,
+            Configuration = cloud ? setUp?.Configuration ?? "not-configured" : null,
+            ConfigurationEnvironment = cloud ? setUp?.ConfigurationEnvironment : null,
+            UserSecretsId = cloud ? setUp?.UserSecretsId : null,
+            CsprojUpdated = cloud ? setUp?.CsprojUpdated ?? false : null,
+            CopiedValues = cloud ? setUp?.CopiedValues ?? 0 : null,
         };
 
     public required bool Created { get; init; }
 
     /// <summary>
-    /// Gets <c>artifact</c> or <c>git</c>.
+    /// Gets a value indicating whether the Umbraco project is for Umbraco Cloud.
     /// </summary>
-    public required string DeploymentType { get; init; }
+    public required bool Cloud { get; init; }
+
+    /// <summary>
+    /// Gets <c>artifact</c> or <c>git</c>, or <see langword="null" /> without Umbraco Cloud.
+    /// </summary>
+    public string? DeploymentType { get; init; }
 
     public required string RepositoryRoot { get; init; }
 
@@ -75,9 +84,9 @@ internal sealed record NewResult
 
     /// <summary>
     /// Gets whether the configuration was pulled from Umbraco Cloud into the user secrets: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
-    /// (the project ID or CI/CD API key environment variable isn't set, or the project ID isn't one).
+    /// (the project ID or CI/CD API key environment variable isn't set, or the project ID isn't one); <see langword="null" /> without Umbraco Cloud.
     /// </summary>
-    public required string Configuration { get; init; }
+    public string? Configuration { get; init; }
 
     /// <summary>
     /// Gets the alias of the environment the configuration was pulled from (the API's default), or <see langword="null" /> when it wasn't pulled or Umbraco Cloud doesn't say.
@@ -86,17 +95,18 @@ internal sealed record NewResult
 
     /// <summary>
     /// Gets the project's <c>UserSecretsId</c> (<c>umbraco-cloud-{projectId}</c>, as written in the project file), or <see langword="null" /> when it wasn't set
-    /// because the project ID environment variable isn't set to a project ID.
+    /// because the project ID environment variable isn't set to a project ID, or without Umbraco Cloud.
     /// </summary>
     public string? UserSecretsId { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the <c>UserSecretsId</c> was added to the project file or replaced in it (the change should be committed).
+    /// Gets a value indicating whether the <c>UserSecretsId</c> was added to the project file or replaced in it (the change should be committed);
+    /// <see langword="null" /> without Umbraco Cloud.
     /// </summary>
-    public required bool CsprojUpdated { get; init; }
+    public bool? CsprojUpdated { get; init; }
 
     /// <summary>
-    /// Gets the number of the developer's own values copied from the user secrets of the <c>UserSecretsId</c> that was replaced.
+    /// Gets the number of the developer's own values copied from the user secrets of the <c>UserSecretsId</c> that was replaced; <see langword="null" /> without Umbraco Cloud.
     /// </summary>
-    public required int CopiedValues { get; init; }
+    public int? CopiedValues { get; init; }
 }

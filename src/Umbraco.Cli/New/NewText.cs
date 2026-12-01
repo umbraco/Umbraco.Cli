@@ -51,7 +51,7 @@ internal static class NewText
             text.AppendLine($"  Wrote {file}");
         }
 
-        if (result.CsprojUpdated)
+        if (result.CsprojUpdated is true)
         {
             text.AppendLine($"  Set UserSecretsId in {Path.GetRelativePath(currentDirectory, result.ProjectPath)}. Commit it, so your team uses the same user secrets.");
         }
@@ -71,6 +71,41 @@ internal static class NewText
         text.AppendLine();
         text.AppendLine("Next steps:");
         int step = 1;
+        if (result.Cloud)
+        {
+            step = AppendConfigurationStep(text, result, step);
+        }
+
+        List<string> productSteps = products.SelectMany(product => product.NextSteps).ToList();
+        if (productSteps.Count == 0)
+        {
+            productSteps.Add(RunLocallyStep);
+        }
+
+        foreach (string productStep in productSteps)
+        {
+            string[] lines = productStep.Replace("{projectPath}", result.ProjectPath, StringComparison.Ordinal).Split('\n');
+            text.AppendLine($"  {step++}. {lines[0]}");
+            foreach (string command in lines.Skip(1))
+            {
+                text.AppendLine($"       {command}");
+            }
+        }
+
+        if (result.Cloud)
+        {
+            AppendDeployStep(text, result, step);
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
+    /// <summary>
+    /// Appends the step that sets up the configuration from Umbraco Cloud, when it is still needed.
+    /// </summary>
+    /// <returns>The number of the next step.</returns>
+    private static int AppendConfigurationStep(StringBuilder text, NewResult result, int step)
+    {
         if (result.Configuration == "not-configured" && result.UserSecretsId is not null)
         {
             // The UserSecretsId is set, only the CI/CD API key was missing
@@ -93,22 +128,11 @@ internal static class NewText
             text.AppendLine("       umbraco cloud configuration pull");
         }
 
-        List<string> productSteps = products.SelectMany(product => product.NextSteps).ToList();
-        if (productSteps.Count == 0)
-        {
-            productSteps.Add(RunLocallyStep);
-        }
+        return step;
+    }
 
-        foreach (string productStep in productSteps)
-        {
-            string[] lines = productStep.Replace("{projectPath}", result.ProjectPath, StringComparison.Ordinal).Split('\n');
-            text.AppendLine($"  {step++}. {lines[0]}");
-            foreach (string command in lines.Skip(1))
-            {
-                text.AppendLine($"       {command}");
-            }
-        }
-
+    private static void AppendDeployStep(StringBuilder text, NewResult result, int step)
+    {
         if (result.DeploymentType == "git")
         {
             text.AppendLine($"  {step}. Deploy the source code to Umbraco Cloud (a Git deployment, which needs a git work tree):");
@@ -120,8 +144,6 @@ internal static class NewText
             text.AppendLine($"       dotnet publish \"{result.ProjectPath}\" --configuration Release --output publish");
             text.AppendLine("       umbraco cloud deployments deploy --path publish --environment <alias>");
         }
-
-        return text.ToString().TrimEnd();
     }
 
     private static string FormatHeadline(NewResult result, bool dotUmbracoLeftUnchanged)
@@ -129,7 +151,7 @@ internal static class NewText
         string project = $"{result.ProjectPath} (Umbraco {result.CmsVersion})";
         if (result.Created)
         {
-            return $"Created the Umbraco project {project} for Umbraco Cloud.";
+            return result.Cloud ? $"Created the Umbraco project {project} for Umbraco Cloud." : $"Created the Umbraco project {project}.";
         }
 
         // "Already prepared" only when nothing was missing: a skipped package or a .umbraco file pointing elsewhere is still missing after this run
@@ -138,7 +160,7 @@ internal static class NewText
             return $"Partly prepared {project} for Umbraco Cloud: see the warnings.";
         }
 
-        return result.FilesWritten.Count == 0 && result.CsprojUpdated is false && result.Packages.All(package => package.Action == "referenced")
+        return result.FilesWritten.Count == 0 && result.CsprojUpdated is not true && result.Packages.All(package => package.Action == "referenced")
             ? $"{project} is already prepared for Umbraco Cloud."
             : $"Prepared {project} for Umbraco Cloud.";
     }

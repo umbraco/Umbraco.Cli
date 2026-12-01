@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Umbraco.Cli.New;
@@ -10,10 +11,16 @@ internal static class NewCommand
 {
     public static Command Create(Func<IServiceProvider> services)
     {
+        var cloud = new Option<bool?>("--cloud")
+        {
+            Description = "Whether the new Umbraco project is hosted on Umbraco Cloud: --cloud (or --cloud true) adds what Umbraco Cloud needs, including Umbraco Deploy; --cloud false doesn't (the default without prompts).",
+            HelpName = "true|false",
+            Arity = ArgumentArity.ZeroOrOne,
+            CustomParser = ParseCloud,
+        };
         var deploymentType = new Option<string>("--deployment-type")
         {
-            Description = "How the project is deployed to Umbraco Cloud: artifact (published output, the default) or git (source code, with the .umbraco file and README.md of a Cloud repository).",
-            DefaultValueFactory = _ => "artifact",
+            Description = "How the project is deployed to Umbraco Cloud (implies --cloud): artifact (published output, the default) or git (source code, with the .umbraco file and README.md of a Cloud repository).",
             HelpName = "artifact|git",
         }.AcceptOnlyFromAmong("artifact", "git");
         var name = new Option<string>("--name", "-n") { Description = "The name of the new Umbraco project." };
@@ -24,7 +31,7 @@ internal static class NewCommand
             HelpName = "ide|backoffice",
         }.AcceptOnlyFromAmong("ide", "backoffice");
         var excludeGitignore = new Option<bool>("--exclude-gitignore") { Description = "Don't create .gitignore files (the .NET one at the repository root and the template's Umbraco-specific one in the project)." };
-        var add = new Option<string[]>("--add") { Description = "A Product to add, such as forms (repeatable).", AllowMultipleArgumentsPerToken = false, HelpName = "product" };
+        var add = new Option<string[]>("--add") { Description = "A Product to add, such as forms (repeatable), or none for no Products.", AllowMultipleArgumentsPerToken = false, HelpName = "product" };
         var allowEndOfLife = new Option<bool>("--allow-end-of-life") { Description = "Allow creating a project on an end-of-life Umbraco version." };
         var noBuild = new Option<bool>("--no-build") { Description = "Restore the project, but don't build it." };
         var nonInteractive = new Option<bool>("--non-interactive") { Description = "Never prompt; use defaults or fail when a required value is missing." };
@@ -36,6 +43,7 @@ internal static class NewCommand
 
         var command = new Command("new", "Create a new Umbraco project in the current directory, optionally for Umbraco Cloud.")
         {
+            cloud,
             deploymentType,
             name,
             version,
@@ -48,12 +56,21 @@ internal static class NewCommand
             templateOptions,
         };
 
+        command.Validators.Add(result =>
+        {
+            if (result.GetValue(cloud) is false && result.GetResult(deploymentType) is not null)
+            {
+                result.AddError("--deployment-type can only be used for an Umbraco Cloud project.");
+            }
+        });
+
         command.SetAction((parseResult, cancellationToken) =>
         {
             IReadOnlyList<string> forwardedTemplateOptions = ForwardedTemplateOptions.Get(parseResult, templateOptions);
             var settings = new NewSettings
             {
-                DeploymentType = parseResult.GetValue(deploymentType) ?? "artifact",
+                Cloud = parseResult.GetValue(cloud),
+                DeploymentType = parseResult.GetValue(deploymentType),
                 Name = parseResult.GetValue(name),
                 Version = parseResult.GetValue(version),
                 DevelopmentMode = parseResult.GetValue(developmentMode),
@@ -69,5 +86,25 @@ internal static class NewCommand
         });
 
         return command;
+    }
+
+    /// <summary>
+    /// Parses <c>--cloud</c> like a flag: bare it means <c>true</c>, and it only takes a following <c>true</c> or <c>false</c>. Any other token is left for the
+    /// parser, so a value typed after it is refused as a token before <c>--</c> without being repeated (see ADR 0012), as after any other flag.
+    /// </summary>
+    private static bool? ParseCloud(ArgumentResult result)
+    {
+        if (result.Tokens.Count == 0)
+        {
+            return true;
+        }
+
+        if (bool.TryParse(result.Tokens[0].Value, out bool value))
+        {
+            return value;
+        }
+
+        result.OnlyTake(0);
+        return true;
     }
 }
