@@ -140,6 +140,38 @@ internal sealed class CsprojUserSecretsIdTests
     }
 
     [Test]
+    public void Ensure_CommentInsideTheElement_ReplacesTheWholeValue()
+    {
+        string path = Write("<Project>\n  <PropertyGroup>\n    <UserSecretsId><!-- team id -->abc</UserSecretsId>\n  </PropertyGroup>\n</Project>\n");
+
+        CsprojUserSecretsId.EnsureResult result = CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(result.PreviousId, Is.EqualTo("abc"));
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\n  <PropertyGroup>\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\n  </PropertyGroup>\n</Project>\n"));
+        Assert.That(CsprojUserSecretsId.Read(path), Is.EqualTo($"umbraco-cloud-{Id}"));
+    }
+
+    [Test]
+    public void Read_SeveralIds_ReturnsTheLastLikeMsBuild()
+    {
+        string path = Write("<Project>\n  <PropertyGroup>\n    <UserSecretsId>abc</UserSecretsId>\n  </PropertyGroup>\n  <PropertyGroup>\n    <UserSecretsId>def</UserSecretsId>\n  </PropertyGroup>\n</Project>\n");
+
+        Assert.That(CsprojUserSecretsId.Read(path), Is.EqualTo("def"));
+    }
+
+    [Test]
+    public void Ensure_SeveralIds_ReplacesTheLastLikeMsBuild()
+    {
+        string path = Write("<Project>\n  <PropertyGroup>\n    <UserSecretsId>abc</UserSecretsId>\n  </PropertyGroup>\n  <PropertyGroup>\n    <UserSecretsId>def</UserSecretsId>\n  </PropertyGroup>\n</Project>\n");
+
+        CsprojUserSecretsId.EnsureResult result = CsprojUserSecretsId.Ensure(path, Id);
+
+        Assert.That(result.PreviousId, Is.EqualTo("def"));
+        Assert.That(File.ReadAllText(path), Is.EqualTo($"<Project>\n  <PropertyGroup>\n    <UserSecretsId>abc</UserSecretsId>\n  </PropertyGroup>\n  <PropertyGroup>\n    <UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>\n  </PropertyGroup>\n</Project>\n"));
+        Assert.That(CsprojUserSecretsId.Read(path), Is.EqualTo($"umbraco-cloud-{Id}"));
+    }
+
+    [Test]
     public void Ensure_PropertyGroupWithGreaterThanInCondition_InsertsInsideIt()
     {
         string path = Write("<Project>\n  <PropertyGroup Label=\"a>b\">\n    <A>1</A>\n  </PropertyGroup>\n</Project>\n");

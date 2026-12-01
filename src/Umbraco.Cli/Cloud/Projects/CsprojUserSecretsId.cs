@@ -24,7 +24,7 @@ internal static class CsprojUserSecretsId
     internal sealed record EnsureResult(string UserSecretsId, bool Changed, string? PreviousId);
 
     /// <summary>
-    /// Gets the trimmed value of the first <c>UserSecretsId</c> under a <c>PropertyGroup</c>, or <c>null</c> when there's none.
+    /// Gets the trimmed value of the last <c>UserSecretsId</c> under a <c>PropertyGroup</c> (the one MSBuild uses), or <c>null</c> when there's none.
     /// </summary>
     /// <exception cref="XmlException">The file isn't valid XML.</exception>
     public static string? Read(string csprojPath)
@@ -88,8 +88,11 @@ internal static class CsprojUserSecretsId
         return new EnsureResult(fixedId, true, previous);
     }
 
+    /// <summary>
+    /// Gets the last <c>UserSecretsId</c> under a <c>PropertyGroup</c>: MSBuild evaluates them in order, so the last one is the value (conditions aren't evaluated).
+    /// </summary>
     private static XElement? FindElement(XDocument document)
-        => document.Root?.Elements().Where(IsGroup).SelectMany(group => group.Elements()).FirstOrDefault(element => element.Name.LocalName == ElementName);
+        => document.Root?.Elements().Where(IsGroup).SelectMany(group => group.Elements()).LastOrDefault(element => element.Name.LocalName == ElementName);
 
     private static bool IsGroup(XElement element) => element.Name.LocalName == GroupName;
 
@@ -100,19 +103,27 @@ internal static class CsprojUserSecretsId
         if (text[tagEnd - 1] == '/')
         {
             // <UserSecretsId /> becomes an element with the ID
-            int nameEnd = start + 1;
-            while (char.IsWhiteSpace(text[nameEnd]) is false && text[nameEnd] is not ('/' or '>'))
-            {
-                nameEnd++;
-            }
-
-            string name = text[(start + 1)..nameEnd];
-            return string.Concat(text[..(tagEnd - 1)].TrimEnd(), ">", fixedId, "</", name, ">", text[(tagEnd + 1)..]);
+            return string.Concat(text[..(tagEnd - 1)].TrimEnd(), ">", fixedId, "</", TagName(text, start), ">", text[(tagEnd + 1)..]);
         }
 
+        // The value is everything up to the closing tag, including a comment or CDATA inside it
         int contentStart = tagEnd + 1;
-        int contentEnd = text.IndexOf('<', contentStart);
+        int contentEnd = text.IndexOf($"</{TagName(text, start)}", contentStart, StringComparison.Ordinal);
         return string.Concat(text[..contentStart], fixedId, text[contentEnd..]);
+    }
+
+    /// <summary>
+    /// Gets the element name, as written, of the tag that starts at <paramref name="start" />.
+    /// </summary>
+    private static string TagName(string text, int start)
+    {
+        int nameEnd = start + 1;
+        while (char.IsWhiteSpace(text[nameEnd]) is false && text[nameEnd] is not ('/' or '>'))
+        {
+            nameEnd++;
+        }
+
+        return text[(start + 1)..nameEnd];
     }
 
     /// <summary>
