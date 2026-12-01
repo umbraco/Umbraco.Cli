@@ -5,19 +5,33 @@ namespace Umbraco.Cli.Cloud.Configuration;
 /// </summary>
 internal sealed record ConfigurationPullResult
 {
-    public required string File { get; init; }
+    /// <summary>
+    /// Gets the full path of the web project's project file.
+    /// </summary>
+    public required string Project { get; init; }
+
+    /// <summary>
+    /// Gets the project's <c>UserSecretsId</c>, as written in the project file.
+    /// </summary>
+    public required string UserSecretsId { get; init; }
+
+    /// <summary>
+    /// Gets the full path of the user secrets file (<c>secrets.json</c>) the values were written to.
+    /// </summary>
+    public required string SecretsFile { get; init; }
 
     /// <summary>
     /// Gets the alias of the environment the configuration was pulled from, or <see langword="null" /> when Umbraco Cloud doesn't say.
     /// </summary>
     public string? Environment { get; init; }
 
+    /// <summary>
+    /// Gets the configuration keys of the pulled values.
+    /// </summary>
     public required IReadOnlyList<string> Names { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether the file was added to the repository's <c>.gitignore</c>.
+    /// Gets the configuration keys of the previous pull that were removed from the user secrets, as Umbraco Cloud no longer has them.
     /// </summary>
-    public required bool GitignoreUpdated { get; init; }
-
-    public required bool InGitRepository { get; init; }
+    public required IReadOnlyList<string> Removed { get; init; }
 }

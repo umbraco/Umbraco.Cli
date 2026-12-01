@@ -300,4 +300,15 @@ public class JsonDocumentEditorTests
 
         Assert.That(editor.ToString(), Is.EqualTo("{ \"name\": \"Æblegrød\" }"));
     }
+
+    [Test]
+    public void GetMemberNames_ReturnsNamesInDocumentOrder()
+    {
+        var editor = JsonDocumentEditor.Parse("{ \"b\": 1, \"A:x\": { \"c\": 1, \"a\": 2 } }");
+
+        Assert.That(editor.GetMemberNames(), Is.EqualTo((string[])["b", "A:x"]));
+        Assert.That(editor.GetMemberNames("A:x"), Is.EqualTo((string[])["c", "a"]));
+        Assert.That(editor.GetMemberNames("b"), Is.Empty);
+        Assert.That(editor.GetMemberNames("missing"), Is.Empty);
+    }
 }

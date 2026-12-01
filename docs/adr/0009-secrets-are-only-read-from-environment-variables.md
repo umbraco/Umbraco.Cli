@@ -2,6 +2,8 @@
 
 The CLI never accepts a secret as a command-line option: the Umbraco Cloud CI/CD API key (`UMBRACO_CLOUD_API_KEY`), the Umbraco Deploy ApiSecret or ApiKey (`UMBRACO_DEPLOY_API_SECRET`, `UMBRACO_DEPLOY_API_KEY`) and the Baseline secret (`UMBRACO_DEPLOY_BASELINE_SECRET`) are only read from environment variables (or, for the ApiSecret of a schema deployment, from the Umbraco project's configuration files). Values that aren't secrets, such as the project ID, can still be options.
 
+The CI/CD API key can also be read from the credentials file that `umbraco cloud configuration init` saves, after the environment variable (see [ADR 0013](0013-local-development-configuration-is-stored-in-user-secrets.md)); it is still never an option.
+
 A value given as an option ends up in shell history, in the process list (`ps`, `/proc/<pid>/cmdline`) where other users of a build agent can read it, and in CI/CD logs that echo commands; an environment variable from a pipeline's secret store is masked in its logs.
 
 ## Considered Options

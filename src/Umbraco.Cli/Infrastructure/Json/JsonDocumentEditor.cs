@@ -78,6 +78,13 @@ internal sealed class JsonDocumentEditor
     public string? GetString(params string[] path)
         => GetNode(path) is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
+
+    /// <summary>
+    /// Gets the property names of the object at <paramref name="path" /> in document order (an empty list if it doesn't exist or isn't an object); the root for an empty path.
+    /// </summary>
+    public IReadOnlyList<string> GetMemberNames(params string[] path)
+        => FindObject(path)?.Members.ConvertAll(member => member.Name) ?? [];
+
     /// <summary>
     /// Sets the value at <paramref name="path" />, replacing an existing value or inserting the property (and any missing parent objects).
     /// </summary>

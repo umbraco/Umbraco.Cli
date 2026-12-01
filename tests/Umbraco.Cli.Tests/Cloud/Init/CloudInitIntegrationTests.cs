@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
 using NUnit.Framework;
+using Umbraco.Cli.Cloud;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Tests.TestHelpers;
 
@@ -37,7 +39,14 @@ public class CloudInitIntegrationTests
     [Test]
     public async Task New_CreatesAnUmbracoProjectThatBuilds()
     {
-        var environment = new FakeEnvironment(_directory) { CacheDirectory = Path.Combine(_directory, ".cache") };
+        var environment = new FakeEnvironment(_directory)
+        {
+            CacheDirectory = Path.Combine(_directory, ".cache"),
+            DataDirectory = Path.Combine(_directory, ".data"),
+        };
+        environment.Variables["APPDATA"] = Path.Combine(_directory, ".appdata");
+        environment.Variables["HOME"] = Path.Combine(_directory, ".home");
+        environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
 
         CliResult result = await CliRunner.RunAsync(environment, null, "cloud", "init", "--name", "MySite", "--add", "forms", "-o", "json");
 
@@ -45,7 +54,12 @@ public class CloudInitIntegrationTests
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["built"]!.GetValue<bool>(), Is.True);
         Assert.That(json["packages"]!.AsArray().Select(package => package!["action"]!.GetValue<string>()), Is.All.EqualTo("added"));
-        Assert.That(File.Exists(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.True);
+        string project = Path.Combine(_directory, "src", "MySite", "MySite.csproj");
+        Assert.That(File.Exists(project), Is.True);
         Assert.That(File.Exists(Path.Combine(_directory, "MySite.slnx")), Is.True);
+
+        // The template's project file gets the fixed UserSecretsId, and still builds with it
+        Assert.That(CsprojUserSecretsId.Read(project), Is.EqualTo("umbraco-cloud-00000000-0000-0000-0000-000000000001"));
+        Assert.That(json["csprojUpdated"]!.GetValue<bool>(), Is.True);
     }
 }

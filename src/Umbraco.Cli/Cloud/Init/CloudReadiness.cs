@@ -1,6 +1,6 @@
 using NuGet.Versioning;
-using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Configuration;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
@@ -80,13 +80,22 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Restores and builds the project, then pulls the configuration from Umbraco Cloud when the project ID and CI/CD API key are set.
+    /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set, and pulls the configuration from Umbraco Cloud into its user
+    /// secrets when the CI/CD API key environment variable is set too, then restores and builds the project. The credentials are never saved.
     /// </summary>
-    public async Task<CloudFinishOutcome> FinishAsync(string projectPath, string repositoryRoot, bool noBuild, CancellationToken cancellationToken)
+    public async Task<CloudFinishOutcome> FinishAsync(string projectPath, bool noBuild, CancellationToken cancellationToken)
     {
+        // Before the build, which puts the UserSecretsId in the assembly the site reads it from
+        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await SetUpUserSecretsAsync(projectPath, cancellationToken);
         bool built = await RestoreAndBuildAsync(projectPath, noBuild, cancellationToken);
-        (string configuration, string? configurationEnvironment) = await PullConfigurationAsync(repositoryRoot, cancellationToken);
-        return new CloudFinishOutcome(built, configuration, configurationEnvironment);
+        return new CloudFinishOutcome(
+            built,
+            failed ? "failed" : setUp is null || setUp.Configuration == "skipped" ? "not-configured" : setUp.Configuration,
+            setUp?.Environment,
+            setUp?.Id.UserSecretsId,
+            setUp?.Id.Changed ?? false,
+            setUp?.CopiedValues ?? 0,
+            setUp?.Id.PreviousId);
     }
 
     private async Task<IReadOnlyList<string>> SelectProductsAsync(ProductCatalog catalog, IReadOnlyDictionary<string, string> referenced, CancellationToken cancellationToken)
@@ -183,20 +192,49 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Pulls the configuration from Umbraco Cloud when the project ID and CI/CD API key environment variables are set.
-    /// A failure doesn't fail the command: the project is ready, and the values can be pulled later.
+    /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set to a project ID, copying the developer's own values when
+    /// another ID is replaced, and pulls into the user secrets of that ID when the CI/CD API key environment variable is set too: the same steps as
+    /// <c>umbraco cloud configuration init</c>, except that the project ID and key are only read from the process environment here (see ADR 0009), and never saved.
+    /// A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration init</c> can set it up later.
     /// </summary>
-    /// <returns><c>pulled</c>, <c>failed</c> or <c>not-configured</c>, and the alias of the environment the configuration was pulled from (when it was pulled and Umbraco Cloud says).</returns>
-    private async Task<(string Configuration, string? Environment)> PullConfigurationAsync(string repositoryRoot, CancellationToken cancellationToken)
+    /// <returns>What was done, or <c>null</c> when the project ID variable isn't set or isn't a project ID, or the set-up failed (<c>Failed</c>).</returns>
+    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> SetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
     {
         string? projectId = environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable);
-        string? apiKey = environment.GetVariable(CloudCredentialsResolver.ApiKeyVariable);
-        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(apiKey))
+        if (string.IsNullOrWhiteSpace(projectId))
         {
-            return ("not-configured", null);
+            return (null, false);
         }
 
-        return await configurationPuller.TryPullAsync(new CloudCredentials(projectId.Trim(), apiKey.Trim()), repositoryRoot, cancellationToken);
+        try
+        {
+            projectId = ProjectIds.Normalize(projectId);
+        }
+        catch (UsageException exception)
+        {
+            reporter.Warning($"{CloudCredentialsResolver.ProjectIdVariable}: {exception.Message} The UserSecretsId wasn't set and the configuration wasn't pulled.", exception.Hint);
+            return (null, false);
+        }
+
+        string? apiKey = environment.GetVariable(CloudCredentialsResolver.ApiKeyVariable);
+        try
+        {
+            return (await configurationPuller.SetUpAsync(
+                projectId,
+                string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim(),
+                projectPath,
+                saveApiKey: false,
+                pull: true,
+                cancellationToken), false);
+        }
+        catch (Exception exception) when (exception is CliException or IOException or UnauthorizedAccessException)
+        {
+            // An invalid or symbolically linked project file, or one that can't be written (the messages name the file, never its content)
+            reporter.Warning(
+                $"The UserSecretsId wasn't set and the configuration wasn't pulled: {exception.Message}",
+                "Fix it, then run 'umbraco cloud configuration init' in the project's directory.");
+            return (null, true);
+        }
     }
 }
 
@@ -213,4 +251,8 @@ internal sealed record CloudSettingsOutcome(IReadOnlyList<CloudInitPackage> Pack
 /// <param name="Built">Whether the project was built (not only restored).</param>
 /// <param name="Configuration"><c>pulled</c>, <c>failed</c> or <c>not-configured</c>.</param>
 /// <param name="ConfigurationEnvironment">The alias of the environment the configuration was pulled from (the API's default), when it was pulled and Umbraco Cloud says.</param>
-internal sealed record CloudFinishOutcome(bool Built, string Configuration, string? ConfigurationEnvironment);
+/// <param name="UserSecretsId">The project's <c>UserSecretsId</c> when it was set (or already was the project's), as written in the project file; <c>null</c> without a project ID.</param>
+/// <param name="CsprojUpdated">Whether the <c>UserSecretsId</c> was added to the project file or replaced in it.</param>
+/// <param name="CopiedValues">The number of the developer's own values copied from the user secrets of the replaced <c>UserSecretsId</c>.</param>
+/// <param name="PreviousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
+internal sealed record CloudFinishOutcome(bool Built, string Configuration, string? ConfigurationEnvironment, string? UserSecretsId, bool CsprojUpdated, int CopiedValues, string? PreviousUserSecretsId);

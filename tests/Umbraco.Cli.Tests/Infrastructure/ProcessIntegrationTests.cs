@@ -60,21 +60,6 @@ public class ProcessIntegrationTests
     }
 
     [Test]
-    public async Task Git_ReportsATrackedFileAsTrackedButNotIgnored()
-    {
-        var runner = new ProcessRunner();
-        await RunGitAsync(runner, "init", "-q");
-        File.WriteAllText(Path.Combine(_directory, ".env.umbraco"), "A=1\n");
-        await RunGitAsync(runner, "add", ".env.umbraco");
-        File.WriteAllText(Path.Combine(_directory, ".gitignore"), "/.env.umbraco\n");
-        var git = new Git(runner);
-
-        Assert.That(await git.IsTrackedAsync(_directory, ".env.umbraco", CancellationToken.None), Is.True);
-        Assert.That(await git.IsTrackedAsync(_directory, "other.txt", CancellationToken.None), Is.False);
-        Assert.That(await git.IsIgnoredAsync(_directory, ".env.umbraco", CancellationToken.None), Is.False);
-    }
-
-    [Test]
     public async Task Dotnet_ReportsSdkVersion10OrLater()
     {
         string version = await new DotnetCli(new ProcessRunner()).GetSdkVersionAsync(_directory, CancellationToken.None);

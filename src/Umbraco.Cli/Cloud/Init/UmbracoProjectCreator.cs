@@ -179,13 +179,11 @@ internal sealed partial class UmbracoProjectCreator
     }
 
     /// <summary>
-    /// Creates the .NET <c>.gitignore</c> at the repository root, with the local configuration file (which can be written before the
-    /// directory is a git repository), and adds the Umbraco Deploy rules to the template's Umbraco-specific one.
+    /// Creates the .NET <c>.gitignore</c> at the repository root, and adds the Umbraco Deploy rules to the template's Umbraco-specific one.
     /// </summary>
     private async Task<IReadOnlyList<string>> CreateGitignoreAsync(string repositoryRoot, string projectDirectory, CancellationToken cancellationToken)
     {
         await _dotnetCli.RunAsync(["new", "gitignore", "-o", repositoryRoot], repositoryRoot, cancellationToken);
-        LocalEnvironmentFile.AddToGitignore(repositoryRoot);
 
         string projectGitignore = Path.Combine(projectDirectory, ".gitignore");
         await File.AppendAllTextAsync(projectGitignore, DeployGitignoreRules, cancellationToken);
