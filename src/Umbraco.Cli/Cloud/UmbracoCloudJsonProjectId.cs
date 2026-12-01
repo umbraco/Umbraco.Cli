@@ -1,7 +1,6 @@
 using System.Text.Json;
-using Umbraco.Cli.Cloud.Readiness;
-using Umbraco.Cli.New;
 using Umbraco.Cli.Cloud.Projects;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Json;
 

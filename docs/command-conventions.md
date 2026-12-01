@@ -4,6 +4,8 @@ How commands in the Umbraco CLI are named, what options they take, and how they 
 
 ## Names
 
+These are the target conventions. Existing commands that do not follow them yet are being aligned in #74433 (the Cloud commands) and #74435 (the `umbraco deploy` commands).
+
 - **Command groups are plural nouns** (`environments`, `deployments`, `artifacts`). A group without a subcommand shows its help and exits with code 0; data comes from a verb such as `list`.
 - **Standard verbs** are `list`, `show` (the details of a thing), `status` (the state of an operation), `create` and `delete`. Use a domain verb where it reads better: `swap`, `reject`, `pull`, `connect`.
 - **IDs are options named `--{noun}-id`**, not positional arguments.

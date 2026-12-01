@@ -313,10 +313,11 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(JsonNode.Parse(result.Stdout)!["cloud"]!.GetValue<bool>(), Is.False);
     }
 
-    [Test]
-    public async Task Cloud_InstallsDeployWithoutAsking()
+    [TestCase("forms")]
+    [TestCase("FORMS")]
+    public async Task Cloud_InstallsDeployWithoutAsking(string add)
     {
-        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--add", "forms", "-o", "json", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--add", add, "-o", "json", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Is.EqualTo(new[]

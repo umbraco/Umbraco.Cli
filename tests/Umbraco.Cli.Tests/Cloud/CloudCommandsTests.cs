@@ -7,7 +7,6 @@ using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Readiness;
-using Umbraco.Cli.New;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Processes;
 using Umbraco.Cli.Tests.TestHelpers;

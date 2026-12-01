@@ -41,7 +41,7 @@ dotnet tool update --global Umbraco.Cli --add-source artifacts --prerelease
 
 ## Making changes
 
-- Branch from `develop` and target `develop` with your pull request. Name the branch after the change, such as `feature/deploy-schema-timeout` or `bugfix/cloud-init-cpm`.
+- Branch from `develop` and target `develop` with your pull request. Name the branch after the change, such as `feature/deploy-schema-timeout` or `bugfix/deploy-schema-exit-code`.
 - Keep pull requests focused on one change, and fill in the pull request template, including how to test it.
 - Add or update tests for the change. Tests use NUnit and Moq, and fakes in `tests/Umbraco.Cli.Tests/TestHelpers` instead of real processes, the network or the system clock.
 - Update the [README](README.md) when you add or change a command or option.
