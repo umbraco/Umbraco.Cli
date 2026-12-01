@@ -13,3 +13,7 @@ The five default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`,
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repository root. See `docs/agents/domain.md`.
+
+### Command conventions
+
+How commands are named and behave, and a checklist for adding one: `docs/command-conventions.md`.

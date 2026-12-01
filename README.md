@@ -3,8 +3,7 @@
 A cross-platform command-line tool for Umbraco products and services in development and CI pipelines. Commands are grouped by product or service:
 
 ```
-umbraco cloud init
-umbraco cloud prepare
+umbraco new
 umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts
 umbraco cloud configuration init|pull
 umbraco cloud environments list
@@ -27,45 +26,34 @@ To try the latest build of `develop`, install it from the Umbraco pre-releases f
 dotnet tool update --global Umbraco.Cli --prerelease --add-source https://www.myget.org/F/umbracoprereleases/api/v3/index.json
 ```
 
-## Creating a new Umbraco project for Umbraco Cloud
+## Creating a new Umbraco project
 
-`umbraco cloud init` creates a new Umbraco project in the current directory, laid out like a new Cloud project (`src/<name>`, central package management, `.gitignore` files, the Cloud settings and a solution file), and adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Create and enter an empty directory first:
+`umbraco new` creates a new Umbraco project in the current directory: `src/<name>`, central package management, `.gitignore` files and a solution file. For Umbraco Cloud (`--cloud`), it also lays the project out like a new Cloud project and adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) with versions compatible with its Umbraco CMS version. Create and enter an empty directory first:
 
 ```sh
 mkdir MySite && cd MySite
-umbraco cloud init --name MySite --version lts --add forms -- --development-database-type SQLite
+umbraco new --name MySite --version lts --add forms -- --development-database-type SQLite
+umbraco new --name MySite --cloud --deployment-type git
 ```
 
-It refuses to run in a directory that already contains a project file, or files it would create; to prepare an existing Umbraco project, use `umbraco cloud prepare` (see below).
+It refuses to run in a directory that already contains a project file, or files it would create.
 
 - `--name`: the name of the new Umbraco project (prompted for in an interactive terminal).
-- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from and the Cloud `README.md`.
-- `.gitignore`: the .NET one (`dotnet new gitignore`) at the repository root, and the template's Umbraco-specific one (with the Umbraco Deploy trigger files) in the project; `--exclude-gitignore` creates neither.
+- `--cloud`: whether the project is hosted on Umbraco Cloud. In an interactive terminal it asks "Will it be hosted on Umbraco Cloud?"; `--cloud` (or `--cloud true`) answers yes and `--cloud false` no. Without prompts (`--non-interactive`, or redirected input), the default is no.
+- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from and the Cloud `README.md`. It implies `--cloud`, and is a usage error with `--cloud false`.
+- `.gitignore`: the .NET one (`dotnet new gitignore`) at the repository root, and the template's Umbraco-specific one in the project; `--exclude-gitignore` creates neither.
 - `--development-mode`: `ide` (default: Production runtime mode, with models as source code, suited to deploying published output) or `backoffice` (as a new Cloud project).
 - `--version`: `latest` (default), `lts`, `rc`, `beta`, `next`, a major (`17`), a major.minor (`17.2`) or an exact version. It warns about versions that only receive security fixes and refuses end-of-life versions (unless `--allow-end-of-life`).
-- `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
+- `--add <product>`: add a Product (currently `forms`), or `--add none` for no Products (and no Product prompt). Packages that are already referenced are never changed. For an Umbraco Cloud project, Forms also adds `Umbraco.Forms.Deploy`.
+- Umbraco Deploy comes with Umbraco Cloud and only with it: `Umbraco.Deploy.Cloud` is always added to a Cloud project (with its no-nodes page and `.gitignore` rules), and never to one that isn't for Cloud.
 - Options for `dotnet new umbraco` must come after `--` (for example `-- --development-database-type SQLite`); only the tokens after `--` are passed on, and an unknown option before `--` is a usage error that doesn't repeat its value. `-n`/`--name` and `-o`/`--output` can't be passed there: use `--name`, and run the command in the directory to create the project in. The Umbraco.Templates version is installed in the CLI's own template store, so your installed templates don't change.
-- A new `umbraco-cloud.json` gets placeholder Umbraco ID values, so locally the backoffice login works but Umbraco ID login doesn't (Umbraco Cloud environments get their own values through environment variables). The CLI never writes secrets for Umbraco Cloud: Umbraco Cloud provisions them (see [ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md)). An existing `umbraco-cloud.json` is left unchanged.
+- The CLI writes no licence settings and no `umbraco-cloud.json`: Umbraco Cloud supplies the licences and the Umbraco ID values through its configuration, which `umbraco cloud configuration pull` pulls for local development (see below). It never writes secrets for Umbraco Cloud either: Umbraco Cloud provisions them (see [ADR 0008](docs/adr/0008-umbraco-cloud-secrets-are-provisioned-by-umbraco-cloud.md)). Without Umbraco Cloud, Forms runs unlicensed (trial mode) until you add a licence.
 - It restores and builds the project afterwards (`--no-build` to skip the build).
-- When `UMBRACO_CLOUD_PROJECT_ID` is set, it sets the project's `UserSecretsId` to `umbraco-cloud-<project-id>` (commit the project file; your own values in the user secrets of a `UserSecretsId` it replaces are copied, and it says how many), and when `UMBRACO_CLOUD_API_KEY` is set too, it pulls the local development configuration from Umbraco Cloud into those user secrets (see below), as `umbraco cloud configuration init` does. It doesn't save the project ID or API key. Without the project ID, its next steps say to run `umbraco cloud configuration init`; with only the key missing, they say to set it and run `umbraco cloud configuration pull`. A failed pull, or a project file whose `UserSecretsId` can't be set, only gives a warning: the project is still restored and built.
+- For an Umbraco Cloud project, when `UMBRACO_CLOUD_PROJECT_ID` is set, it sets the project's `UserSecretsId` to `umbraco-cloud-<project-id>` (commit the project file), and when `UMBRACO_CLOUD_API_KEY` is set too, it pulls the local development configuration from Umbraco Cloud into those user secrets (see below), as `umbraco cloud configuration init` does. It doesn't save the project ID or API key. Without the project ID, its next steps say to run `umbraco cloud configuration init`; with only the key missing, they say to set it and run `umbraco cloud configuration pull`. A failed pull, or a project file whose `UserSecretsId` can't be set, only gives a warning: the project is still restored and built. For a project that isn't for Umbraco Cloud, a set `UMBRACO_CLOUD_PROJECT_ID` is ignored, with a warning.
 - Then optionally run `umbraco deploy init` to configure the environments to transfer content between, and run the project locally once before publishing it, so Umbraco installs and Umbraco Deploy writes the schema (`umbraco/Deploy/Revision`) that is deployed.
+- The result with `-o json` has a `cloud` property that says whether the project is for Umbraco Cloud.
 
-## Preparing an existing Umbraco project for Umbraco Cloud
-
-`umbraco cloud prepare` adds the Umbraco Cloud packages (`Umbraco.Cloud.Cms`, `Umbraco.Cloud.StorageProviders.AzureBlob` and `Umbraco.Deploy.Cloud`) to an existing Umbraco project, with versions compatible with its Umbraco CMS version, plus the Umbraco Cloud licence settings and `umbraco-cloud.json`. Run it in the project's directory (or use `--project`); Umbraco 17 and later are supported.
-
-```sh
-umbraco cloud prepare --add forms
-```
-
-- `--project`: the project file, or a directory containing it (default: the current directory).
-- `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from.
-- `--add <product>`: add a Product (currently `forms`, which also adds `Umbraco.Forms.Deploy`). Packages that are already referenced are never changed.
-- Running it again only adds what's missing; when nothing is, it says the project is already prepared. When something can't be added (an integration package with no compatible version, or an existing `.umbraco` file that points at another project), it says the project is partly prepared and warns about it. An existing `umbraco-cloud.json` is left unchanged.
-- It restores and builds the project afterwards (`--no-build` to skip the build).
-- When `UMBRACO_CLOUD_PROJECT_ID` is set, it sets the project's `UserSecretsId` to `umbraco-cloud-<project-id>` (commit the project file; your own values in the user secrets of a `UserSecretsId` it replaces are copied, and it says how many), and when `UMBRACO_CLOUD_API_KEY` is set too, it pulls the local development configuration from Umbraco Cloud into those user secrets (see below), as `umbraco cloud configuration init` does. It doesn't save the project ID or API key. Without the project ID, its next steps say to run `umbraco cloud configuration init`; with only the key missing, they say to set it and run `umbraco cloud configuration pull`. A failed pull, or a project file whose `UserSecretsId` can't be set, only gives a warning: the project is still restored and built.
-
-To create a new Umbraco project instead, use `umbraco cloud init --name <name>`.
+The conventions the commands follow are in [docs/command-conventions.md](docs/command-conventions.md).
 
 ## Local development configuration
 
@@ -76,7 +64,7 @@ umbraco cloud configuration init --project-id <project-id>
 ```
 
 - It asks for the CI/CD API key without echoing it, or reads it from `UMBRACO_CLOUD_API_KEY` (secrets are never options, see [ADR 0009](docs/adr/0009-secrets-are-only-read-from-environment-variables.md)). Without `--project-id`, the project ID is read from `UMBRACO_CLOUD_PROJECT_ID` or asked for, with the repository's (the `UserSecretsId` of its web project, else `Deploy:Project:Id` in the project's `umbraco-cloud.json`) as the default.
-- Run it in the directory of the Umbraco project (or its repository, or the directory you ran `umbraco cloud init` in), where the CLI finds the web project through its `.umbraco` file, the only project file in the current directory, the project below the repository root (or the current directory, outside a git repository) whose `UserSecretsId` is an Umbraco Cloud one, or else the only project file below it. Or point at the project with `--project` (its `.csproj`, or a directory containing it). With several project files and none of these, run it in the project's directory or use `--project`. A project found in another directory than the current one is shown for you to confirm before it's edited (with `--non-interactive`, it's taken). The project file must be inside the repository (a `.umbraco` file or symbolic link that points elsewhere is refused), and a project file that is a symbolic link isn't edited. The web project is found before anything else is asked for, and the project ID and key are checked with Umbraco Cloud before anything is saved.
+- Run it in the directory of the Umbraco project (or its repository, or the directory you ran `umbraco new` in), where the CLI finds the web project through its `.umbraco` file, the only project file in the current directory, the project below the repository root (or the current directory, outside a git repository) whose `UserSecretsId` is an Umbraco Cloud one, or else the only project file below it. Or point at the project with `--project` (its `.csproj`, or a directory containing it). With several project files and none of these, run it in the project's directory or use `--project`. A project found in another directory than the current one is shown for you to confirm before it's edited (with `--non-interactive`, it's taken). The project file must be inside the repository (a `.umbraco` file or symbolic link that points elsewhere is refused), and a project file that is a symbolic link isn't edited. The web project is found before anything else is asked for, and the project ID and key are checked with Umbraco Cloud before anything is saved.
 - It sets `<UserSecretsId>umbraco-cloud-<project-id></UserSecretsId>` in the web project's `.csproj`. **Commit that change**: it's how the CLI finds the project in every checkout, with no options, and it gives your team the same user secrets without merge conflicts. A project created outside the CLI has no such line until someone runs `configuration init` and commits it. Another `UserSecretsId` in the project file is replaced, and your own values in its user secrets are copied to the new ones.
 - It saves the API key in the CLI's own credentials file (`credentials/<project-id>.json` in `%LOCALAPPDATA%\Umbraco.Cli` on Windows, else `$XDG_DATA_HOME/umbraco-cli` or `~/.local/share/umbraco-cli`, readable only by you on Unix), never in the user secrets, because the site must not load a key that can deploy to every environment. The file also lists the names of the keys the last pull wrote.
 - It then pulls the configuration of the project's default environment into the user secrets (`--no-pull` to skip that). A failed pull only gives a warning. Only the names of the values are printed, never the values or the API key.

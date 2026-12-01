@@ -45,6 +45,7 @@ dotnet tool update --global Umbraco.Cli --add-source artifacts --prerelease
 - Keep pull requests focused on one change, and fill in the pull request template, including how to test it.
 - Add or update tests for the change. Tests use NUnit and Moq, and fakes in `tests/Umbraco.Cli.Tests/TestHelpers` instead of real processes, the network or the system clock.
 - Update the [README](README.md) when you add or change a command or option.
+- Follow the [command conventions](docs/command-conventions.md) when you add or change a command (names, options, prompts, output).
 
 ### Code style
 

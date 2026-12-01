@@ -167,7 +167,7 @@ internal sealed class WebProjectLocatorTests
     [Test]
     public void FindProjectToSetUp_OutsideRepository_SearchesBelowTheCurrentDirectory()
     {
-        // Right after 'umbraco cloud init', which puts the project in src/{Name} and doesn't create a git repository
+        // Right after 'umbraco new --cloud', which puts the project in src/{Name} and doesn't create a git repository
         Directory.Delete(Path.Combine(_root, ".git"));
         string web = Csproj("src/Web/Web.csproj", null);
 

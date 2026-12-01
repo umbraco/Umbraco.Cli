@@ -74,7 +74,7 @@
     <Message Importance="high" Text="Versioning the pull request build as $(PullRequestVersion)" />
   </Target>
 
-  <!-- The Product catalogue used by umbraco cloud init and umbraco cloud prepare, and the Cloud scaffold files used by umbraco cloud init -->
+  <!-- The Product catalogue used by umbraco new and umbraco cloud prepare, and the Cloud scaffold files used by umbraco new -->
   <ItemGroup>
     <EmbeddedResource Include="New\catalog.json" LogicalName="catalog.json" />
     <EmbeddedResource Include="Cloud\Readiness\Scaffold\**\*.template" LogicalName="Scaffold/%(RecursiveDir)%(Filename)%(Extension)" />

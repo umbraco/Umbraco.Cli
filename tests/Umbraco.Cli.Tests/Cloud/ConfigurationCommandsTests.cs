@@ -779,7 +779,7 @@ public class ConfigurationCommandsTests
     [Test]
     public async Task Init_AfterCloudInitWithoutAGitRepository_SetsUpTheProjectBelow()
     {
-        // 'umbraco cloud init' puts the project in src/{Name} and doesn't create a git repository
+        // 'umbraco new --cloud' puts the project in src/{Name} and doesn't create a git repository
         File.Delete(Csproj);
         string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
         Directory.CreateDirectory(Path.GetDirectoryName(web)!);
