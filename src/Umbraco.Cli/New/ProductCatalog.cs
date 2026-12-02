@@ -29,9 +29,13 @@ internal sealed class ProductCatalog
     public Product? FindProduct(string key) => Products.FirstOrDefault(product => string.Equals(product.Key, key, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Gets the Products that can be added with <c>--add</c> or at the prompt: those not included with Umbraco Cloud.
+    /// Gets the Products that can be added with <c>--add</c> or at the prompt: those the Umbraco project doesn't get anyway
+    /// (see <see cref="Product.IsIncluded" />).
     /// </summary>
-    public IReadOnlyList<Product> GetAddable() => Products.Where(product => product.IncludedWithCloud is false).ToList();
+    /// <param name="cloud">Whether the Umbraco project is for Umbraco Cloud.</param>
+    /// <param name="existingProject">Whether the Umbraco project already existed, so it doesn't get the Products included with Umbraco Cloud.</param>
+    public IReadOnlyList<Product> GetAddable(bool cloud, bool existingProject = false)
+        => Products.Where(product => product.IsIncluded(cloud, existingProject) is false).ToList();
 
     /// <summary>
     /// Validates the keys given with <c>--add</c> (case-insensitively).
@@ -40,15 +44,9 @@ internal sealed class ProductCatalog
     {
         foreach (string key in keys)
         {
-            Product product = FindProduct(key) ?? throw new UsageException(
+            _ = FindProduct(key) ?? throw new UsageException(
                 $"'{key}' is not a Product that can be added.",
-                $"Use --add with one of: {string.Join(", ", GetAddable().Select(candidate => candidate.Key))}.");
-            if (product.IncludedWithCloud)
-            {
-                throw new UsageException(
-                    $"'{product.Key}' is included with Umbraco Cloud and can't be added.",
-                    $"Use --cloud to create an Umbraco Cloud project, which includes {product.Name}.");
-            }
+                $"Use --add with one of: {string.Join(", ", Products.Select(candidate => candidate.Key))}.");
         }
     }
 
@@ -61,12 +59,26 @@ internal sealed class ProductCatalog
 
         public string Name { get; set; } = string.Empty;
 
+        /// <summary>
+        /// Gets or sets the Product's packages for an Umbraco project that isn't for Umbraco Cloud (and for one that is, without <see cref="CloudPackages" />).
+        /// </summary>
         public List<string> Packages { get; set; } = [];
 
         /// <summary>
-        /// Gets or sets a value indicating whether the Product is always installed with Umbraco Cloud, and never without it (so it can't be added).
+        /// Gets or sets the Product's packages for an Umbraco Cloud project, when they differ from <see cref="Packages" />.
+        /// </summary>
+        public List<string> CloudPackages { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the Product comes with Umbraco Cloud: a new Umbraco Cloud project gets it without being asked,
+        /// and an existing one is offered it.
         /// </summary>
         public bool IncludedWithCloud { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether Umbraco Cloud requires the Product: every Umbraco Cloud project gets it, new or existing.
+        /// </summary>
+        public bool RequiredByCloud { get; set; }
 
         /// <summary>
         /// Gets or sets the options the Product passes to the <c>umbraco</c> template.
@@ -83,6 +95,17 @@ internal sealed class ProductCatalog
         /// with <c>{projectPath}</c> for the path of the project file.
         /// </summary>
         public List<string> NextSteps { get; set; } = [];
+
+        /// <summary>
+        /// Gets the Product's packages for an Umbraco project that is or isn't for Umbraco Cloud.
+        /// </summary>
+        public IReadOnlyList<string> GetPackages(bool cloud) => cloud && CloudPackages.Count > 0 ? CloudPackages : Packages;
+
+        /// <summary>
+        /// Gets whether the Umbraco project gets the Product without it being chosen: an Umbraco Cloud project gets the Products Umbraco Cloud
+        /// requires, and a new one also the Products included with Umbraco Cloud.
+        /// </summary>
+        public bool IsIncluded(bool cloud, bool existingProject) => cloud && (RequiredByCloud || (IncludedWithCloud && existingProject is false));
     }
 
     /// <summary>

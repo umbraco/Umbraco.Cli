@@ -3,19 +3,21 @@
     {
       "key": "deploy",
       "name": "Umbraco Deploy",
-      "packages": [ "Umbraco.Deploy.Cloud" ],
-      "includedWithCloud": true,
+      "packages": [ "Umbraco.Deploy.OnPrem" ],
+      "cloudPackages": [ "Umbraco.Deploy.Cloud" ],
+      "requiredByCloud": true,
       "templateOptions": [ "--no-nodes-view-path", "~/umbraco/UmbracoWebsite/Deploy/NoNodes.cshtml" ],
       "gitignoreRules": "\n# Umbraco Deploy trigger and status files (the schema files in umbraco/Deploy/Revision are committed)\n/umbraco/Deploy/deploy*\n",
       "nextSteps": [
-        "Optionally configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret):\numbraco deploy init --project \"{projectPath}\"",
+        "Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):\numbraco deploy init --project \"{projectPath}\"",
         "Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:\ndotnet run --project \"{projectPath}\""
       ]
     },
     {
       "key": "forms",
       "name": "Umbraco Forms",
-      "packages": [ "Umbraco.Forms" ]
+      "packages": [ "Umbraco.Forms" ],
+      "includedWithCloud": true
     }
   ],
   "integrationPackages": [

@@ -48,13 +48,14 @@ public class NewIntegrationTests
         environment.Variables["HOME"] = Path.Combine(_directory, ".home");
         environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = "00000000-0000-0000-0000-000000000001";
 
-        CliResult result = await CliRunner.RunAsync(environment, null, "new", "--name", "MySite", "--cloud", "--add", "forms", "-o", "json");
+        CliResult result = await CliRunner.RunAsync(environment, null, "new", "--name", "MySite", "--cloud", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["cloud"]!.GetValue<bool>(), Is.True);
         Assert.That(json["built"]!.GetValue<bool>(), Is.True);
         Assert.That(json["packages"]!.AsArray().Select(package => package!["action"]!.GetValue<string>()), Is.All.EqualTo("added"));
+        Assert.That(json["packages"]!.AsArray().Select(package => package!["id"]!.GetValue<string>()), Does.Contain("Umbraco.Forms").And.Contain("Umbraco.Forms.Deploy"));
         string project = Path.Combine(_directory, "src", "MySite", "MySite.csproj");
         Assert.That(File.Exists(project), Is.True);
         Assert.That(File.Exists(Path.Combine(_directory, "MySite.slnx")), Is.True);
@@ -75,13 +76,13 @@ public class NewIntegrationTests
         environment.Variables["APPDATA"] = Path.Combine(_directory, ".appdata");
         environment.Variables["HOME"] = Path.Combine(_directory, ".home");
 
-        CliResult result = await CliRunner.RunAsync(environment, null, "new", "--name", "MySite", "--cloud", "false", "--add", "forms", "-o", "json");
+        CliResult result = await CliRunner.RunAsync(environment, null, "new", "--name", "MySite", "--cloud", "false", "--add", "deploy", "--add", "forms", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["cloud"]!.GetValue<bool>(), Is.False);
         Assert.That(json["built"]!.GetValue<bool>(), Is.True);
-        Assert.That(json["packages"]!.AsArray().Select(package => $"{package!["id"]} {package["action"]}"), Is.EqualTo(new[] { "Umbraco.Forms added" }));
+        Assert.That(json["packages"]!.AsArray().Select(package => $"{package!["id"]} {package["action"]}"), Is.EqualTo(new[] { "Umbraco.Deploy.OnPrem added", "Umbraco.Forms added", "Umbraco.Forms.Deploy added" }));
         Assert.That(File.Exists(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.True);
         Assert.That(File.Exists(Path.Combine(_directory, "MySite.slnx")), Is.True);
     }

@@ -109,7 +109,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         string text = NewText.Format(PulledResult(), [deploy], _directory, previousUserSecretsId: null);
 
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
-            "  1. Optionally configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret):",
+            "  1. Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):",
             "       umbraco deploy init --project \"/repo/src/MySite/MySite.csproj\"",
             "  2. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:",
             "       dotnet run --project \"/repo/src/MySite/MySite.csproj\"",
@@ -254,17 +254,31 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         _prompter
             .Setup(x => x.SelectAsync("Which Umbraco version?", It.Is<IReadOnlyList<string>>(choices => choices.Count == 2 && choices[0].StartsWith("Umbraco 18.2.0 (STS")), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, IReadOnlyList<string> choices, CancellationToken _) => choices[1]);
-        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
         _prompter
-            .Setup(x => x.SelectManyAsync(It.IsAny<string>(), It.Is<IReadOnlyList<string>>(choices => choices.SequenceEqual(new[] { "Umbraco Forms (forms)" })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(["Umbraco Forms (forms)"]);
+            .Setup(x => x.SelectManyAsync(It.IsAny<string>(), It.Is<IReadOnlyList<string>>(choices => choices.SequenceEqual(new[] { "Umbraco Deploy (deploy)", "Umbraco Forms (forms)" })), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["Umbraco Deploy (deploy)", "Umbraco Forms (forms)"]);
 
         CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["cmsVersion"]!.GetValue<string>(), Is.EqualTo("17.7.0"));
-        Assert.That(json["packages"]!.AsArray().Select(package => package!["id"]!.GetValue<string>()), Does.Contain("Umbraco.Forms"));
+        Assert.That(PackageIds(json), Is.EqualTo(new[] { "Umbraco.Deploy.OnPrem", "Umbraco.Forms", "Umbraco.Forms.Deploy" }));
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_SkipsTheProductsPromptAndAddsForms()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        // No SelectManyAsync is set up, so the strict mock fails the run if the Products are asked for: Cloud includes Deploy and Forms
+        CliResult result = await RunAsync("new", "--name", "MySite", "--version", "18", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Does.Contain("Umbraco.Deploy.Cloud").And.Contain("Umbraco.Forms").And.Contain("Umbraco.Forms.Deploy"));
     }
 
     [Test]
@@ -313,11 +327,13 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(JsonNode.Parse(result.Stdout)!["cloud"]!.GetValue<bool>(), Is.False);
     }
 
-    [TestCase("forms")]
-    [TestCase("FORMS")]
-    public async Task Cloud_InstallsDeployWithoutAsking(string add)
+    [TestCase]
+    [TestCase("--add", "forms")]
+    [TestCase("--add", "FORMS")]
+    [TestCase("--add", "none")]
+    public async Task Cloud_InstallsDeployAndFormsWithoutAsking(params string[] add)
     {
-        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--add", add, "-o", "json", "--no-build");
+        CliResult result = await RunAsync(["new", "--name", "MySite", "--cloud", .. add, "-o", "json", "--no-build"]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Is.EqualTo(new[]
@@ -382,13 +398,25 @@ internal class NewCommandTests : CloudProjectCommandTestBase
 
     [TestCase("deploy")]
     [TestCase("Deploy")]
-    public async Task AddDeploy_ReturnsUsageExitCode(string key)
+    public async Task NotCloud_AddDeploy_InstallsDeployOnPremisesWithItsExtras(string key)
     {
-        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--add", key, "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "false", "--add", key, "-o", "json", "--no-build", "--", "--development-database-type", "SQLite");
 
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("included with Umbraco Cloud"));
-        Assert.That(_commands, Is.Empty);
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Is.EqualTo(new[] { "Umbraco.Deploy.OnPrem" }));
+        string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
+        Assert.That(newProject[^4..], Is.EqualTo(new[] { "--no-nodes-view-path", "~/umbraco/UmbracoWebsite/Deploy/NoNodes.cshtml", "--development-database-type", "SQLite" }));
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", ".gitignore")), Does.Contain("/umbraco/Deploy/deploy*"));
+        Assert.That(File.Exists(Path.Combine(_directory, "src", "MySite", "appsettings.Production.json")), Is.False);
+    }
+
+    [Test]
+    public async Task Cloud_AddDeploy_InstallsDeployCloudOnly()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--add", "deploy", "-o", "json", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Does.Contain("Umbraco.Deploy.Cloud").And.Not.Contain("Umbraco.Deploy.OnPrem"));
     }
 
     [Test]
@@ -407,13 +435,14 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     {
         _environment.IsInputRedirected = false;
         _environment.IsErrorRedirected = false;
-        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        // Without Cloud, as Cloud skips the Products prompt anyway
+        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         // No SelectManyAsync is set up, so the strict mock fails the run if the Products are asked for
         CliResult result = await RunAsync("new", "--name", "MySite", "--version", "18", "--add", none, "--no-build", "--no-progress", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Does.Contain("Umbraco.Deploy.Cloud").And.Not.Contain("Umbraco.Forms"));
+        Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Is.Empty);
     }
 
     [Test]
@@ -432,7 +461,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
             .ReturnsAsync(false);
         _prompter
             .InSequence(sequence)
-            .Setup(x => x.SelectManyAsync("Which Umbraco Products should be added?", It.Is<IReadOnlyList<string>>(choices => choices.SequenceEqual(new[] { "Umbraco Forms (forms)" })), It.IsAny<CancellationToken>()))
+            .Setup(x => x.SelectManyAsync("Which Umbraco Products should be added?", It.Is<IReadOnlyList<string>>(choices => choices.SequenceEqual(new[] { "Umbraco Deploy (deploy)", "Umbraco Forms (forms)" })), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
@@ -485,7 +514,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         _prompter
             .Setup(x => x.SelectAsync("Which Umbraco version?", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, IReadOnlyList<string> choices, CancellationToken _) => choices[0]);
-        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        // Without Cloud, as Cloud doesn't ask for the Products
+        _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
         _prompter
             .Setup(x => x.SelectManyAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
@@ -531,7 +561,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("new", "--name", "MySite", "--add", "commerce");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Use --add with one of: forms"));
+        Assert.That(result.Stderr, Does.Contain("Use --add with one of: deploy, forms."));
     }
 
     [Test]

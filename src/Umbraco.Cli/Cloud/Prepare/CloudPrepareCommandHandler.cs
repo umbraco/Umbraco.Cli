@@ -70,8 +70,8 @@ internal sealed class CloudPrepareCommandHandler
         // Only the Products the project doesn't have yet are offered
         IReadOnlyList<string> selected = settings.Add.Count > 0 || interactive is false
             ? settings.Add
-            : await _productPrompt.SelectAsync(catalog.GetAddable().Where(product => product.Packages.All(referenced.ContainsKey) is false).ToList(), cancellationToken);
-        PackagePlan plan = PackagePlan.Create(catalog, cloud: true, selected, referenced);
+            : await _productPrompt.SelectAsync(catalog.GetAddable(cloud: true, existingProject: true).Where(product => product.GetPackages(cloud: true).All(referenced.ContainsKey) is false).ToList(), cancellationToken);
+        PackagePlan plan = PackagePlan.Create(catalog, cloud: true, selected, referenced, existingProject: true);
         IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.InstallAsync(plan, projectPath, cmsVersion, cancellationToken);
         bool dotUmbracoLeftUnchanged = false;
         if (settings.IsGitDeployment)

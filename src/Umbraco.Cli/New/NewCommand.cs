@@ -31,7 +31,7 @@ internal static class NewCommand
             HelpName = "ide|backoffice",
         }.AcceptOnlyFromAmong("ide", "backoffice");
         var excludeGitignore = new Option<bool>("--exclude-gitignore") { Description = "Don't create .gitignore files (the .NET one at the repository root and the template's Umbraco-specific one in the project)." };
-        var add = new Option<string[]>("--add") { Description = "A Product to add, such as forms (repeatable), or none for no Products.", AllowMultipleArgumentsPerToken = false, HelpName = "product" };
+        var add = new Option<string[]>("--add") { Description = "A Product to add, such as deploy or forms (repeatable; Umbraco Cloud includes both), or none for no Products.", AllowMultipleArgumentsPerToken = false, HelpName = "product" };
         var allowEndOfLife = new Option<bool>("--allow-end-of-life") { Description = "Allow creating a project on an end-of-life Umbraco version." };
         var noBuild = new Option<bool>("--no-build") { Description = "Restore the project, but don't build it." };
         var nonInteractive = new Option<bool>("--non-interactive") { Description = "Never prompt; use defaults or fail when a required value is missing." };

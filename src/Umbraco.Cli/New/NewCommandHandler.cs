@@ -89,7 +89,7 @@ internal sealed class NewCommandHandler
         // The Products are chosen before anything is written, as the creator adds their extras
         IReadOnlyList<string> selected = noProducts ? []
             : settings.Add.Count > 0 ? settings.Add
-            : interactive ? await _productPrompt.SelectAsync(catalog.GetAddable(), cancellationToken)
+            : interactive ? await _productPrompt.SelectAsync(catalog.GetAddable(cloud), cancellationToken)
             : [];
 
         if (cloud is false && string.IsNullOrWhiteSpace(_environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable)) is false)

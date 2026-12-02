@@ -73,6 +73,8 @@ internal abstract class CloudProjectCommandTestBase
             .Add("Umbraco.Cloud.StorageProviders.AzureBlob", "18.0.0")
             .Add("Umbraco.Deploy.Cloud", "17.3.1")
             .Add("Umbraco.Deploy.Cloud", "18.1.1")
+            .Add("Umbraco.Deploy.OnPrem", "17.3.1")
+            .Add("Umbraco.Deploy.OnPrem", "18.1.1")
             .Add("Umbraco.Forms", "17.5.2")
             .Add("Umbraco.Forms", "18.1.3")
             .Add("Umbraco.Forms.Deploy", "17.0.1")
