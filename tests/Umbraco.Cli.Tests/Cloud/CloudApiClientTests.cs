@@ -123,6 +123,22 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public void CompleteArtifactUploadAsync_ConflictAfterARetry_SaysTheArtifactMayBeCompleted()
+    {
+        // The first request may still be completing the upload when the retry arrives, and moves it away, so the retry gets a 409
+        _handler
+            .Respond(HttpStatusCode.GatewayTimeout, """{ "title": "Gateway Timeout" }""")
+            .Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "No uploaded artifact found at the expected location." }""");
+
+        Task<ArtifactResponse> complete = CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None);
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => TimeAdvancer.RunAsync(complete, _timeProvider, TimeSpan.FromSeconds(1)))!;
+
+        Assert.That(exception.Message, Does.Contain("repeated request").And.Contain("may have completed it").And.Contain("No uploaded artifact found"));
+        Assert.That(exception.Hint, Does.Contain("--artifact-id a-1"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public void CompleteArtifactUploadAsync_Refused_ShowsWhy()
     {
         _handler.Respond(HttpStatusCode.UnprocessableEntity, """{ "title": "The uploaded artifact was refused", "detail": "The archive has no Umbraco.Core.dll at its root." }""");

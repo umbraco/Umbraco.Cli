@@ -117,7 +117,8 @@ internal sealed class CloudApiClient : ICloudApiClient
 
     public async Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, string artifactId, string contentMd5, CancellationToken cancellationToken)
     {
-        // Safe to retry: a completed upload is completed again with the same checksum, so a lost response doesn't fail the upload
+        // Safe to retry: a completed upload is completed again with the same checksum, so a lost response doesn't fail the upload. A retry that overlaps
+        // a request Umbraco Cloud is still completing gets a 409 instead, so a 409 after a retry doesn't say the upload failed
         ProjectDeploymentArtifactModel artifact = await SendIdempotentAsync(
             () => ProjectV3(credentials).Deployments.Artifacts[artifactId].Complete.ToPostRequestInformation(
                 new ProjectDeploymentCompleteArtifactUploadV3RequestBody { ContentMd5 = contentMd5 }),
@@ -125,8 +126,14 @@ internal sealed class CloudApiClient : ICloudApiClient
             ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue,
             "completing the upload",
             CompleteTimeout,
-            (statusCode, problem) => statusCode switch
+            (statusCode, problem, retried) => statusCode switch
             {
+                // A repeated request overlapping one Umbraco Cloud was still completing gets a 409 once the first has moved the upload, so it may be completed
+                HttpStatusCode.Conflict when retried => new CloudApiException(
+                    statusCode,
+                    $"Umbraco Cloud refused a repeated request to complete the upload of artifact {artifactId}{FormatProblem(problem)}, but the first request may have completed it.",
+                    $"Deploy it with --artifact-id {artifactId}: Umbraco Cloud refuses an artifact whose upload wasn't completed. If it's refused, run the command again to upload the artifact again."),
+
                 // The upload window closed, or the content changed or was never fully written: completing it again can't succeed
                 HttpStatusCode.Conflict => new CloudApiException(
                     statusCode,
@@ -418,7 +425,8 @@ internal sealed class CloudApiClient : ICloudApiClient
 
     /// <summary>
     /// Sends a request that's safe to repeat, retrying transient failures (429, 5xx, network errors and timeouts) with backoff, up to <see cref="MaxPollAttempts" /> attempts.
-    /// The request is created for each attempt, as a JSON body can only be sent once.
+    /// The request is created for each attempt, as a JSON body can only be sent once. <paramref name="mapError" /> is also told whether the request was repeated,
+    /// as an earlier attempt may have succeeded on the server without its response arriving.
     /// </summary>
     private async Task<T> SendIdempotentAsync<T>(
         Func<RequestInformation> createRequest,
@@ -426,7 +434,7 @@ internal sealed class CloudApiClient : ICloudApiClient
         ParsableFactory<T> factory,
         string action,
         TimeSpan timeout,
-        Func<HttpStatusCode, ProblemDetails?, Exception?>? mapError,
+        Func<HttpStatusCode, ProblemDetails?, bool, Exception?>? mapError,
         CancellationToken cancellationToken)
         where T : IParsable
     {
@@ -442,7 +450,8 @@ internal sealed class CloudApiClient : ICloudApiClient
                 using HttpResponseMessage response = await _httpClient.SendAsync(request, timeoutSource.Token);
                 if (IsTransient(response.StatusCode) is false || attempt == MaxPollAttempts)
                 {
-                    return await ReadAsync(response, factory, cancellationToken, mapError);
+                    bool retried = attempt > 1;
+                    return await ReadAsync(response, factory, cancellationToken, mapError is null ? null : (statusCode, problem) => mapError(statusCode, problem, retried));
                 }
 
                 retryAfter = GetRetryAfter(response);
