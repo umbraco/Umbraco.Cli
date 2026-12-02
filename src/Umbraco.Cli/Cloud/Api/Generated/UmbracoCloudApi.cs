@@ -9,6 +9,7 @@ using System.IO;
 using System.Threading.Tasks;
 using System;
 using Umbraco.Cli.Cloud.Api.Generated.V2;
+using Umbraco.Cli.Cloud.Api.Generated.V3;
 namespace Umbraco.Cli.Cloud.Api.Generated
 {
     /// <summary>
@@ -21,6 +22,11 @@ namespace Umbraco.Cli.Cloud.Api.Generated
         public global::Umbraco.Cli.Cloud.Api.Generated.V2.V2RequestBuilder V2
         {
             get => new global::Umbraco.Cli.Cloud.Api.Generated.V2.V2RequestBuilder(PathParameters, RequestAdapter);
+        }
+        /// <summary>The v3 property</summary>
+        public global::Umbraco.Cli.Cloud.Api.Generated.V3.V3RequestBuilder V3
+        {
+            get => new global::Umbraco.Cli.Cloud.Api.Generated.V3.V3RequestBuilder(PathParameters, RequestAdapter);
         }
         /// <summary>
         /// Instantiates a new <see cref="global::Umbraco.Cli.Cloud.Api.Generated.UmbracoCloudApi"/> and sets the default values.

@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Umbraco.Cli.Infrastructure;
+using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
 
 namespace Umbraco.Cli.Cloud.Artifacts;
@@ -14,6 +15,11 @@ internal sealed class ArtifactZipBuilder
     private readonly IGit _git;
 
     public ArtifactZipBuilder(IGit git) => _git = git;
+
+    /// <summary>
+    /// Gets the directory the temporary zip files are written to (settable for tests).
+    /// </summary>
+    internal string TemporaryDirectory { get; init; } = Path.GetTempPath();
 
     /// <summary>
     /// Finds the files of a directory to zip: all files for an Artifact deployment, or the files git would commit (never <c>.git</c>, always <c>.gitignore</c>)
@@ -46,23 +52,35 @@ internal sealed class ArtifactZipBuilder
     /// Zips the files to a temporary zip file, reporting the bytes of the files zipped so far to <paramref name="progress" />. The sizes are the ones
     /// from listing, so the progress ends at exactly <see cref="ArtifactFiles.TotalBytes" />.
     /// </summary>
-    public async Task<ArtifactPackage> ZipAsync(ArtifactFiles files, IProgress<long>? progress, CancellationToken cancellationToken)
+    /// <exception cref="UsageException">The zip grew larger than <paramref name="maxLength" />: zipping stops there, and the zip is deleted.</exception>
+    public async Task<ArtifactPackage> ZipAsync(ArtifactFiles files, long maxLength, IProgress<long>? progress, CancellationToken cancellationToken)
     {
-        string zipPath = Path.Combine(Path.GetTempPath(), $"umbraco-cli-{Guid.NewGuid():N}.zip");
+        string zipPath = Path.Combine(TemporaryDirectory, $"umbraco-cli-{Guid.NewGuid():N}.zip");
         try
         {
             // Compressing is CPU-bound, so it runs off the caller's thread to keep the progress display and cancellation responsive
             await Task.Run(
                 () =>
                 {
-                    using ZipArchive zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+                    using FileStream stream = File.Create(zipPath);
+                    using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
                     long zippedBytes = 0;
-                    foreach (ArtifactFile file in files.Files)
+                    for (int index = 0; index < files.Files.Count; index++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        ArtifactFile file = files.Files[index];
                         zip.CreateEntryFromFile(Path.Combine(files.Root, file.Path), file.Path, CompressionLevel.Optimal);
                         zippedBytes += file.Length;
                         progress?.Report(zippedBytes);
+
+                        // The sum of the file sizes can't be checked up front, as compressing can make the zip much smaller, so the zip is checked as it grows
+                        // (each entry is written out before the next is added; the central directory at the end adds a little more)
+                        if (stream.Length > maxLength)
+                        {
+                            throw new UsageException(
+                                $"The artifact grew too large while zipping, after {index + 1} of {files.Files.Count} files: Umbraco Cloud accepts at most {ByteSize.Format(maxLength)}.",
+                                ArtifactUploader.TooLargeHint);
+                        }
                     }
                 },
                 cancellationToken);

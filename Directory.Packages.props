@@ -21,6 +21,10 @@
     <PackageVersion Include="Microsoft.Kiota.Serialization.Json" Version="2.1.2" />
     <PackageVersion Include="Microsoft.Kiota.Serialization.Multipart" Version="2.1.2" />
   </ItemGroup>
+  <!-- Azure Blob Storage, for uploading Artifacts straight to Umbraco Cloud's storage (see ADR 0014) -->
+  <ItemGroup>
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.2" />
+  </ItemGroup>
   <!-- NuGet packages (NuGet.Versioning only: NuGet.Protocol isn't trim-safe, see ADR 0005) -->
   <ItemGroup>
     <PackageVersion Include="NuGet.Versioning" Version="7.9.0" />

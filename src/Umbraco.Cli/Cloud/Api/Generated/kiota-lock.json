@@ -1,5 +1,5 @@
 {
-  "descriptionHash": "3A3252B23F9B7BF694E05B5F9E09414F52941259F3229E4A96181AC78141616DD9C6AB0D4D9E8A0645FE1294492E915312D90774C18B7974570A7D67810FC295",
+  "descriptionHash": "400983A82BD8A783D93FF78A932E0CC1B14F3A56B20D12E50F3C199D9C23F584CAB2891F54F4C64A084185BD4F5533A7CDE6615A7CB5D1AE8E430186362F1770",
   "descriptionLocation": "../umbraco-cloud-api.json",
   "lockFileVersion": "1.0.0",
   "kiotaVersion": "1.38.0",
@@ -23,7 +23,8 @@
     "multipart/form-data;q=0.1"
   ],
   "includePatterns": [
-    "/v2/**"
+    "/v2/**",
+    "/v3/**"
   ],
   "excludePatterns": [],
   "disabledValidationRules": [],

@@ -59,6 +59,9 @@ internal static class ServiceRegistration
             client.BaseAddress = CloudApiClient.GetBaseAddress(apiUrl, ApiUrlVariable);
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
+
+        // Artifacts are uploaded straight to storage, to the URL the API gives (the Azure Storage SDK times out and retries each request itself)
+        services.AddHttpClient<IArtifactStorageClient, ArtifactStorageClient>(client => client.Timeout = Timeout.InfiniteTimeSpan);
         services.AddSingleton<ArtifactZipBuilder>();
         services.AddTransient<ArtifactUploader>();
         services.AddTransient<DeploymentWaiter>();
