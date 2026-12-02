@@ -32,8 +32,10 @@ internal static class NewText
         string? previousUserSecretsId,
         bool dotUmbracoLeftUnchanged = false)
     {
+        string Relative(string path) => Path.GetRelativePath(currentDirectory, path);
+
         var text = new StringBuilder();
-        text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged));
+        text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged, Relative(result.ProjectPath)));
 
         foreach (PackageOutcome package in result.Packages)
         {
@@ -46,14 +48,19 @@ internal static class NewText
             });
         }
 
-        foreach (string file in result.FilesWritten)
+        if (result.FilesWritten.Count > 0)
         {
-            text.AppendLine($"  Wrote {file}");
+            text.AppendLine($"  Wrote {result.FilesWritten.Count} {(result.FilesWritten.Count == 1 ? "file" : "files")} (--verbose lists them).");
         }
 
         if (result.CsprojUpdated is true)
         {
-            text.AppendLine($"  Set UserSecretsId in {Path.GetRelativePath(currentDirectory, result.ProjectPath)}. Commit it, so your team uses the same user secrets.");
+            text.AppendLine($"  Set UserSecretsId in {Relative(result.ProjectPath)}. Commit it, so your team uses the same user secrets.");
+        }
+
+        if (result.CredentialsFile is not null)
+        {
+            text.AppendLine($"  Saved the CI/CD API key to {result.CredentialsFile}.");
         }
 
         if (result.CopiedValues > 0)
@@ -73,7 +80,7 @@ internal static class NewText
         int step = 1;
         if (result.Cloud)
         {
-            step = AppendConfigurationStep(text, result, step);
+            step = AppendConfigurationStep(text, result, step, Relative(result.ProjectPath));
         }
 
         List<string> productSteps = products.SelectMany(product => product.NextSteps).ToList();
@@ -84,7 +91,7 @@ internal static class NewText
 
         foreach (string productStep in productSteps)
         {
-            string[] lines = productStep.Replace("{projectPath}", result.ProjectPath, StringComparison.Ordinal).Split('\n');
+            string[] lines = productStep.Replace("{projectPath}", Relative(result.ProjectPath), StringComparison.Ordinal).Split('\n');
             text.AppendLine($"  {step++}. {lines[0]}");
             foreach (string command in lines.Skip(1))
             {
@@ -94,7 +101,7 @@ internal static class NewText
 
         if (result.Cloud)
         {
-            AppendDeployStep(text, result, step);
+            AppendDeployStep(text, result, step, Relative(result.RepositoryRoot), Relative(result.ProjectPath));
         }
 
         return text.ToString().TrimEnd();
@@ -104,23 +111,23 @@ internal static class NewText
     /// Appends the step that sets up the configuration from Umbraco Cloud, when it is still needed.
     /// </summary>
     /// <returns>The number of the next step.</returns>
-    private static int AppendConfigurationStep(StringBuilder text, NewResult result, int step)
+    private static int AppendConfigurationStep(StringBuilder text, NewResult result, int step, string projectPath)
     {
         if (result.Configuration == "not-configured" && result.UserSecretsId is not null)
         {
             // The UserSecretsId is set, only the CI/CD API key was missing
             text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud into the user secrets: set {CloudCredentialsResolver.ApiKeyVariable} to the project's CI/CD API key");
-            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), and run in the project's directory:");
+            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), and run:");
             text.AppendLine("       umbraco cloud configuration pull");
             text.AppendLine("     Or save the key for this repository and pull with:");
-            text.AppendLine("       umbraco cloud configuration init");
+            text.AppendLine($"       umbraco cloud configuration init --project \"{projectPath}\"");
         }
         else if (result.Configuration != "pulled" && result.UserSecretsId is null)
         {
             // No project ID, or setting the UserSecretsId failed (with a warning)
             text.AppendLine($"  {step++}. Set the project's UserSecretsId, save its CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
-            text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run in the project's directory:");
-            text.AppendLine("       umbraco cloud configuration init");
+            text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run:");
+            text.AppendLine($"       umbraco cloud configuration init --project \"{projectPath}\"");
         }
         else if (result.Configuration == "failed")
         {
@@ -131,24 +138,24 @@ internal static class NewText
         return step;
     }
 
-    private static void AppendDeployStep(StringBuilder text, NewResult result, int step)
+    private static void AppendDeployStep(StringBuilder text, NewResult result, int step, string repositoryRoot, string projectPath)
     {
         if (result.DeploymentType == "git")
         {
             text.AppendLine($"  {step}. Deploy the source code to Umbraco Cloud (a Git deployment, which needs a git work tree):");
-            text.AppendLine($"       umbraco cloud deployments deploy --path \"{result.RepositoryRoot}\" --environment <alias>");
+            text.AppendLine($"       umbraco cloud deployments deploy --path \"{repositoryRoot}\" --environment <alias>");
         }
         else
         {
             text.AppendLine($"  {step}. Deploy the published output to Umbraco Cloud (an Artifact deployment):");
-            text.AppendLine($"       dotnet publish \"{result.ProjectPath}\" --configuration Release --output publish");
+            text.AppendLine($"       dotnet publish \"{projectPath}\" --configuration Release --output publish");
             text.AppendLine("       umbraco cloud deployments deploy --path publish --environment <alias>");
         }
     }
 
-    private static string FormatHeadline(NewResult result, bool dotUmbracoLeftUnchanged)
+    private static string FormatHeadline(NewResult result, bool dotUmbracoLeftUnchanged, string projectPath)
     {
-        string project = $"{result.ProjectPath} (Umbraco {result.CmsVersion})";
+        string project = $"{projectPath} (Umbraco {result.CmsVersion})";
         if (result.Created)
         {
             return result.Cloud ? $"Created the Umbraco project {project} for Umbraco Cloud." : $"Created the Umbraco project {project}.";

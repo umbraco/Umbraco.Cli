@@ -127,6 +127,11 @@ internal sealed class NewCommandHandler
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = NewResult.Create(created: true, cloud, settings.DeploymentType ?? "artifact", repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
+        foreach (string file in result.FilesWritten)
+        {
+            _reporter.Verbose($"Wrote {Path.GetRelativePath(currentDirectory, file)}");
+        }
+
         _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId));
         return ExitCodes.Success;
     }

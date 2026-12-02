@@ -103,30 +103,87 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task Text_UsesPathsRelativeToTheCurrentDirectory()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
+
+        Assert.That(result.Stdout, Does.Contain(Path.Combine("src", "MySite", "MySite.csproj")));
+        Assert.That(result.Stdout, Does.Not.Contain(_directory));
+    }
+
+    [Test]
+    public async Task Text_SummarisesTheWrittenFiles()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
+
+        Assert.That(result.Stdout, Does.Contain("Wrote ").And.Contain("files (--verbose lists them)."));
+        Assert.That(result.Stdout.Split('\n').Select(line => line.TrimEnd('\r')), Has.None.StartsWith("  Wrote src"));
+    }
+
+    [Test]
+    public async Task Verbose_ListsTheWrittenFiles()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build", "--verbose");
+
+        Assert.That(result.Stderr, Does.Contain("Wrote src"));
+        Assert.That(result.Stderr, Does.Not.Contain("Wrote " + _directory));
+    }
+
+    [Test]
+    public async Task Text_RunLocallyComesBeforeDeployInit()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
+
+        int run = result.Stdout.IndexOf("dotnet run", StringComparison.Ordinal);
+        Assert.That(run, Is.GreaterThanOrEqualTo(0));
+        Assert.That(run, Is.LessThan(result.Stdout.IndexOf("umbraco deploy init", StringComparison.Ordinal)));
+    }
+
+    [Test]
+    public async Task Text_ConfigurationInitStep_PointsAtTheProject()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
+
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init --project \"src"));
+    }
+
+    [Test]
+    public void Text_SavedKey_NamesTheCredentialsFileNotTheKey()
+    {
+        NewResult saved = PulledResult() with { CredentialsFile = "/home/me/.umbraco/credentials.json" };
+
+        string text = NewText.Format(saved, [], "/repo", previousUserSecretsId: null);
+
+        Assert.That(text, Does.Contain("  Saved the CI/CD API key to /home/me/.umbraco/credentials.json."));
+    }
+
+    [Test]
     public void Text_ListsTheProductsNextStepsWithTheProjectPath()
     {
+        string project = Path.Combine("src", "MySite", "MySite.csproj");
         ProductCatalog.Product deploy = ProductCatalog.LoadEmbedded().FindProduct("deploy")!;
 
-        string text = NewText.Format(PulledResult(), [deploy], _directory, previousUserSecretsId: null);
+        string text = NewText.Format(PulledResult(), [deploy], "/repo", previousUserSecretsId: null);
 
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
-            "  1. Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):",
-            "       umbraco deploy init --project \"/repo/src/MySite/MySite.csproj\"",
-            "  2. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:",
-            "       dotnet run --project \"/repo/src/MySite/MySite.csproj\"",
+            "  1. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:",
+            $"       dotnet run --project \"{project}\"",
+            "  2. Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):",
+            $"       umbraco deploy init --project \"{project}\"",
             "  3. Deploy the published output")));
     }
 
     [Test]
     public void Text_WithoutProductNextSteps_SuggestsARun()
     {
+        string project = Path.Combine("src", "MySite", "MySite.csproj");
         ProductCatalog.Product forms = ProductCatalog.LoadEmbedded().FindProduct("forms")!;
 
-        string text = NewText.Format(PulledResult(), [forms], _directory, previousUserSecretsId: null);
+        string text = NewText.Format(PulledResult(), [forms], "/repo", previousUserSecretsId: null);
 
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
             "  1. Run the project locally, so Umbraco installs:",
-            "       dotnet run --project \"/repo/src/MySite/MySite.csproj\"",
+            $"       dotnet run --project \"{project}\"",
             "  2. Deploy the published output")));
         Assert.That(text, Does.Not.Contain("umbraco deploy init"));
     }
