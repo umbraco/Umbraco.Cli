@@ -550,7 +550,7 @@ public class CloudApiClientTests
             CancellationToken.None))!;
 
         Assert.That(exception.Message, Does.Contain("to the reject; it may have been accepted anyway"));
-        Assert.That(exception.Hint, Does.Contain("umbraco cloud deployments show -e live"));
+        Assert.That(exception.Hint, Does.Contain("umbraco cloud deployments status -e live"));
         Assert.That(_handler.Requests, Has.Count.EqualTo(1));
     }
 

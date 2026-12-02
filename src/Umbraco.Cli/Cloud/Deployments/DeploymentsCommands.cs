@@ -7,46 +7,21 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c>.
+/// Defines <c>umbraco cloud deployments list|status|create|swap|reject</c>.
 /// </summary>
 internal static class DeploymentsCommands
 {
     public static Command Create(Func<IServiceProvider> services)
-        => new("deployments", "Upload artifacts to Umbraco Cloud and deploy them to environments.")
+        => new("deployments", "Deploy artifacts to Umbraco Cloud environments and follow their deployments.")
         {
-            CreateUploadCommand(services),
-            CreateDeployCommand(services),
-            CreateShowCommand(services),
+            CreateListCommand(services),
+            CreateStatusCommand(services),
+            CreateCreateCommand(services),
             CreateSlotDecisionCommand(services, SlotDecision.Swap),
             CreateSlotDecisionCommand(services, SlotDecision.Reject),
-            CreateListCommand(services),
-            CreateArtifactsCommand(services),
         };
 
-    private static Command CreateUploadCommand(Func<IServiceProvider> services)
-    {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: true);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: true);
-        ArtifactOptions artifact = new();
-
-        var command = new Command("upload", "Upload a zip file or directory as an artifact.") { projectId, config };
-        artifact.AddTo(command);
-        command.Validators.Add(result =>
-        {
-            if (result.GetValue(artifact.File) is not null && result.GetValue(artifact.Path) is not null)
-            {
-                result.AddError("Specify only one of --file or --path.");
-            }
-        });
-
-        command.SetAction((parseResult, cancellationToken) => services()
-            .GetRequiredService<ArtifactsCreateCommandHandler>()
-            .HandleAsync(new ArtifactsCreateCommandSettings(parseResult.GetValue(projectId), artifact.GetSource(parseResult), parseResult.GetValue(config)), cancellationToken));
-
-        return command;
-    }
-
-    private static Command CreateDeployCommand(Func<IServiceProvider> services)
+    private static Command CreateCreateCommand(Func<IServiceProvider> services)
     {
         Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: true);
         Option<string> config = CloudCommands.CreateConfigOption(fromPath: true);
@@ -72,7 +47,7 @@ internal static class DeploymentsCommands
         var noWait = new Option<bool>("--no-wait") { Description = "Return as soon as the deployment has started." };
         Option<TimeSpan> timeout = CreateTimeoutOption();
 
-        var command = new Command("deploy", "Deploy an artifact to an environment, uploading it first when a file or directory is given.")
+        var command = new Command("create", "Deploy an artifact to an environment, uploading it first when a file or directory is given.")
         {
             projectId,
             config,
@@ -140,21 +115,21 @@ internal static class DeploymentsCommands
         return command;
     }
 
-    private static Command CreateShowCommand(Func<IServiceProvider> services)
+    private static Command CreateStatusCommand(Func<IServiceProvider> services)
     {
         Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
         Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
-        var deploymentId = new Argument<string>("deployment-id") { Description = "The ID of the deployment (default: the latest one).", Arity = ArgumentArity.ZeroOrOne };
+        var deploymentId = new Option<string>("--deployment-id") { Description = "The ID of the deployment (default: the latest one)." };
         var environment = new Option<string>("--environment", "-e") { Description = "Show the latest deployment to the environment with this alias, instead of a deployment ID." };
         var wait = new Option<bool>("--wait") { Description = "Wait until the deployment has completed or failed." };
         Option<TimeSpan> timeout = CreateTimeoutOption();
 
-        var command = new Command("show", "Show the status of a deployment.") { deploymentId, projectId, config, environment, wait, timeout };
+        var command = new Command("status", "Show the status of a deployment.") { deploymentId, projectId, config, environment, wait, timeout };
         command.Validators.Add(result =>
         {
             if (result.GetValue(deploymentId) is not null && result.GetValue(environment) is not null)
             {
-                result.AddError("Specify only one of a deployment ID or --environment.");
+                result.AddError("Specify only one of --deployment-id or --environment.");
             }
         });
 
@@ -236,22 +211,6 @@ internal static class DeploymentsCommands
             .HandleAsync(
                 new DeploymentsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), parseResult.GetValue(environment), paging.GetSettings(parseResult)),
                 cancellationToken));
-
-        return command;
-    }
-
-    private static Command CreateArtifactsCommand(Func<IServiceProvider> services)
-    {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
-        PagingOptions paging = new("artifacts");
-
-        var command = new Command("artifacts", "List the artifacts uploaded to the Umbraco Cloud project, for example to find the ID to deploy with --artifact-id.") { projectId, config };
-        paging.AddTo(command);
-
-        command.SetAction((parseResult, cancellationToken) => services()
-            .GetRequiredService<ArtifactsListCommandHandler>()
-            .HandleAsync(new ArtifactsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), paging.GetSettings(parseResult)), cancellationToken));
 
         return command;
     }

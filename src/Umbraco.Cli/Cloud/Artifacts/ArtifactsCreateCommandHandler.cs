@@ -6,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// <c>umbraco cloud deployments upload</c>: uploads an Artifact.
+/// <c>umbraco cloud artifacts create</c>: uploads an Artifact.
 /// </summary>
 internal sealed class ArtifactsCreateCommandHandler
 {

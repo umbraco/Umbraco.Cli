@@ -6,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
-/// <c>umbraco cloud deployments show</c>: shows the status of a Deployment, optionally waiting for it.
+/// <c>umbraco cloud deployments status</c>: shows the status of a Deployment, optionally waiting for it.
 /// </summary>
 internal sealed class DeploymentsStatusCommandHandler
 {

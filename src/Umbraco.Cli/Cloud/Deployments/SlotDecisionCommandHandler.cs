@@ -99,8 +99,8 @@ internal sealed class SlotDecisionCommandHandler
             {
                 // A reject doesn't mark the deployment, so 'show --wait' would stop at once, as it still awaits a swap
                 _reporter.Info(decision == SlotDecision.Swap
-                    ? $"Run 'umbraco cloud deployments show {deployment.DeploymentId} --wait' to follow it."
-                    : $"Run 'umbraco cloud deployments show {deployment.DeploymentId}' to check it.");
+                    ? $"Run 'umbraco cloud deployments status --deployment-id {deployment.DeploymentId} --wait' to follow it."
+                    : $"Run 'umbraco cloud deployments status --deployment-id {deployment.DeploymentId}' to check it.");
             }
             else
             {
@@ -110,7 +110,7 @@ internal sealed class SlotDecisionCommandHandler
                     settings.Timeout,
                     stopAtAwaitingSwap: false,
                     cancellationToken,
-                    followUp: decision == SlotDecision.Swap ? null : $"Run 'umbraco cloud deployments show {deployment.DeploymentId}' to check it.");
+                    followUp: decision == SlotDecision.Swap ? null : $"Run 'umbraco cloud deployments status --deployment-id {deployment.DeploymentId}' to check it.");
             }
         }
 

@@ -6,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// <c>umbraco cloud deployments artifacts</c>: lists the Artifacts uploaded to a project.
+/// <c>umbraco cloud artifacts list</c>: lists the Artifacts uploaded to a project.
 /// </summary>
 internal sealed class ArtifactsListCommandHandler
 {

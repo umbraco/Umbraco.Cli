@@ -42,7 +42,7 @@ internal sealed class DeploymentWaiter
         CancellationToken cancellationToken,
         string? followUp = null)
     {
-        followUp ??= $"Run 'umbraco cloud deployments show {deploymentId} --wait' to keep waiting.";
+        followUp ??= $"Run 'umbraco cloud deployments status --deployment-id {deploymentId} --wait' to keep waiting.";
         try
         {
             return await _reporter.TrackWaitAsync($"deployment {deploymentId}", sink => PollAsync(credentials, deploymentId, timeout, stopAtAwaitingSwap, followUp, sink, cancellationToken));

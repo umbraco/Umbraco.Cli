@@ -32,7 +32,7 @@ public class CloudSmokeTests
     public async Task Credentials_AreAccepted()
     {
         // An unknown deployment is not found (404, exit code 1) rather than unauthorized (401, exit code 5)
-        CliResult result = await CliRunner.RunAsync(_environment, null, "cloud", "deployments", "show", Guid.Empty.ToString(), "--no-progress");
+        CliResult result = await CliRunner.RunAsync(_environment, null, "cloud", "deployments", "status", "--deployment-id", Guid.Empty.ToString(), "--no-progress");
 
         Assert.That(result.ExitCode, Is.Not.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
     }
@@ -52,7 +52,7 @@ public class CloudSmokeTests
             null,
             "cloud",
             "deployments",
-            "deploy",
+            "create",
             "--file",
             artifact,
             "--environment",
@@ -107,7 +107,7 @@ public class CloudSmokeTests
             null,
             "cloud",
             "deployments",
-            "deploy",
+            "create",
             "--file",
             artifact,
             "--environment",

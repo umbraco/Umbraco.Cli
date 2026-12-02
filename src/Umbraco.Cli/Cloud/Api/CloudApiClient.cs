@@ -363,7 +363,7 @@ internal sealed class CloudApiClient : ICloudApiClient
             throw new CliException(
                 $"Umbraco Cloud didn't respond within {RequestTimeout.TotalSeconds:0} seconds to the {decision}; it may have been accepted anyway.",
                 ExitCodes.Error,
-                $"Run 'umbraco cloud deployments show -e {environmentAlias}' to check.",
+                $"Run 'umbraco cloud deployments status -e {environmentAlias}' to check.",
                 exception);
         }
 

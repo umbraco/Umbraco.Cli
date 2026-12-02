@@ -46,6 +46,7 @@ public class CliApplicationTests
     [TestCase(new[] { "cloud", "configuration" }, "umbraco cloud configuration [command] [options]")]
     [TestCase(new[] { "cloud", "environments" }, "umbraco cloud environments [command] [options]")]
     [TestCase(new[] { "cloud", "deployments" }, "umbraco cloud deployments [command] [options]")]
+    [TestCase(new[] { "cloud", "artifacts" }, "umbraco cloud artifacts [command] [options]")]
     [TestCase(new[] { "deploy" }, "umbraco deploy [command] [options]")]
     [TestCase(new[] { "deploy", "schema" }, "umbraco deploy schema [command] [options]")]
     public async Task Group_WithoutSubcommand_ShowsItsHelpOnStdout(string[] args, string usage)
@@ -78,7 +79,7 @@ public class CliApplicationTests
     [Test]
     public async Task InvalidOutputFormat_ReturnsUsageExitCode()
     {
-        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42", "-o", "yaml");
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42", "-o", "yaml");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
     }
@@ -87,7 +88,7 @@ public class CliApplicationTests
     public async Task AttachedShortOptionValue_IsRefused()
     {
         // POSIX bundling is off: -ojson isn't split into -o json
-        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42", "-ojson");
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42", "-ojson");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Run with --help for usage."));
@@ -98,7 +99,7 @@ public class CliApplicationTests
     [TestCase("deploy", "init", "--client-secret=hunter2")]
     [TestCase("deploy", "init", "--client-secret:hunter2")]
     [TestCase("deploy", "init", "--client-secret", "hunter2")]
-    [TestCase("cloud", "deployments", "show", "42", "--client-secret", "hunter2")]
+    [TestCase("cloud", "deployments", "status", "--deployment-id", "42", "--client-secret", "hunter2")]
     public async Task UnrecognizedOption_IsNamedWithoutItsValue(params string[] args)
     {
         CliResult result = await CliRunner.RunAsync(args);
@@ -113,7 +114,7 @@ public class CliApplicationTests
     [TestCase("deploy", "init", "--Hunter2")]
     [TestCase("deploy", "init", "--", "hunter2")]
     [TestCase("--x", "hunter2", "new", "--name", "MySite")]
-    [TestCase("cloud", "deployments", "show", "42", "-ohunter2")]
+    [TestCase("cloud", "deployments", "status", "--deployment-id", "42", "-ohunter2")]
     public async Task UnrecognizedToken_IsNotRepeated(params string[] args)
     {
         CliResult result = await CliRunner.RunAsync(args);
@@ -170,8 +171,8 @@ public class CliApplicationTests
         {
             var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
 
-            ParseResult existing = application.Parse(["cloud", "deployments", "show", "--environment", $"@{responseFile}"]);
-            ParseResult missing = application.Parse(["cloud", "deployments", "show", "--environment", "@something"]);
+            ParseResult existing = application.Parse(["cloud", "deployments", "status", "--environment", $"@{responseFile}"]);
+            ParseResult missing = application.Parse(["cloud", "deployments", "status", "--environment", "@something"]);
 
             Assert.That(existing.Errors, Is.Empty);
             Assert.That(existing.GetValue<string>("--environment"), Is.EqualTo($"@{responseFile}"));
@@ -187,7 +188,7 @@ public class CliApplicationTests
     [Test]
     public async Task MissingCredentials_ReturnsUsageExitCodeWithHint()
     {
-        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "show", "42");
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("error: No Umbraco Cloud project ID was specified.").And.Contain("UMBRACO_CLOUD_PROJECT_ID"));

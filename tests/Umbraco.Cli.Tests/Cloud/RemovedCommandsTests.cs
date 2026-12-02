@@ -12,12 +12,17 @@ namespace Umbraco.Cli.Tests.Cloud;
 public class RemovedCommandsTests
 {
     [TestCase("cloud", "configuration", "init")]
+    [TestCase("cloud", "deployments", "deploy", "--artifact-id", "a-1", "-e", "dev")]
+    [TestCase("cloud", "deployments", "show")]
+    [TestCase("cloud", "deployments", "upload", "--file", "x.zip")]
+    [TestCase("cloud", "deployments", "artifacts")]
+    [TestCase("cloud", "deployments", "status", "d0000000-0000-0000-0000-000000000001")]
     public async Task OldCommand_ReturnsUsageExitCode(params string[] args)
     {
         CliResult result = await CliRunner.RunAsync(args);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Unrecognized command or argument"));
+        Assert.That(result.Stderr, Does.Contain("unrecognized command").IgnoreCase);
         Assert.That(result.Stdout, Does.Not.Contain("[command] [options]"));
     }
 }

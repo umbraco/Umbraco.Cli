@@ -143,13 +143,13 @@ internal static class NewText
         if (result.DeploymentType == "git")
         {
             text.AppendLine($"  {step}. Deploy the source code to Umbraco Cloud (a Git deployment, which needs a git work tree):");
-            text.AppendLine($"       umbraco cloud deployments deploy --path \"{repositoryRoot}\" --environment <alias>");
+            text.AppendLine($"       umbraco cloud deployments create --path \"{repositoryRoot}\" --environment <alias>");
         }
         else
         {
             text.AppendLine($"  {step}. Deploy the published output to Umbraco Cloud (an Artifact deployment):");
             text.AppendLine($"       dotnet publish \"{projectPath}\" --configuration Release --output publish");
-            text.AppendLine("       umbraco cloud deployments deploy --path publish --environment <alias>");
+            text.AppendLine("       umbraco cloud deployments create --path publish --environment <alias>");
         }
     }
 

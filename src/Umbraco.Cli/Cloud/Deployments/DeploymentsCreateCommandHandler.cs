@@ -10,7 +10,7 @@ using Umbraco.Cli.Infrastructure.Processes;
 namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
-/// <c>umbraco cloud deployments deploy</c>: starts a Deployment (uploading the Artifact first when needed) and waits for it.
+/// <c>umbraco cloud deployments create</c>: starts a Deployment (uploading the Artifact first when needed) and waits for it.
 /// </summary>
 internal sealed class DeploymentsCreateCommandHandler
 {
