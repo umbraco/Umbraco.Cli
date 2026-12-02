@@ -9,7 +9,7 @@
     <PackageProjectUrl>https://github.com/umbraco/Umbraco.Cli</PackageProjectUrl>
     <RepositoryUrl>https://github.com/umbraco/Umbraco.Cli</RepositoryUrl>
     <!-- A tag for each product or service with commands (the name of its command group), checked by CliApplicationTests -->
-    <PackageTags>umbraco cli cms cloud deploy</PackageTags>
+    <PackageTags>umbraco cli cms cloud deploy new</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <NeutralLanguage>en-US</NeutralLanguage>
     <Nullable>enable</Nullable>

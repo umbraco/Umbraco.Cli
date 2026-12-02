@@ -1,8 +1,10 @@
+using System.CommandLine;
 using System.Text.Json.Nodes;
 using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.UserSecrets;
@@ -13,6 +15,8 @@ namespace Umbraco.Cli.Tests.Cloud.Prepare;
 [TestFixture]
 internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
 {
+    protected override Action<Command, Func<IServiceProvider>>? ExtendRootCommand => (root, services) => root.Subcommands.Single(command => command.Name == "cloud").Subcommands.Add(CloudPrepareCommand.Create(services));
+
     private const string ProjectId = "00000000-0000-0000-0000-000000000001";
 
     private const string FixedId = "umbraco-cloud-" + ProjectId;
@@ -49,7 +53,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         string[] add = _commands.First(command => command[0] == "package");
         Assert.That(add, Is.EqualTo(new[] { "package", "add", "Umbraco.Cloud.Cms", "--version", "17.2.3", "--project", project, "--no-restore" }));
         Assert.That(File.Exists(Path.Combine(_directory, ".umbraco")), Is.False);
-        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.False);
     }
 
     [Test]
@@ -104,8 +108,8 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "prepare");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("--project").And.Contain("umbraco cloud init --name"));
-        Assert.That(result.Stderr.IndexOf("--project", StringComparison.Ordinal), Is.LessThan(result.Stderr.IndexOf("umbraco cloud init --name", StringComparison.Ordinal)));
+        Assert.That(result.Stderr, Does.Contain("--project").And.Contain("umbraco new --name"));
+        Assert.That(result.Stderr.IndexOf("--project", StringComparison.Ordinal), Is.LessThan(result.Stderr.IndexOf("umbraco new --name", StringComparison.Ordinal)));
     }
 
     [Test]
@@ -158,12 +162,12 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     [Test]
     public async Task SomethingMissing_SaysPrepared()
     {
-        CreateExistingProject(CloudPackages);
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
 
         CliResult result = await RunAsync("cloud", "prepare", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_directory, "umbraco-cloud.json")), Is.False);
         Assert.That(result.Stdout, Does.StartWith("Prepared "));
     }
 

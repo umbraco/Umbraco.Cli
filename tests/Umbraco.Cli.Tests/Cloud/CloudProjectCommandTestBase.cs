@@ -1,3 +1,4 @@
+using System.CommandLine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -72,6 +73,8 @@ internal abstract class CloudProjectCommandTestBase
             .Add("Umbraco.Cloud.StorageProviders.AzureBlob", "18.0.0")
             .Add("Umbraco.Deploy.Cloud", "17.3.1")
             .Add("Umbraco.Deploy.Cloud", "18.1.1")
+            .Add("Umbraco.Deploy.OnPrem", "17.3.1")
+            .Add("Umbraco.Deploy.OnPrem", "18.1.1")
             .Add("Umbraco.Forms", "17.5.2")
             .Add("Umbraco.Forms", "18.1.3")
             .Add("Umbraco.Forms.Deploy", "17.0.1")
@@ -129,6 +132,11 @@ internal abstract class CloudProjectCommandTestBase
         }
     }
 
+    /// <summary>
+    /// Adds commands that are not registered in the CLI to the root command of the runs; none by default.
+    /// </summary>
+    protected virtual Action<Command, Func<IServiceProvider>>? ExtendRootCommand => null;
+
     protected Task<CliResult> RunAsync(params string[] args) => RunAsync(new FakeTimeProvider(Now), args);
 
     protected Task<CliResult> RunAsync(TimeProvider timeProvider, params string[] args)
@@ -143,5 +151,6 @@ internal abstract class CloudProjectCommandTestBase
                 services.AddSingleton(_git.Object);
                 services.AddSingleton(timeProvider);
             },
+            ExtendRootCommand,
             args);
 }

@@ -33,7 +33,7 @@ An Umbraco Cloud project, identified by a project ID and accessed with a project
 _Avoid_: Project (bare), site, subscription
 
 **Cloud scaffold**:
-The repository layout and files Umbraco Cloud creates for a new Cloud project (`.umbraco`, `src/UmbracoProject`, central package management, Cloud-specific settings), which `umbraco cloud init` reproduces for a new Umbraco project.
+The repository layout and files Umbraco Cloud creates for a new Cloud project (`.umbraco`, `src/UmbracoProject`, central package management, Cloud-specific settings), which `umbraco new --cloud` reproduces for a new Umbraco project.
 _Avoid_: Template (that is the Umbraco.Templates `umbraco` template), starter, boilerplate
 
 **Environment**:

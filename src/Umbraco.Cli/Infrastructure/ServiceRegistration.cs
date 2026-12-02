@@ -3,10 +3,10 @@ using Spectre.Console;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
-using Umbraco.Cli.Cloud.Init;
-using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Environments;
+using Umbraco.Cli.Cloud.Prepare;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Deploy;
 using Umbraco.Cli.Deploy.Configuration;
 using Umbraco.Cli.Deploy.ProjectDetection;
@@ -15,6 +15,7 @@ using Umbraco.Cli.Deploy.Schema.Api;
 using Umbraco.Cli.Infrastructure.NuGet;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
 namespace Umbraco.Cli.Infrastructure;
@@ -80,10 +81,13 @@ internal static class ServiceRegistration
         services.AddSingleton<UmbracoReleases>();
         services.AddSingleton<PackageVersionResolver>();
 
-        // umbraco cloud init and umbraco cloud prepare
+        // umbraco new and umbraco cloud prepare
         services.AddTransient<UmbracoProjectCreator>();
+        services.AddTransient<PackageInstaller>();
+        services.AddTransient<ProductPrompt>();
         services.AddTransient<CloudReadiness>();
-        services.AddTransient<CloudInitCommandHandler>();
+        services.AddTransient<NewCommandHandler>();
+        // Not reachable from the command tree since #74432, but kept so the tests can add umbraco cloud prepare back (see CliApplication)
         services.AddTransient<CloudPrepareCommandHandler>();
 
         // umbraco cloud configuration

@@ -1,5 +1,5 @@
 using System.Xml;
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Cloud.Projects;
@@ -129,7 +129,7 @@ internal static class WebProjectLocator
     }
 
     /// <summary>
-    /// Gets the root of the search below: the git repository root, else the current directory (for example right after <c>umbraco cloud init</c>, which doesn't create a repository).
+    /// Gets the root of the search below: the git repository root, else the current directory (for example right after <c>umbraco new</c>, which doesn't create a repository).
     /// </summary>
     private static string SearchRoot(string start) => RepositoryRoot.Find(start) ?? start;
 

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Deploy;
 using Umbraco.Cli.Infrastructure.Output;
+using Umbraco.Cli.New;
 
 namespace Umbraco.Cli.Infrastructure;
 
@@ -16,15 +17,17 @@ internal sealed class CliApplication
     private readonly TextWriter _stdout;
     private readonly TextWriter _stderr;
     private readonly Action<IServiceCollection>? _configureServices;
+    private readonly Action<Command, Func<IServiceProvider>>? _extendRootCommand;
     private readonly GlobalOptions _globalOptions = new();
     private IServiceProvider? _services;
 
-    public CliApplication(IEnvironment environment, TextWriter stdout, TextWriter stderr, Action<IServiceCollection>? configureServices = null)
+    public CliApplication(IEnvironment environment, TextWriter stdout, TextWriter stderr, Action<IServiceCollection>? configureServices = null, Action<Command, Func<IServiceProvider>>? extendRootCommand = null)
     {
         _environment = environment;
         _stdout = stdout;
         _stderr = stderr;
         _configureServices = configureServices;
+        _extendRootCommand = extendRootCommand;
     }
 
     /// <summary>
@@ -36,7 +39,7 @@ internal sealed class CliApplication
     /// POSIX bundling and response files are off, so a value typed on the wrong command reaches the command as it was typed.
     /// Bundling would split a value such as <c>-oHunter2</c> or <c>-hunter2</c> into a known option and the rest of the value, which then shows help or is repeated in a parse error.
     /// Response files would read a value such as <c>@hunter2</c> as a file name, repeated in a parse error when there's no such file, and spliced in as tokens when there is.
-    /// As typed, it's refused without being repeated (see <see cref="GetErrorMessages" />, and <see cref="Cloud.Init.ForwardedTemplateOptions" /> for <c>umbraco cloud init</c>).
+    /// As typed, it's refused without being repeated (see <see cref="GetErrorMessages" />, and <see cref="New.ForwardedTemplateOptions" /> for <c>umbraco new</c>).
     /// </summary>
     private static readonly ParserConfiguration ParserConfiguration = new() { EnablePosixBundling = false, ResponseFileTokenReplacer = null };
 
@@ -128,8 +131,10 @@ internal sealed class CliApplication
             new VersionOption(),
         };
         _globalOptions.AddTo(rootCommand);
+        rootCommand.Subcommands.Add(NewCommand.Create(GetServices));
         rootCommand.Subcommands.Add(CloudCommands.Create(GetServices));
         rootCommand.Subcommands.Add(DeployCommands.Create(GetServices));
+        _extendRootCommand?.Invoke(rootCommand, GetServices);
         return rootCommand;
     }
 

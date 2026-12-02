@@ -1,4 +1,4 @@
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Cloud.Artifacts;

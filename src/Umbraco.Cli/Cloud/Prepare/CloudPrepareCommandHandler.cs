@@ -1,9 +1,10 @@
 using NuGet.Versioning;
-using Umbraco.Cli.Cloud.Init;
+using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Deploy.ProjectDetection;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
+using Umbraco.Cli.New;
 using Umbraco.Cli.Releases;
 
 namespace Umbraco.Cli.Cloud.Prepare;
@@ -18,6 +19,8 @@ internal sealed class CloudPrepareCommandHandler
     private readonly IEnvironment _environment;
     private readonly IDotnetCli _dotnetCli;
     private readonly CloudReadiness _readiness;
+    private readonly PackageInstaller _packageInstaller;
+    private readonly ProductPrompt _productPrompt;
     private readonly UmbracoReleases _releases;
     private readonly TimeProvider _timeProvider;
     private readonly IOutput _output;
@@ -28,6 +31,8 @@ internal sealed class CloudPrepareCommandHandler
         IDotnetCli dotnetCli,
         UmbracoReleases releases,
         CloudReadiness readiness,
+        PackageInstaller packageInstaller,
+        ProductPrompt productPrompt,
         TimeProvider timeProvider,
         IOutput output,
         IReporter reporter)
@@ -36,6 +41,8 @@ internal sealed class CloudPrepareCommandHandler
         _dotnetCli = dotnetCli;
         _releases = releases;
         _readiness = readiness;
+        _packageInstaller = packageInstaller;
+        _productPrompt = productPrompt;
         _timeProvider = timeProvider;
         _output = output;
         _reporter = reporter;
@@ -45,7 +52,7 @@ internal sealed class CloudPrepareCommandHandler
     {
         bool interactive = settings.NonInteractive is false && _environment.IsInputRedirected is false && _environment.IsErrorRedirected is false;
         ProductCatalog catalog = ProductCatalog.LoadEmbedded();
-        CloudReadiness.ValidateProductKeys(settings.Add, catalog);
+        catalog.ValidateAddKeys(settings.Add);
 
         string projectPath = LocateProject(settings.Project);
         string sdkVersion = await _dotnetCli.GetSdkVersionAsync(Path.GetDirectoryName(projectPath)!, cancellationToken);
@@ -60,7 +67,13 @@ internal sealed class CloudPrepareCommandHandler
         _readiness.WarnAboutLifecycle(major);
 
         var filesWritten = new List<string>();
-        CloudSettingsOutcome settingsOutcome = await _readiness.AddPackagesAndSettingsAsync(projectPath, cmsVersion, catalog, settings.Add, referenced, interactive, filesWritten, cancellationToken);
+        // Only the Products the project doesn't have yet are offered
+        IReadOnlyList<string> selected = settings.Add.Count > 0 || interactive is false
+            ? settings.Add
+            : await _productPrompt.SelectAsync(catalog.GetAddable(cloud: true, existingProject: true).Where(product => product.GetPackages(cloud: true).All(referenced.ContainsKey) is false).ToList(), cancellationToken);
+        PackagePlan plan = PackagePlan.Create(catalog, cloud: true, selected, referenced, existingProject: true);
+        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.ResolveAsync(plan, cmsVersion, cancellationToken);
+        await _packageInstaller.InstallAsync(packageResults, projectPath, cancellationToken);
         bool dotUmbracoLeftUnchanged = false;
         if (settings.IsGitDeployment)
         {
@@ -82,10 +95,12 @@ internal sealed class CloudPrepareCommandHandler
             _reporter.Info($"hint: The Cloud scaffold's .gitignore also ignores {string.Join(", ", missing)}; consider adding them to {Path.Combine(repositoryRoot, ".gitignore")}.");
         }
 
-        CloudFinishOutcome finish = await _readiness.FinishAsync(projectPath, settings.NoBuild, cancellationToken);
-        var result = CloudInitResult.Create(created: false, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), settingsOutcome, finish, filesWritten);
+        // Before the build, which puts the UserSecretsId in the assembly the site reads it from
+        CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken);
+        bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
+        var result = NewResult.Create(created: false, cloud: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
-        _output.Write(result, CliJsonContext.Default.CloudInitResult, _ => CloudInitText.Format(result, _environment.CurrentDirectory, finish.PreviousUserSecretsId, dotUmbracoLeftUnchanged));
+        _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, _environment.CurrentDirectory, setUp.PreviousUserSecretsId, dotUmbracoLeftUnchanged));
         return ExitCodes.Success;
     }
 
@@ -93,7 +108,7 @@ internal sealed class CloudPrepareCommandHandler
         => ProjectLocator.Locate(
             project,
             _environment.CurrentDirectory,
-            noProjectHint: "Run it in the Umbraco project's directory, or point to its .csproj with --project. To create a new Umbraco project, use umbraco cloud init --name <name>.");
+            noProjectHint: "Run it in the Umbraco project's directory, or point to its .csproj with --project. To create a new Umbraco project, use umbraco new --name <name>.");
 
     private static NuGetVersion GetCmsVersion(PackageList packages, string projectPath)
     {

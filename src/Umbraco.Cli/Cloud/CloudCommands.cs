@@ -7,7 +7,7 @@ using Umbraco.Cli.Infrastructure;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud init</c>, <c>umbraco cloud prepare</c>, <c>umbraco cloud environments</c> and <c>umbraco cloud configuration</c>).
+/// Defines <c>umbraco cloud deployments upload|deploy|show|swap|reject|list|artifacts</c> (and adds <c>umbraco cloud environments</c> and <c>umbraco cloud configuration</c>).
 /// </summary>
 internal static class CloudCommands
 {
@@ -26,8 +26,6 @@ internal static class CloudCommands
 
         return new Command("cloud", "Work with Umbraco Cloud projects.")
         {
-            Init.CloudInitCommand.Create(services),
-            Prepare.CloudPrepareCommand.Create(services),
             Environments.EnvironmentsCommands.Create(services),
             deployments,
             Configuration.ConfigurationCommands.Create(services),

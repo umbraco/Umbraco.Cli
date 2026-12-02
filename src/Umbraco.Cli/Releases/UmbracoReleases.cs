@@ -94,7 +94,7 @@ internal sealed class UmbracoReleases
     {
         if (major < UmbracoMajor.FirstSupportedMajor)
         {
-            throw new UsageException($"Umbraco {value} isn't supported: umbraco cloud init supports Umbraco {UmbracoMajor.FirstSupportedMajor} and later.");
+            throw new UsageException($"Umbraco {value} isn't supported: umbraco new supports Umbraco {UmbracoMajor.FirstSupportedMajor} and later.");
         }
     }
 }
