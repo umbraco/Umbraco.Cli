@@ -100,6 +100,8 @@ internal sealed class NewCommandHandler
         }
 
         PackagePlan plan = PackagePlan.Create(catalog, cloud, selected, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+        // Before anything is written: a package without a compatible version would otherwise leave a project that blocks the next run
+        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.ResolveAsync(plan, cmsVersion, cancellationToken);
 
         var filesWritten = new List<string>();
         string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, plan.Products, settings.TemplateOptions, filesWritten, cancellationToken);
@@ -109,7 +111,7 @@ internal sealed class NewCommandHandler
         }
 
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
-        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.InstallAsync(plan, projectPath, cmsVersion, cancellationToken);
+        await _packageInstaller.InstallAsync(packageResults, projectPath, cancellationToken);
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         CloudSetUpOutcome? setUp = cloud ? await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken) : null;
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);

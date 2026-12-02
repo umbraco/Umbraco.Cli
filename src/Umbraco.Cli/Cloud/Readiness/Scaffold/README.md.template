@@ -53,7 +53,6 @@ Below is an overview and description of the different parts contained within thi
 │       ├── appsettings.Staging.json                (Cloud Staging specific configuration)
 │       ├── appsettings.Production.json             (Cloud Production/Live specfic configuration)
 │       ├── Program.cs
-│       ├── umbraco-cloud.json                      (Umbraco Cloud specific configuration file - this should only be updated by Umbraco Cloud)
 │       └── UmbracoProject.csproj                   (The Project file used to build and run the Umbraco project - can be renamed)
 ├── .gitignore                            
 ├── .umbraco                                        (Umbraco Project settings used by Umbraco Cloud to build, run and maintain the project in the git repository)

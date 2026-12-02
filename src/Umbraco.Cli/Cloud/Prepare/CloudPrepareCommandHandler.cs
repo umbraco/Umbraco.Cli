@@ -72,7 +72,8 @@ internal sealed class CloudPrepareCommandHandler
             ? settings.Add
             : await _productPrompt.SelectAsync(catalog.GetAddable(cloud: true, existingProject: true).Where(product => product.GetPackages(cloud: true).All(referenced.ContainsKey) is false).ToList(), cancellationToken);
         PackagePlan plan = PackagePlan.Create(catalog, cloud: true, selected, referenced, existingProject: true);
-        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.InstallAsync(plan, projectPath, cmsVersion, cancellationToken);
+        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.ResolveAsync(plan, cmsVersion, cancellationToken);
+        await _packageInstaller.InstallAsync(packageResults, projectPath, cancellationToken);
         bool dotUmbracoLeftUnchanged = false;
         if (settings.IsGitDeployment)
         {
