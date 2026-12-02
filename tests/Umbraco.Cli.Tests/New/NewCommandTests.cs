@@ -116,8 +116,18 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     {
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
 
-        Assert.That(result.Stdout, Does.Contain("Wrote ").And.Contain("files (--verbose lists them)."));
+        Assert.That(result.Stdout, Does.Contain("Wrote 6 files (--verbose lists them)."));
         Assert.That(result.Stdout.Split('\n').Select(line => line.TrimEnd('\r')), Has.None.StartsWith("  Wrote src"));
+    }
+
+    [Test]
+    public void Text_SummarisesASingleWrittenFileInTheSingular()
+    {
+        NewResult single = PulledResult() with { FilesWritten = ["/repo/.umbraco"] };
+
+        string text = NewText.Format(single, [], "/repo", previousUserSecretsId: null);
+
+        Assert.That(text, Does.Contain("  Wrote 1 file (--verbose lists them)."));
     }
 
     [Test]
@@ -1049,7 +1059,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     {
         MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
         _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
         SetUpProductsLast(sequence);
         SetUpCheck("key-1", accepted: true);
         _cloudApi
@@ -1084,15 +1094,33 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task Interactive_Cloud_EmptyKey_IsNotConnectedAndWritesNothingToTheProject()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
+        SetUpProductsLast(sequence);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(json["userSecretsId"], Is.Null);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.EqualTo(ProjectFile));
+        Assert.That(_cloudApi.Invocations, Is.Empty);
+    }
+
+    [Test]
     public async Task Interactive_Cloud_RejectedThreeTimes_StillCreatesTheProjectWithoutUserSecretsId()
     {
         MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
         _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-1");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-1");
         _prompter.InSequence(sequence).Setup(x => x.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-2");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-2");
         _prompter.InSequence(sequence).Setup(x => x.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-3");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-3");
         SetUpProductsLast(sequence);
         SetUpCheck("bad-1", accepted: false);
         SetUpCheck("bad-2", accepted: false);
@@ -1115,9 +1143,9 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     {
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
         MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-1");
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-2");
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-3");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-1");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-2");
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-3");
         SetUpProductsLast(sequence);
         SetUpCheck("bad-1", accepted: false);
         SetUpCheck("bad-2", accepted: false);
@@ -1135,7 +1163,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     {
         MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
         _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
-        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
 
         CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress");
 

@@ -91,7 +91,7 @@ public class CloudConnectorTests
         CloudConnection? connection = await Connector().ConnectAsync(null, interactive: true, CancellationToken.None);
 
         Assert.That(connection, Is.Null);
-        _prompter.Verify(p => p.AskSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _prompter.Verify(p => p.AskOptionalSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.That(_cloudApi.Invocations, Is.Empty);
     }
 
@@ -112,7 +112,7 @@ public class CloudConnectorTests
         _prompter.SetupSequence(p => p.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>()))
             .ReturnsAsync("nope")
             .ReturnsAsync(ProjectId);
-        _prompter.Setup(p => p.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
+        _prompter.Setup(p => p.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
         SetUpCheck(ProjectId, "key-1");
 
         CloudConnection? connection = await Connector().ConnectAsync(null, interactive: true, CancellationToken.None);
@@ -130,7 +130,7 @@ public class CloudConnectorTests
         CloudConnection? connection = await Connector().ConnectAsync(ProjectId, interactive: true, CancellationToken.None);
 
         Assert.That(connection, Is.EqualTo(new CloudConnection(ProjectId, "saved-key", SaveApiKey: true)));
-        _prompter.Verify(p => p.AskSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _prompter.Verify(p => p.AskOptionalSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Test]
@@ -153,7 +153,7 @@ public class CloudConnectorTests
     {
         _prompter.Setup(p => p.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
         _prompter.Setup(p => p.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(OtherProjectId);
-        _prompter.SetupSequence(p => p.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>()))
+        _prompter.SetupSequence(p => p.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>()))
             .ReturnsAsync("wrong")
             .ReturnsAsync("right");
         _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.Is<CloudCredentials>(c => c.ApiKey == "wrong"), null, false, It.IsAny<CancellationToken>()))
@@ -171,7 +171,7 @@ public class CloudConnectorTests
     {
         _prompter.Setup(p => p.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
         _prompter.Setup(p => p.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
-        _prompter.SetupSequence(p => p.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>()))
+        _prompter.SetupSequence(p => p.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>()))
             .ReturnsAsync("typed-key-1")
             .ReturnsAsync("typed-key-2")
             .ReturnsAsync("typed-key-3");
@@ -219,14 +219,16 @@ public class CloudConnectorTests
         SetUpAnswers(id: ProjectId, key: "key-1");
         _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new OperationCanceledException());
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
 
-        Assert.ThrowsAsync<OperationCanceledException>(async () => await Connector().ConnectAsync(null, interactive: true, CancellationToken.None));
+        Assert.ThrowsAsync<OperationCanceledException>(async () => await Connector().ConnectAsync(null, interactive: true, cancellation.Token));
     }
 
     [Test]
     public async Task Interactive_IdFromOption_IsNotAskedAgainAfterARejection()
     {
-        _prompter.SetupSequence(p => p.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>()))
+        _prompter.SetupSequence(p => p.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>()))
             .ReturnsAsync("wrong")
             .ReturnsAsync("right");
         _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.Is<CloudCredentials>(c => c.ApiKey == "wrong"), null, false, It.IsAny<CancellationToken>()))
@@ -239,6 +241,53 @@ public class CloudConnectorTests
         _prompter.Verify(p => p.AskAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Test]
+    public async Task Interactive_EmptyKey_ReturnsNullWithoutChecking()
+    {
+        SetUpAnswers(id: ProjectId, key: "  ");
+
+        CloudConnection? connection = await Connector().ConnectAsync(null, interactive: true, CancellationToken.None);
+
+        Assert.That(connection, Is.Null);
+        Assert.That(_cloudApi.Invocations, Is.Empty);
+    }
+
+    [Test]
+    public async Task Interactive_EmptyKeyAtTheRetry_ReturnsNull()
+    {
+        SetUpAnswers(id: ProjectId);
+        _prompter.SetupSequence(p => p.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>()))
+            .ReturnsAsync("wrong")
+            .ReturnsAsync(string.Empty);
+        _prompter.Setup(p => p.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CloudApiException(HttpStatusCode.Unauthorized, "Rejected."));
+
+        CloudConnection? connection = await Connector().ConnectAsync(null, interactive: true, CancellationToken.None);
+
+        Assert.That(connection, Is.Null);
+        _cloudApi.Verify(api => api.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Interactive_UnparsableResponse_WarnsAndReturnsNull()
+    {
+        SetUpAnswers(id: ProjectId, key: "secret-key-1");
+        _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new System.Text.Json.JsonException("The response isn't JSON."));
+
+        CloudConnection? connection = await Connector().ConnectAsync(null, interactive: true, CancellationToken.None);
+
+        Assert.That(connection, Is.Null);
+        Assert.That(Warnings(), Has.Some.Contain("couldn't be checked").And.Some.Contain("The response isn't JSON."));
+        string output = string.Join(Environment.NewLine, _reporter.Invocations.SelectMany(i => i.Arguments).Select(a => a?.ToString()));
+        Assert.That(output, Does.Not.Contain("secret-key-1"));
+    }
+
+    [Test]
+    public void CloudConnection_ToString_DoesNotPrintTheKey()
+        => Assert.That(new CloudConnection(ProjectId, "secret-key-1", SaveApiKey: true).ToString(), Does.Not.Contain("secret-key-1").And.Contain(ProjectId));
+
     private CloudConnector Connector() => new(_cloudApi.Object, _prompter.Object, _environment, _reporter.Object);
 
     private void SetUpAnswers(string id, string? key = null)
@@ -246,7 +295,7 @@ public class CloudConnectorTests
         _prompter.Setup(p => p.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(id);
         if (key is not null)
         {
-            _prompter.Setup(p => p.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(key);
+            _prompter.Setup(p => p.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(key);
         }
     }
 
@@ -265,7 +314,7 @@ public class CloudConnectorTests
 
         Assert.That(connection, Is.Null);
         Assert.That(Warnings().Single(), Does.Contain(file));
-        _prompter.Verify(p => p.AskSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _prompter.Verify(p => p.AskOptionalSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _cloudApi.Verify(c => c.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 

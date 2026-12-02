@@ -25,6 +25,11 @@ internal interface IPrompter
     Task<string> AskSecretAsync(string question, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Asks for a secret without echoing it; it may be left empty.
+    /// </summary>
+    Task<string> AskOptionalSecretAsync(string question, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Asks a yes/no question; an empty answer is <paramref name="defaultValue" />.
     /// </summary>
     Task<bool> ConfirmAsync(string question, bool defaultValue, CancellationToken cancellationToken);

@@ -85,7 +85,7 @@ internal sealed record NewResult
 
     /// <summary>
     /// Gets whether the configuration was pulled from Umbraco Cloud into the user secrets: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
-    /// (there is no Umbraco Cloud connection: no project ID, or it was rejected); <see langword="null" /> without Umbraco Cloud.
+    /// (there is no Umbraco Cloud connection: no project ID, or it was rejected; also a project ID without a key, as without prompts, where <c>userSecretsId</c> is set); <see langword="null" /> without Umbraco Cloud.
     /// </summary>
     public string? Configuration { get; init; }
 

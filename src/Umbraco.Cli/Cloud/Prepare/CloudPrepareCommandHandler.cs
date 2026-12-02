@@ -104,6 +104,11 @@ internal sealed class CloudPrepareCommandHandler
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = NewResult.Create(created: false, cloud: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
+        foreach (string file in result.FilesWritten)
+        {
+            _reporter.Verbose($"Wrote {Path.GetRelativePath(_environment.CurrentDirectory, file)}");
+        }
+
         _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, _environment.CurrentDirectory, setUp.PreviousUserSecretsId, dotUmbracoLeftUnchanged));
         return ExitCodes.Success;
     }

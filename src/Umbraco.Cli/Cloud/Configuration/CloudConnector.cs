@@ -12,7 +12,13 @@ namespace Umbraco.Cli.Cloud.Configuration;
 /// <param name="ProjectId">The project ID, normalized.</param>
 /// <param name="ApiKey">The CI/CD API key, trimmed; <c>null</c> when there's none.</param>
 /// <param name="SaveApiKey">Whether the key may be saved in the CLI's credentials file: it was typed or already saved, not read from the environment variable.</param>
-internal sealed record CloudConnection(string ProjectId, string? ApiKey, bool SaveApiKey);
+internal sealed record CloudConnection(string ProjectId, string? ApiKey, bool SaveApiKey)
+{
+    /// <summary>
+    /// Describes the connection without the API key, which is never printed, not even in debug output.
+    /// </summary>
+    public override string ToString() => $"{nameof(CloudConnection)} {{ {nameof(ProjectId)} = {ProjectId}, {nameof(SaveApiKey)} = {SaveApiKey} }}";
+}
 
 /// <summary>
 /// Resolves the Umbraco Cloud project ID and CI/CD API key for <c>umbraco new</c>: from the option and the environment variables, and in an interactive run
@@ -36,10 +42,20 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
     public const string ApiKeyQuestion = "CI/CD API key:";
 
     /// <summary>
+    /// The question for the CI/CD API key in <c>umbraco new</c>, which can be left empty.
+    /// </summary>
+    public const string ApiKeyOptionalQuestion = "CI/CD API key (leave empty to set it up later):";
+
+    /// <summary>
     /// The number of times the project ID and key are checked with Umbraco Cloud before giving up.
     /// </summary>
     public const int MaxChecks = 3;
 
+    private const string ContinueWithoutConnecting = "hint: Continuing without connecting to Umbraco Cloud; run 'umbraco cloud configuration init' later.";
+
+    /// <summary>
+    /// Resolves the project ID and key, and in an interactive run asks for what's missing and checks them with Umbraco Cloud (up to <see cref="MaxChecks" /> times).
+    /// </summary>
     /// <param name="projectIdOption">The project ID option, already normalized.</param>
     /// <param name="interactive">Whether prompting (and with it checking with Umbraco Cloud) is allowed.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
@@ -97,7 +113,7 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
                 // Saving a typed key would fail on the same file, so the project isn't connected (the message names the file, never its content)
                 reporter.Warning(
                     $"{exception.Message} The UserSecretsId wasn't set and the configuration wasn't pulled.",
-                    "Fix or delete the file, then run 'umbraco cloud configuration init' in the project's directory.");
+                    "Fix or delete the file, then run 'umbraco cloud configuration init'.");
                 return null;
             }
         }
@@ -107,6 +123,7 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
             apiKey = await AskApiKeyAsync(cancellationToken);
             if (apiKey is null)
             {
+                reporter.Info(ContinueWithoutConnecting);
                 return null;
             }
         }
@@ -122,16 +139,20 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
             }
             catch (CloudApiException exception) when (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
             {
-                reporter.Warning("The Umbraco Cloud project ID or CI/CD API key wasn't accepted.", exception.Hint);
-                if (fromEnvironment || check >= MaxChecks)
+                // The key is asked again unless it came from the environment variable or the checks are used up
+                bool retry = fromEnvironment is false && check < MaxChecks;
+                reporter.Warning("The Umbraco Cloud project ID or CI/CD API key wasn't accepted.", retry ? null : exception.Hint);
+                if (retry is false)
                 {
+                    reporter.Info(ContinueWithoutConnecting);
                     return null;
                 }
             }
-            catch (Exception exception) when (exception is CliException or HttpRequestException)
+            catch (Exception exception) when (exception is not OperationCanceledException || cancellationToken.IsCancellationRequested is false)
             {
-                // The messages never quote the key
+                // Whatever fails (also an unparsable response), the project is created without the connection; the messages never quote the key
                 reporter.Warning($"The project ID and CI/CD API key couldn't be checked with Umbraco Cloud: {exception.Message}", (exception as CliException)?.Hint);
+                reporter.Info(ContinueWithoutConnecting);
                 return null;
             }
 
@@ -143,10 +164,9 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
             apiKey = await AskApiKeyAsync(cancellationToken);
             if (apiKey is null)
             {
+                reporter.Info(ContinueWithoutConnecting);
                 return null;
             }
-
-            fromEnvironment = false;
         }
     }
 
@@ -194,16 +214,13 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
         }
     }
 
+    /// <summary>
+    /// Asks for the CI/CD API key, which can be left empty (<c>null</c>: the project isn't connected).
+    /// </summary>
     private async Task<string?> AskApiKeyAsync(CancellationToken cancellationToken)
     {
-        string answer = await prompter.AskSecretAsync(ApiKeyQuestion, cancellationToken);
-        if (string.IsNullOrWhiteSpace(answer))
-        {
-            reporter.Warning("No CI/CD API key was entered.");
-            return null;
-        }
-
-        return answer.Trim();
+        string answer = await prompter.AskOptionalSecretAsync(ApiKeyOptionalQuestion, cancellationToken);
+        return string.IsNullOrWhiteSpace(answer) ? null : answer.Trim();
     }
 
     /// <summary>
@@ -213,5 +230,8 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
     private string? ReadSavedKey(string projectId)
         => new CloudCredentialsStore(environment.DataDirectory).Read(projectId)?.ApiKey is { } saved && string.IsNullOrWhiteSpace(saved) is false ? saved.Trim() : null;
 
-    private string? GetVariable(string name) => environment.GetVariable(name) is { Length: > 0 } value && string.IsNullOrWhiteSpace(value) is false ? value : null;
+    /// <summary>
+    /// Gets an environment variable; <c>null</c> when it's not set or blank.
+    /// </summary>
+    private string? GetVariable(string name) => environment.GetVariable(name) is { } value && string.IsNullOrWhiteSpace(value) is false ? value : null;
 }
