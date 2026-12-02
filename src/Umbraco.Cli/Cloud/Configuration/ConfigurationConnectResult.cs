@@ -1,7 +1,7 @@
 namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// The result of <c>umbraco cloud configuration init</c>, as written with <c>--output json</c>: the project ID, where things were written and the names of the
+/// The result of <c>umbraco cloud configuration connect</c>, as written with <c>--output json</c>: the project ID, where things were written and the names of the
 /// pulled values, never the CI/CD API key or the values.
 /// </summary>
 internal sealed record ConfigurationConnectResult

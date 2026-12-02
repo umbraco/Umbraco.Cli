@@ -120,14 +120,14 @@ internal static class NewText
             text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), and run:");
             text.AppendLine("       umbraco cloud configuration pull");
             text.AppendLine("     Or save the key for this repository and pull with:");
-            text.AppendLine($"       umbraco cloud configuration init --project \"{projectPath}\"");
+            text.AppendLine($"       umbraco cloud configuration connect --project \"{projectPath}\"");
         }
         else if (result.Configuration != "pulled" && result.UserSecretsId is null)
         {
             // No project ID, or setting the UserSecretsId failed (with a warning)
             text.AppendLine($"  {step++}. Set the project's UserSecretsId, save its CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
             text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run:");
-            text.AppendLine($"       umbraco cloud configuration init --project \"{projectPath}\"");
+            text.AppendLine($"       umbraco cloud configuration connect --project \"{projectPath}\"");
         }
         else if (result.Configuration == "failed")
         {

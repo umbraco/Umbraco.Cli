@@ -38,7 +38,7 @@ internal sealed class CloudCredentialsStore(string dataDirectory)
             // The exception's message can quote the file, which holds the CI/CD API key
             throw new CliException(
                 $"The CLI's credentials file {path} can't be read.",
-                hint: "Delete it, then run 'umbraco cloud configuration init' to save the CI/CD API key again.");
+                hint: "Delete it, then run 'umbraco cloud configuration connect' to save the CI/CD API key again.");
         }
     }
 

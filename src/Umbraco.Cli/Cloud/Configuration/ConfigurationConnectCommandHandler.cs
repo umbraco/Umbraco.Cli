@@ -11,7 +11,7 @@ using Umbraco.Cli.Infrastructure.UserSecrets;
 namespace Umbraco.Cli.Cloud.Configuration;
 
 /// <summary>
-/// <c>umbraco cloud configuration init</c>: sets the fixed <c>UserSecretsId</c> of the Umbraco Cloud project on the web project, saves the CI/CD API key from the
+/// <c>umbraco cloud configuration connect</c>: sets the fixed <c>UserSecretsId</c> of the Umbraco Cloud project on the web project, saves the CI/CD API key from the
 /// Umbraco Cloud Portal in the CLI's credentials file, so the commands run in the repository use them, then pulls the configuration into the user secrets.
 /// </summary>
 internal sealed class ConfigurationConnectCommandHandler

@@ -100,8 +100,8 @@ internal sealed class CloudReadiness(
 
     /// <summary>
     /// Sets the project's fixed <c>UserSecretsId</c> for the connection's project, copying the developer's own values when another ID is replaced, and pulls into
-    /// the user secrets of that ID when the connection has a key: the same steps as <c>umbraco cloud configuration init</c>, and the key is saved only when the
-    /// connection says so. A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration init</c> can set it up later.
+    /// the user secrets of that ID when the connection has a key: the same steps as <c>umbraco cloud configuration connect</c>, and the key is saved only when the
+    /// connection says so. A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration connect</c> can set it up later.
     /// </summary>
     /// <returns>What was done, or <c>null</c> when there's no connection, or the set-up failed (<c>Failed</c>).</returns>
     private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> TrySetUpUserSecretsAsync(string projectPath, CloudConnection? connection, CancellationToken cancellationToken)
@@ -126,7 +126,7 @@ internal sealed class CloudReadiness(
             // An invalid or symbolically linked project file, or one that can't be written (the messages name the file, never its content)
             reporter.Warning(
                 $"The UserSecretsId wasn't set and the configuration wasn't pulled: {exception.Message}",
-                "Fix it, then run 'umbraco cloud configuration init' in the project's directory.");
+                "Fix it, then run 'umbraco cloud configuration connect' in the project's directory.");
             return (null, true);
         }
     }

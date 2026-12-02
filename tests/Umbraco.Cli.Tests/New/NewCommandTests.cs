@@ -150,11 +150,11 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Text_ConfigurationInitStep_PointsAtTheProject()
+    public async Task Text_ConfigurationConnectStep_PointsAtTheProject()
     {
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
 
-        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init --project \"src"));
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration connect --project \"src"));
     }
 
     [Test]
@@ -887,7 +887,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Cloud_NoProjectIdVariable_LeavesCsprojAndSuggestsConfigurationInit()
+    public async Task Cloud_NoProjectIdVariable_LeavesCsprojAndSuggestsConfigurationConnect()
     {
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build", "-o", "json");
 
@@ -902,7 +902,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         UseSubdirectory("other");
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Set the project's UserSecretsId, save its CI/CD API key"));
-        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration init").And.Contain("4. Deploy"));
+        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration connect").And.Contain("4. Deploy"));
     }
 
     [Test]
@@ -927,7 +927,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.ExitCode, Is.EqualTo(ExitCodes.Success), text.ToString());
         Assert.That(text.Stdout, Does.Not.Contain("Set the project's UserSecretsId"));
-        Assert.That(text.Stdout, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("umbraco cloud configuration pull").And.Contain("umbraco cloud configuration init"));
+        Assert.That(text.Stdout, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("umbraco cloud configuration pull").And.Contain("umbraco cloud configuration connect"));
     }
 
     [Test]
@@ -991,7 +991,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain($"Pulled the configuration from the development environment into the user secrets ({FixedId})."));
         Assert.That(result.Stdout, Does.Contain($"  Set UserSecretsId in {Path.Combine("src", "MySite", "MySite.csproj")}. Commit it"));
-        Assert.That(result.Stdout, Does.Not.Contain("umbraco cloud configuration init"));
+        Assert.That(result.Stdout, Does.Not.Contain("umbraco cloud configuration connect"));
     }
 
     [Test]
@@ -1080,7 +1080,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Interactive_Cloud_EmptyProjectId_NoUserSecretsIdAndConfigurationInitStep()
+    public async Task Interactive_Cloud_EmptyProjectId_NoUserSecretsIdAndConfigurationConnectStep()
     {
         MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
         _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
@@ -1089,7 +1089,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init"));
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration connect"));
         Assert.That(CsprojUserSecretsId.Read(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.Null);
         Assert.That(_cloudApi.Invocations, Is.Empty);
     }

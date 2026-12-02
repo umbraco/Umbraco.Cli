@@ -80,22 +80,22 @@ internal sealed class CloudCredentialsResolverTests
     }
 
     [Test]
-    public void Resolve_NoStoredKey_HintNamesConfigurationInit()
+    public void Resolve_NoStoredKey_HintNamesConfigurationConnect()
     {
         Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
 
         UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
 
-        Assert.That(exception.Hint, Does.StartWith("Run 'umbraco cloud configuration init'").And.Contain(CloudCredentialsResolver.ApiKeyVariable));
+        Assert.That(exception.Hint, Does.StartWith("Run 'umbraco cloud configuration connect'").And.Contain(CloudCredentialsResolver.ApiKeyVariable));
         Assert.That(exception.Message, Does.Contain(IdA));
     }
 
     [Test]
-    public void Resolve_NoProject_HintNamesConfigurationInit()
+    public void Resolve_NoProject_HintNamesConfigurationConnect()
     {
         UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
 
-        Assert.That(exception.Hint, Does.StartWith("Run 'umbraco cloud configuration init'"));
+        Assert.That(exception.Hint, Does.StartWith("Run 'umbraco cloud configuration connect'"));
     }
 
     [Test]
