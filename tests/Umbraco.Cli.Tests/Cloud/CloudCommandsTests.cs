@@ -491,6 +491,22 @@ public class CloudCommandsTests
         Assert.That(_handler.Requests, Is.Empty);
     }
 
+    [TestCase("cloud", "artifacts", "create", "--path", "")]
+    [TestCase("cloud", "artifacts", "create", "--path", "   ")]
+    [TestCase("cloud", "artifacts", "create", "--file", "")]
+    [TestCase("cloud", "deployments", "create", "-e", "dev", "--path", "")]
+    [TestCase("cloud", "deployments", "create", "-e", "dev", "--artifact-id", "")]
+    public async Task Create_EmptySource_ReturnsUsageExitCodeWithoutUploading(params string[] args)
+    {
+        _environment.CurrentDirectory = CreateRepository(dotUmbraco: true);
+
+        CliResult result = await RunAsync(args);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("can't be empty"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
     [Test]
     public async Task ArtifactsCreate_FileAndPath_ReturnsUsageExitCode()
     {

@@ -38,7 +38,15 @@ internal sealed class ArtifactOptions
         string names = artifactId is null ? "--file or --path" : "--artifact-id, --file or --path";
         command.Validators.Add(result =>
         {
-            int sources = new[] { artifactId, File, Path }.Count(option => option is not null && result.GetValue(option) is not null);
+            Option<string>[] given = new[] { artifactId, File, Path }.OfType<Option<string>>().Where(option => result.GetValue(option) is not null).ToArray();
+
+            // An empty value (such as an unset variable in a pipeline) would otherwise be the current directory
+            foreach (Option<string> option in given.Where(option => string.IsNullOrWhiteSpace(result.GetValue(option))))
+            {
+                result.AddError($"{option.Name} can't be empty.");
+            }
+
+            int sources = given.Length;
             if (sources == 0)
             {
                 result.AddError($"Specify one of {names}.");
