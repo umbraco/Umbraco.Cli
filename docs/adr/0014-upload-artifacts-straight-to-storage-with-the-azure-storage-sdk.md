@@ -20,6 +20,7 @@ The upload URL is a credential. It's never shown: `ArtifactUploadTarget.ToString
 ## Consequences
 
 - The CLI depends on `Azure.Storage.Blobs`, and with it on Azure.Core, System.ClientModel, Microsoft.Identity.Client (MSAL, which Azure.Core depends on, though the CLI authenticates with the SAS token only), Apache.Arrow and more `Microsoft.Extensions.*` packages: 14 more assemblies, and about 5 MB more (from 18 to 23 MB of assemblies). A trimmed publish of the CLI gives no trim warnings with it.
-- The SDK has its own retry policy (5 retries, exponential from 1 to 30 seconds) and per-request timeout, separate from the CLI's retries of API requests.
+- The SDK has its own retry policy (5 retries, exponential from 1 to 30 seconds) and per-request timeout, separate from the CLI's retries of API requests. The timeout is 10 minutes rather than the SDK's 100 seconds, which would need about 2.7 Mbps for four blocks of 8 MiB at a time.
+- A retried request to complete the upload can overlap one Umbraco Cloud is still completing, and then gets a 409 although the upload may be completed. So a 409 after a retry says the artifact may be completed and how to find out, rather than that the upload failed.
 - A network that only allows the CI/CD API must also allow HTTPS to Umbraco Cloud's storage, as the README says.
-- Umbraco Cloud doesn't return when the upload URL expires, and returns the reason for refusing a completed upload (a checksum that doesn't match, or an Artifact the project can't deploy) only in the text of the problem. #74408 asks for both, so the CLI can say more than "run the command again".
+- Umbraco Cloud doesn't return when the upload URL expires, and returns the reason for refusing a completed upload (a checksum that doesn't match, or an Artifact the project can't deploy) only in the text of the problem, so the CLI can't say more than "run the command again".
