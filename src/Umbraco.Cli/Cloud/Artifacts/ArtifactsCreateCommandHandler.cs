@@ -1,5 +1,4 @@
 using Umbraco.Cli.Cloud.Api;
-using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 

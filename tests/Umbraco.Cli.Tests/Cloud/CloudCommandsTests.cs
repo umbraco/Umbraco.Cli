@@ -72,6 +72,23 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsCreate_RelativeFile_IsTakenFromTheCurrentDirectory()
+    {
+        // Not the test process's directory, which a path resolved without the current directory would use
+        string current = Path.Combine(_directory, "work");
+        Directory.CreateDirectory(Path.Combine(current, "out"));
+        await File.WriteAllTextAsync(Path.Combine(current, "out", "site.zip"), "relative zip");
+        _environment.CurrentDirectory = current;
+        RespondToUpload("""{ "artifactId": "a-1", "fileName": "site.zip", "fileSize": 12 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--file", Path.Combine("out", "site.zip"), "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests[1].Uri.Host, Is.EqualTo("storage.test"));
+        Assert.That(_handler.Requests[1].BodyText, Is.EqualTo("relative zip"));
+    }
+
+    [Test]
     public async Task ArtifactsCreate_NeverShowsTheUploadUrl()
     {
         string zip = Path.Combine(_directory, "site.zip");

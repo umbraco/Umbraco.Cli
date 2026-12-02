@@ -1,5 +1,3 @@
-using Umbraco.Cli.Cloud.Artifacts;
-
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
