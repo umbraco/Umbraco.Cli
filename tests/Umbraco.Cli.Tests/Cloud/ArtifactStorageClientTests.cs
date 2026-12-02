@@ -118,14 +118,70 @@ public class ArtifactStorageClientTests
         Assert.That(exception.ToString(), Does.Not.Contain("s3cr3t-signature").And.Not.Contain("sig="));
     }
 
+    [Test]
+    public void UploadAsync_RefusedOnEveryAttempt_ShowsOnlyTheStatus()
+    {
+        for (int i = 0; i <= ArtifactStorageClient.MaxRetries; i++)
+        {
+            _handler.Respond(HttpStatusCode.ServiceUnavailable, configure: response =>
+            {
+                response.Headers.Add("x-ms-error-code", "ServerBusy");
+                response.Content = new StringContent("""<?xml version="1.0" encoding="utf-8"?><Error><Code>ServerBusy</Code><Message>Details of the request</Message></Error>""", Encoding.UTF8, "application/xml");
+            });
+        }
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => CreateClient().UploadAsync(UploadUri, _zipPath, progress: null, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud's storage refused the upload of the artifact (503 ServerBusy)."));
+        Assert.That(exception.InnerException, Is.Null);
+        Assert.That(exception.ToString(), Does.Not.Contain("Details of the request").And.Not.Contain("s3cr3t-signature"));
+    }
+
+    [Test]
+    public void UploadAsync_EveryAttemptTimesOut_FailsWithoutTheSdksException()
+    {
+        for (int i = 0; i <= ArtifactStorageClient.MaxRetries; i++)
+        {
+            _handler.Hang();
+        }
+
+        CliException exception = Assert.ThrowsAsync<CliException>(
+            () => CreateClient(networkTimeout: TimeSpan.FromMilliseconds(50)).UploadAsync(UploadUri, _zipPath, progress: null, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.StartWith("Could not upload the artifact to Umbraco Cloud's storage:"));
+        Assert.That(exception.InnerException, Is.Null);
+        Assert.That(_handler.Requests, Has.Count.EqualTo(ArtifactStorageClient.MaxRetries + 1));
+    }
+
+    [Test]
+    public void UploadAsync_Canceled_ThrowsOperationCanceled()
+    {
+        _handler.Hang();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        Assert.ThrowsAsync<OperationCanceledException>(() => CreateClient().UploadAsync(UploadUri, _zipPath, progress: null, cancellation.Token));
+    }
+
+    [Test]
+    public void UploadAsync_ZipCannotBeRead_FailsWithACliException()
+    {
+        File.Delete(_zipPath);
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => CreateClient().UploadAsync(UploadUri, _zipPath, progress: null, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Does.StartWith("Could not upload the artifact to Umbraco Cloud's storage:").And.Contain(Path.GetFileName(_zipPath)));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
     private static string? Comp(RecordedRequest request) => HttpUtility.ParseQueryString(request.Uri.Query)["comp"];
 
     /// <summary>
     /// Creates the client with almost no delay between retries, and with one block at a time when <paramref name="blockSize" /> is set, so the blocks arrive in order.
     /// </summary>
-    private ArtifactStorageClient CreateClient(int? blockSize = null) => new(new HttpClient(_handler, disposeHandler: false))
+    private ArtifactStorageClient CreateClient(int? blockSize = null, TimeSpan? networkTimeout = null) => new(new HttpClient(_handler, disposeHandler: false))
     {
         RetryDelay = TimeSpan.FromMilliseconds(1),
+        NetworkTimeout = networkTimeout ?? TimeSpan.FromMinutes(10),
         BlockSize = blockSize ?? ArtifactStorageClient.DefaultBlockSize,
         MaxConcurrency = blockSize is null ? ArtifactStorageClient.DefaultMaxConcurrency : 1,
     };

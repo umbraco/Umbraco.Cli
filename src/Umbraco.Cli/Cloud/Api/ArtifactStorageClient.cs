@@ -45,6 +45,13 @@ internal sealed class ArtifactStorageClient : IArtifactStorageClient
     /// </summary>
     internal TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// Gets the time a single request to storage may take before it's retried (settable for tests). The SDK's default of 100 seconds would need about
+    /// 2.7 Mbps for <see cref="MaxConcurrency" /> blocks of <see cref="BlockSize" /> at a time, so a slow pipeline agent would fail every block; 10 minutes
+    /// needs about 0.5 Mbps, and still retries a connection that stalls. The upload URL expires anyway, and cancellation stops the upload at any time.
+    /// </summary>
+    internal TimeSpan NetworkTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
     public async Task UploadAsync(Uri uploadUri, string zipPath, IProgress<long>? progress, CancellationToken cancellationToken)
     {
         var options = new BlobClientOptions
@@ -56,6 +63,7 @@ internal sealed class ArtifactStorageClient : IArtifactStorageClient
                 MaxRetries = MaxRetries,
                 Delay = RetryDelay,
                 MaxDelay = TimeSpan.FromSeconds(30),
+                NetworkTimeout = NetworkTimeout,
             },
         };
 
@@ -65,7 +73,6 @@ internal sealed class ArtifactStorageClient : IArtifactStorageClient
         options.Diagnostics.ApplicationId = "umbraco-cli";
 
         var blob = new BlockBlobClient(uploadUri, options);
-        await using var file = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
         var uploadOptions = new BlobUploadOptions
         {
             HttpHeaders = new BlobHttpHeaders { ContentType = "application/zip" },
@@ -78,25 +85,39 @@ internal sealed class ArtifactStorageClient : IArtifactStorageClient
             },
         };
 
-        // The SDK's exceptions aren't passed on (the CLI shows inner exceptions with --verbose), as they can carry details of the request
+        // The SDK's exceptions are never passed on, also not as inner exceptions (the CLI shows those with --verbose), as they can carry details of the request
         try
         {
+            await using var file = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
             await blob.UploadAsync(file, uploadOptions, cancellationToken);
         }
-        catch (RequestFailedException exception) when (exception.Status != 0)
+        catch (Exception exception) when (cancellationToken.IsCancellationRequested && exception is not CliException)
         {
-            string errorCode = string.IsNullOrEmpty(exception.ErrorCode) ? string.Empty : $" {exception.ErrorCode}";
-            throw new CliException(
-                $"Umbraco Cloud's storage refused the upload of the artifact ({exception.Status}{errorCode}).",
-                hint: exception.Status == 403
-                    ? "The upload URL is only valid for a limited time (by default 60 minutes), so it may have expired: run the command again."
-                    : "Run the command again; if it keeps failing, contact Umbraco Cloud support.");
+            // The SDK can surface a cancellation as the failures of its attempts together (an AggregateException) rather than an OperationCanceledException
+            throw new OperationCanceledException(cancellationToken);
         }
-        catch (Exception exception) when (exception is RequestFailedException or AggregateException && cancellationToken.IsCancellationRequested is false)
+        catch (Exception exception) when (exception is not CliException)
         {
-            // No response (status 0), or every retry failed without one (the SDK then throws the failures of all attempts together)
-            throw new CliException($"Could not upload the artifact to Umbraco Cloud's storage: {GetRootCause(exception).Message}");
+            // A refusal from storage, no response (status 0) or a request timing out, every retry failing (the SDK then throws the failures of all attempts
+            // together), or reading the zip
+            Exception rootCause = GetRootCause(exception);
+            throw rootCause is RequestFailedException { Status: not 0 } refused
+                ? CreateRefusedException(refused)
+                : new CliException($"Could not upload the artifact to Umbraco Cloud's storage: {rootCause.Message}");
         }
+    }
+
+    /// <summary>
+    /// Gives the error for a response from storage, with only its status and Azure's error code: its message and content can describe the request.
+    /// </summary>
+    private static CliException CreateRefusedException(RequestFailedException exception)
+    {
+        string errorCode = string.IsNullOrEmpty(exception.ErrorCode) ? string.Empty : $" {exception.ErrorCode}";
+        return new CliException(
+            $"Umbraco Cloud's storage refused the upload of the artifact ({exception.Status}{errorCode}).",
+            hint: exception.Status == 403
+                ? "The upload URL is only valid for a limited time (by default 60 minutes), so it may have expired: run the command again."
+                : "Run the command again; if it keeps failing, contact Umbraco Cloud support.");
     }
 
     private static Exception GetRootCause(Exception exception)
