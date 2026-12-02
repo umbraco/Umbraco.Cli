@@ -26,13 +26,15 @@ internal sealed class ArtifactUploader
     private readonly IArtifactStorageClient _storageClient;
     private readonly ArtifactZipBuilder _zipBuilder;
     private readonly IReporter _reporter;
+    private readonly TimeProvider _timeProvider;
 
-    public ArtifactUploader(ICloudApiClient cloudApiClient, IArtifactStorageClient storageClient, ArtifactZipBuilder zipBuilder, IReporter reporter)
+    public ArtifactUploader(ICloudApiClient cloudApiClient, IArtifactStorageClient storageClient, ArtifactZipBuilder zipBuilder, IReporter reporter, TimeProvider timeProvider)
     {
         _cloudApiClient = cloudApiClient;
         _storageClient = storageClient;
         _zipBuilder = zipBuilder;
         _reporter = reporter;
+        _timeProvider = timeProvider;
     }
 
     /// <summary>
@@ -72,18 +74,26 @@ internal sealed class ArtifactUploader
         }
 
         string description = source.File is not null ? Path.GetFileName(source.File) : "artifact";
-        await _reporter.TrackUploadAsync(
-            $"Uploading {description}",
-            length,
-            async progress =>
-            {
-                await _storageClient.UploadAsync(target.UploadUri, package.ZipPath, progress, cancellationToken);
-                return true;
-            });
+        try
+        {
+            await _reporter.TrackUploadAsync(
+                $"Uploading {description}",
+                length,
+                async progress =>
+                {
+                    await _storageClient.UploadAsync(target.UploadUri, package.ZipPath, progress, cancellationToken);
+                    return true;
+                });
+        }
+        catch (CliException exception) when (target.HasExpired(_timeProvider.GetUtcNow()))
+        {
+            // Storage refuses an expired upload URL (403), and an upload that has run that long fails anyway: it can no longer be completed
+            throw new CliException(target.FormatExpired(exception.Message.TrimEnd('.')), hint: ArtifactUploadTarget.ExpiredHint, innerException: exception);
+        }
 
         // Umbraco Cloud reads the whole artifact back to check it, which takes a while for a large one
         _reporter.Info("Umbraco Cloud is checking the uploaded artifact.");
-        return await _cloudApiClient.CompleteArtifactUploadAsync(credentials, target.ArtifactId, contentMd5, cancellationToken);
+        return await _cloudApiClient.CompleteArtifactUploadAsync(credentials, target, contentMd5, cancellationToken);
     }
 
     private static void ThrowIfTooLarge(long length, long maxLength)

@@ -2,7 +2,7 @@
 
 The CLI uploads Artifacts through the CI/CD API v3 instead of `POST v2/projects/{projectId}/deployments/artifacts`, which took the zip through the API (and Azure API Management in front of it), so an Artifact was limited to 256 MiB. The v3 upload is three steps:
 
-1. `POST v3/projects/{projectId}/deployments/artifacts/upload-url` returns the Artifact's ID, a short-lived URL to upload it to, and the largest Artifact Umbraco Cloud completes (`maxUploadBytes`, 2 GiB).
+1. `POST v3/projects/{projectId}/deployments/artifacts/upload-url` returns the Artifact's ID, a short-lived URL to upload it to, when that URL expires (`expiresOn`, also the deadline for step 3), and the largest Artifact Umbraco Cloud completes (`maxUploadBytes`, 2 GiB).
 2. The zip is uploaded to that URL: an Azure Blob Storage block blob, with a write-only SAS token for that one blob, valid for 60 minutes by default (`DefaultUploadSasExpiry` in the Update service of Umbraco.Cloud.Deployment).
 3. `POST v3/projects/{projectId}/deployments/artifacts/{artifactId}/complete` with the zip's MD5 hash (`contentMd5`). Umbraco Cloud reads the uploaded Artifact back, checks its size, hash and deployment type, and only then makes it deployable.
 
@@ -23,4 +23,5 @@ The upload URL is a credential. It's never shown: `ArtifactUploadTarget.ToString
 - The SDK has its own retry policy (5 retries, exponential from 1 to 30 seconds) and per-request timeout, separate from the CLI's retries of API requests. The timeout is 10 minutes rather than the SDK's 100 seconds, which would need about 2.7 Mbps for four blocks of 8 MiB at a time.
 - A retried request to complete the upload can overlap one Umbraco Cloud is still completing, and then gets a 409 although the upload may be completed. So a 409 after a retry says the artifact may be completed and how to find out, rather than that the upload failed.
 - A network that only allows the CI/CD API must also allow HTTPS to Umbraco Cloud's storage, as the README says.
-- Umbraco Cloud doesn't return when the upload URL expires, and returns the reason for refusing a completed upload (a checksum that doesn't match, or an Artifact the project can't deploy) only in the text of the problem, so the CLI can't say more than "run the command again".
+- An upload to storage that fails, or a 409 from completing the upload, after `expiresOn` (by the CLI's clock) is reported as the upload URL having expired, with a hint that the upload was too slow, rather than as storage's 403 or a generic refusal. The CLI doesn't warn beforehand that an upload won't finish in time, as it only learns the upload speed while uploading.
+- A refused upload (422) carries a `reason`, which says what to do next: `ContentMismatch` (the uploaded content doesn't match `contentMd5`) says to run the command again; `DeploymentTypeMismatch` (on a project that deploys published output, the Artifact isn't the output of `dotnet publish`) says what to deploy instead, as the same Artifact is refused again. A 422 without a reason, or with one added after this CLI, says to run the command again, as the API documents for it.

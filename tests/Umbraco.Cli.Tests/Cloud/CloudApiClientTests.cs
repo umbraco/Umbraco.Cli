@@ -15,6 +15,8 @@ public class CloudApiClientTests
 {
     private static readonly CloudCredentials Credentials = new("00000000-0000-0000-0000-000000000001", "secret-key");
 
+    private static readonly ArtifactUploadTarget Upload = new("a-1", new Uri("https://storage.test/artifacts/a-1.zip?sig=s3cr3t-signature"), maxUploadBytes: null);
+
     private const string Configuration = """
         { "projectId": "00000000-0000-0000-0000-000000000001", "environmentId": "00000000-0000-0000-0000-0000000000e1", "environmentAlias": "development",
           "environmentVariables": [
@@ -36,7 +38,7 @@ public class CloudApiClientTests
     public void TearDown() => _handler.Dispose();
 
     private const string UploadUrlResponse = """
-        { "artifactId": "a-1", "uploadUri": "https://storage.test/artifacts/a-1.zip?sv=2025-01-05&sig=s3cr3t-signature", "blobType": "BlockBlob", "maxUploadBytes": 2147483648 }
+        { "artifactId": "a-1", "uploadUri": "https://storage.test/artifacts/a-1.zip?sv=2025-01-05&sig=s3cr3t-signature", "blobType": "BlockBlob", "maxUploadBytes": 2147483648, "expiresOn": "2026-12-02T15:30:00Z" }
         """;
 
     [Test]
@@ -56,6 +58,17 @@ public class CloudApiClientTests
         Assert.That(target.ArtifactId, Is.EqualTo("a-1"));
         Assert.That(target.UploadUri, Is.EqualTo(new Uri("https://storage.test/artifacts/a-1.zip?sv=2025-01-05&sig=s3cr3t-signature")));
         Assert.That(target.MaxUploadBytes, Is.EqualTo(2147483648));
+        Assert.That(target.ExpiresOn, Is.EqualTo(new DateTimeOffset(2026, 12, 2, 15, 30, 0, TimeSpan.Zero)));
+    }
+
+    [Test]
+    public async Task CreateArtifactUploadAsync_WithoutExpiresOn_HasNoExpiry()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "uploadUri": "https://storage.test/artifacts/a-1.zip?sig=s" }""");
+
+        ArtifactUploadTarget target = await CreateClient().CreateArtifactUploadAsync(Credentials, null, null, CancellationToken.None);
+
+        Assert.That(target.ExpiresOn, Is.Null);
     }
 
     [Test]
@@ -81,7 +94,7 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileName": "a-1.zip", "fileSize": 11, "detectedDeploymentType": "ArtifactDeployment" }""");
 
-        ArtifactResponse artifact = await CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None);
+        ArtifactResponse artifact = await CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None);
 
         RecordedRequest request = _handler.Requests.Single();
         Assert.That(request.Method, Is.EqualTo(HttpMethod.Post));
@@ -102,7 +115,7 @@ public class CloudApiClientTests
             .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1" }""");
 
         ArtifactResponse artifact = await TimeAdvancer.RunAsync(
-            CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None),
+            CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None),
             _timeProvider,
             TimeSpan.FromSeconds(1));
 
@@ -115,7 +128,7 @@ public class CloudApiClientTests
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "The artifact upload 'a-1' can no longer be completed - the upload window closed." }""");
 
-        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None))!;
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None))!;
 
         Assert.That(exception.Message, Does.Contain("can no longer be completed - the upload window closed"));
         Assert.That(exception.Hint, Does.Contain("again"));
@@ -130,7 +143,7 @@ public class CloudApiClientTests
             .Respond(HttpStatusCode.GatewayTimeout, """{ "title": "Gateway Timeout" }""")
             .Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "No uploaded artifact found at the expected location." }""");
 
-        Task<ArtifactResponse> complete = CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None);
+        Task<ArtifactResponse> complete = CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None);
         CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => TimeAdvancer.RunAsync(complete, _timeProvider, TimeSpan.FromSeconds(1)))!;
 
         Assert.That(exception.Message, Does.Contain("repeated request").And.Contain("may have completed it").And.Contain("No uploaded artifact found"));
@@ -139,14 +152,67 @@ public class CloudApiClientTests
     }
 
     [Test]
-    public void CompleteArtifactUploadAsync_Refused_ShowsWhy()
+    public void CompleteArtifactUploadAsync_ConflictAfterTheUploadUrlExpired_SaysTheUploadTookTooLong()
     {
-        _handler.Respond(HttpStatusCode.UnprocessableEntity, """{ "title": "The uploaded artifact was refused", "detail": "The archive has no Umbraco.Core.dll at its root." }""");
+        // Umbraco Cloud refuses to complete an upload after its URL expired, with a 409
+        var upload = new ArtifactUploadTarget("a-1", Upload.UploadUri, maxUploadBytes: null, expiresOn: new DateTimeOffset(2026, 12, 2, 15, 30, 0, TimeSpan.FromHours(1)));
+        _timeProvider.SetUtcNow(new DateTimeOffset(2026, 12, 2, 14, 31, 0, TimeSpan.Zero));
+        _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "The artifact upload 'a-1' can no longer be completed - the upload window closed." }""");
 
-        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, "a-1", "q83vEjRWeJA=", CancellationToken.None))!;
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, upload, "q83vEjRWeJA=", CancellationToken.None))!;
 
-        Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud refused the uploaded artifact (The archive has no Umbraco.Core.dll at its root)."));
+        Assert.That(exception.Message, Is.EqualTo("The upload URL expired at 14:30:00 UTC, before the upload of the artifact was completed (The artifact upload 'a-1' can no longer be completed - the upload window closed)."));
+        Assert.That(exception.Hint, Does.Contain("Run the command again").And.Contain("faster connection"));
+    }
+
+    [Test]
+    public void CompleteArtifactUploadAsync_ConflictBeforeTheUploadUrlExpired_KeepsUmbracoCloudsReason()
+    {
+        var upload = new ArtifactUploadTarget("a-1", Upload.UploadUri, maxUploadBytes: null, expiresOn: new DateTimeOffset(2026, 12, 2, 14, 30, 0, TimeSpan.Zero));
+        _timeProvider.SetUtcNow(new DateTimeOffset(2026, 12, 2, 14, 29, 0, TimeSpan.Zero));
+        _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "No uploaded artifact found at the expected location." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, upload, "q83vEjRWeJA=", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("No uploaded artifact found at the expected location."));
+        Assert.That(exception.Hint, Is.EqualTo("Run the command again to upload the artifact again."));
+    }
+
+    [Test]
+    public void CompleteArtifactUploadAsync_ContentMismatch_SaysTheUploadedContentDiffersAndToUploadAgain()
+    {
+        _handler.Respond(HttpStatusCode.UnprocessableEntity, """{ "title": "The uploaded artifact was refused", "detail": "The uploaded content does not match the contentMd5.", "reason": "ContentMismatch" }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("The artifact Umbraco Cloud received doesn't match the file that was uploaded (The uploaded content does not match the contentMd5)."));
+        Assert.That(exception.Hint, Does.Contain("Run the command again").And.Contain("nothing changes the file"));
         Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void CompleteArtifactUploadAsync_DeploymentTypeMismatch_SaysToDeployThePublishedOutput()
+    {
+        _handler.Respond(HttpStatusCode.UnprocessableEntity, """{ "title": "The uploaded artifact was refused", "detail": "The archive has no Umbraco.Core.dll at its root.", "reason": "DeploymentTypeMismatch" }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud refused the artifact, as it isn't the kind of deployment the project takes (The archive has no Umbraco.Core.dll at its root)."));
+        Assert.That(exception.Hint, Does.Contain("dotnet publish").And.Contain("Umbraco.Core.dll"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [TestCase("")]
+    [TestCase(""", "reason": "SomethingNew" """)]
+    public void CompleteArtifactUploadAsync_RefusedWithoutAKnownReason_ShowsWhyAndSaysToUploadAgain(string reason)
+    {
+        // A refusal Umbraco Cloud doesn't classify, or a reason added after this CLI, is handled by uploading again under a new upload URL
+        _handler.Respond(HttpStatusCode.UnprocessableEntity, $$"""{ "title": "The uploaded artifact was refused", "detail": "The artifact could not be read"{{reason}} }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud refused the uploaded artifact (The artifact could not be read)."));
+        Assert.That(exception.Hint, Is.EqualTo("Run the command again to upload the artifact again."));
     }
 
     [Test]

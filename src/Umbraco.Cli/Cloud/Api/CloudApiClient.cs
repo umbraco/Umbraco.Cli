@@ -32,6 +32,11 @@ internal sealed class CloudApiClient : ICloudApiClient
     private const string EnvironmentNotFoundTitle = "Environment was not found";
 
     /// <summary>
+    /// The hint for an upload that can't be completed: running the command again uploads the artifact under a new upload URL.
+    /// </summary>
+    private const string UploadAgainHint = "Run the command again to upload the artifact again.";
+
+    /// <summary>
     /// Gets the base address of the API: the default, or an override that must use HTTPS (HTTP only for localhost), because every request carries the API key.
     /// </summary>
     public static Uri GetBaseAddress(string? overrideUrl, string variable)
@@ -112,15 +117,15 @@ internal sealed class CloudApiClient : ICloudApiClient
             throw new CliException("Umbraco Cloud didn't return an artifact ID and an HTTPS URL to upload the artifact to.");
         }
 
-        return new ArtifactUploadTarget(model.ArtifactId, uploadUri, model.MaxUploadBytes);
+        return new ArtifactUploadTarget(model.ArtifactId, uploadUri, model.MaxUploadBytes, model.ExpiresOn);
     }
 
-    public async Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, string artifactId, string contentMd5, CancellationToken cancellationToken)
+    public async Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, ArtifactUploadTarget upload, string contentMd5, CancellationToken cancellationToken)
     {
         // Safe to retry: a completed upload is completed again with the same checksum, so a lost response doesn't fail the upload. A retry that overlaps
         // a request Umbraco Cloud is still completing gets a 409 instead, so a 409 after a retry doesn't say the upload failed
         ProjectDeploymentArtifactModel artifact = await SendIdempotentAsync(
-            () => ProjectV3(credentials).Deployments.Artifacts[artifactId].Complete.ToPostRequestInformation(
+            () => ProjectV3(credentials).Deployments.Artifacts[upload.ArtifactId].Complete.ToPostRequestInformation(
                 new ProjectDeploymentCompleteArtifactUploadV3RequestBody { ContentMd5 = contentMd5 }),
             credentials,
             ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue,
@@ -131,22 +136,53 @@ internal sealed class CloudApiClient : ICloudApiClient
                 // A repeated request overlapping one Umbraco Cloud was still completing gets a 409 once the first has moved the upload, so it may be completed
                 HttpStatusCode.Conflict when retried => new CloudApiException(
                     statusCode,
-                    $"Umbraco Cloud refused a repeated request to complete the upload of artifact {artifactId}{FormatProblem(problem)}, but the first request may have completed it.",
-                    $"Deploy it with --artifact-id {artifactId}: Umbraco Cloud refuses an artifact whose upload wasn't completed. If it's refused, run the command again to upload the artifact again."),
+                    $"Umbraco Cloud refused a repeated request to complete the upload of artifact {upload.ArtifactId}{FormatProblem(problem)}, but the first request may have completed it.",
+                    $"Deploy it with --artifact-id {upload.ArtifactId}: Umbraco Cloud refuses an artifact whose upload wasn't completed. If it's refused, run the command again to upload the artifact again."),
+
+                // The upload took longer than its URL is valid for, which is also the deadline for completing it
+                HttpStatusCode.Conflict when upload.HasExpired(_timeProvider.GetUtcNow()) => new CloudApiException(
+                    statusCode,
+                    upload.FormatExpired(GetProblemText(problem)),
+                    ArtifactUploadTarget.ExpiredHint),
 
                 // The upload window closed, or the content changed or was never fully written: completing it again can't succeed
                 HttpStatusCode.Conflict => new CloudApiException(
                     statusCode,
                     $"{GetProblemText(problem) ?? "Umbraco Cloud can no longer complete the upload of the artifact (409 Conflict)"}.",
-                    "Run the command again to upload the artifact again."),
+                    UploadAgainHint),
 
-                // The content doesn't match the checksum, or isn't what the project deploys: Umbraco Cloud's detail says which
-                HttpStatusCode.UnprocessableEntity => new CloudApiException(statusCode, $"Umbraco Cloud refused the uploaded artifact{FormatProblem(problem)}."),
+                HttpStatusCode.UnprocessableEntity => CreateRefusedException(statusCode, problem),
                 HttpStatusCode.RequestEntityTooLarge => new CloudApiException(statusCode, $"Umbraco Cloud refused the uploaded artifact, as it's too large{FormatProblem(problem)}."),
                 _ => null,
             },
             cancellationToken);
         return CloudApiMapping.ToArtifact(artifact);
+    }
+
+    /// <summary>
+    /// Gives the error for an uploaded Artifact Umbraco Cloud refused (422), by the <c>reason</c> it gives (<c>ArtifactUploadRefusalReasons</c> in the Update service
+    /// of Umbraco.Cloud.Deployment). A refusal without a reason, or with one added after this CLI, is handled by uploading again under a new upload URL, as the
+    /// API documents.
+    /// </summary>
+    private static CloudApiException CreateRefusedException(HttpStatusCode statusCode, ProblemDetails? problem)
+    {
+        string? reason = problem?.AdditionalData.TryGetValue("reason", out object? value) is true ? value as string : null;
+        return reason switch
+        {
+            // The artifact is left uncompleted, but uploading it again needs the CLI to run again: it doesn't keep the upload URL
+            "ContentMismatch" => new CloudApiException(
+                statusCode,
+                $"The artifact Umbraco Cloud received doesn't match the file that was uploaded{FormatProblem(problem)}.",
+                "Run the command again to upload the artifact again. If it keeps failing, check that nothing changes the file while it's being uploaded."),
+
+            // The upload is closed, and the same artifact is refused again
+            "DeploymentTypeMismatch" => new CloudApiException(
+                statusCode,
+                $"Umbraco Cloud refused the artifact, as it isn't the kind of deployment the project takes{FormatProblem(problem)}.",
+                "A project that deploys published output needs the output of dotnet publish, with Umbraco.Core.dll at its root: deploy the publish folder with --path, or a zip of it with --file."),
+
+            _ => new CloudApiException(statusCode, $"Umbraco Cloud refused the uploaded artifact{FormatProblem(problem)}.", UploadAgainHint),
+        };
     }
 
     public async Task<ArtifactPage> ListArtifactsAsync(CloudCredentials credentials, int skip, int take, CancellationToken cancellationToken)
