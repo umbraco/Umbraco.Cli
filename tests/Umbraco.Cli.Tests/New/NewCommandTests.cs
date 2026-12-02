@@ -303,6 +303,27 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task Cloud_IncludedProductWithoutACompatibleVersion_FailsBeforeWritingAnything()
+    {
+        // No Umbraco.Forms for Umbraco 18, as when a CMS prerelease ships before the matching Forms one
+        _nuGet = new FakeNuGetClient()
+            .Add("Umbraco.Cms", "18.0.0", new DateTimeOffset(2026, 6, 25, 0, 0, 0, TimeSpan.Zero))
+            .Add("Umbraco.Templates", "18.2.0")
+            .Add("Umbraco.Cloud.Cms", "18.0.3", dependencies: "Umbraco.Cms.Core [18.0.0, 19.0.0)")
+            .Add("Umbraco.Cloud.StorageProviders.AzureBlob", "18.0.0")
+            .Add("Umbraco.Deploy.Cloud", "18.1.1")
+            .Add("Umbraco.Forms", "17.5.2")
+            .Add("Umbraco.Forms.Deploy", "18.0.1");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No version of Umbraco.Forms is compatible with Umbraco 18.2.0."));
+        Assert.That(_commands, Is.Empty);
+        Assert.That(Directory.EnumerateFileSystemEntries(_directory), Is.Empty);
+    }
+
+    [Test]
     public async Task New_DirectoryWithOtherFiles_IsAllowed()
     {
         File.WriteAllText(Path.Combine(_directory, "setup.ps1"), "x");
@@ -903,6 +924,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Set the project's UserSecretsId, save its CI/CD API key"));
         Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration init").And.Contain("4. Deploy"));
+        Assert.That(text.Stdout, Does.Contain("Do this before you run the site locally: without the configuration, the site runs but you can't log in to the backoffice."));
     }
 
     [Test]
@@ -991,7 +1013,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain($"Pulled the configuration from the development environment into the user secrets ({FixedId})."));
         Assert.That(result.Stdout, Does.Contain($"  Set UserSecretsId in {Path.Combine("src", "MySite", "MySite.csproj")}. Commit it"));
-        Assert.That(result.Stdout, Does.Not.Contain("umbraco cloud configuration init"));
+        Assert.That(result.Stdout, Does.Not.Contain("umbraco cloud configuration init").And.Not.Contain("before you run the site locally"));
     }
 
     [Test]
