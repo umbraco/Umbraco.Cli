@@ -41,6 +41,31 @@ public class CliApplicationTests
         Assert.That(result.Stdout, Does.Contain("umbraco deploy init [options]"));
     }
 
+    [TestCase(new string[0], "umbraco [command] [options]")]
+    [TestCase(new[] { "cloud" }, "umbraco cloud [command] [options]")]
+    [TestCase(new[] { "cloud", "configuration" }, "umbraco cloud configuration [command] [options]")]
+    [TestCase(new[] { "cloud", "environments" }, "umbraco cloud environments [command] [options]")]
+    [TestCase(new[] { "cloud", "deployments" }, "umbraco cloud deployments [command] [options]")]
+    [TestCase(new[] { "deploy" }, "umbraco deploy [command] [options]")]
+    [TestCase(new[] { "deploy", "schema" }, "umbraco deploy schema [command] [options]")]
+    public async Task Group_WithoutSubcommand_ShowsItsHelpOnStdout(string[] args, string usage)
+    {
+        CliResult result = await CliRunner.RunAsync(args);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain(usage));
+        Assert.That(result.Stderr, Is.Empty);
+    }
+
+    [Test]
+    public async Task Group_WithUnknownSubcommand_ReturnsUsageExitCode()
+    {
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "lst");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stdout, Does.Not.Contain("[command] [options]"));
+    }
+
     [Test]
     public async Task UnknownCommand_ReturnsUsageExitCode()
     {
@@ -126,12 +151,12 @@ public class CliApplicationTests
     public void GetErrorMessages_KeepsOtherErrors()
     {
         var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
-        ParseResult parseResult = application.Parse(["cloud", "nonsense"]);
+        ParseResult parseResult = application.Parse(["cloud", "deployments", "swap", "nonsense"]);
 
         IReadOnlyList<string> messages = CliApplication.GetErrorMessages(parseResult);
 
         Assert.That(messages, Has.Count.EqualTo(2));
-        Assert.That(messages[0], Does.Not.Contain("nonsense"));
+        Assert.That(messages[0], Does.Not.Contain("nonsense").And.Contain("--environment"));
         Assert.That(messages[1], Is.EqualTo("Unrecognized command or argument (not repeated, as it may be a value)."));
     }
 
