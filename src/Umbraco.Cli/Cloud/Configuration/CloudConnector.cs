@@ -85,7 +85,23 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
             return new CloudConnection(projectId, environmentKey, SaveApiKey: false);
         }
 
-        string? apiKey = environmentKey ?? ReadSavedKey(projectId);
+        string? apiKey = environmentKey;
+        if (apiKey is null)
+        {
+            try
+            {
+                apiKey = ReadSavedKey(projectId);
+            }
+            catch (CliException exception)
+            {
+                // Saving a typed key would fail on the same file, so the project isn't connected (the message names the file, never its content)
+                reporter.Warning(
+                    $"{exception.Message} The UserSecretsId wasn't set and the configuration wasn't pulled.",
+                    "Fix or delete the file, then run 'umbraco cloud configuration init' in the project's directory.");
+                return null;
+            }
+        }
+
         if (apiKey is null)
         {
             apiKey = await AskApiKeyAsync(cancellationToken);
@@ -191,20 +207,11 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
     }
 
     /// <summary>
-    /// Reads the key saved in the CLI's credentials file; <c>null</c> when there's none, or the file can't be read (which warns).
+    /// Reads the key saved in the CLI's credentials file; <c>null</c> when there's none.
     /// </summary>
+    /// <exception cref="CliException">The file can't be read (the message names the file, never its content).</exception>
     private string? ReadSavedKey(string projectId)
-    {
-        try
-        {
-            return new CloudCredentialsStore(environment.DataDirectory).Read(projectId)?.ApiKey is { } saved && string.IsNullOrWhiteSpace(saved) is false ? saved.Trim() : null;
-        }
-        catch (CliException exception)
-        {
-            reporter.Warning(exception.Message, exception.Hint);
-            return null;
-        }
-    }
+        => new CloudCredentialsStore(environment.DataDirectory).Read(projectId)?.ApiKey is { } saved && string.IsNullOrWhiteSpace(saved) is false ? saved.Trim() : null;
 
     private string? GetVariable(string name) => environment.GetVariable(name) is { Length: > 0 } value && string.IsNullOrWhiteSpace(value) is false ? value : null;
 }

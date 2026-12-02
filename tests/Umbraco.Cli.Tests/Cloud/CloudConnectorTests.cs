@@ -254,6 +254,21 @@ public class CloudConnectorTests
         => _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.Is<CloudCredentials>(c => c.ProjectId == projectId && c.ApiKey == apiKey), null, false, It.IsAny<CancellationToken>()))
             .ReturnsAsync((string?)null);
 
+    [Test]
+    public async Task Interactive_UnreadableCredentialsFile_IsNotConnectedWithoutAskingOrChecking()
+    {
+        string file = new CloudCredentialsStore(_environment.DataDirectory).PathFor(ProjectId);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "not json");
+
+        CloudConnection? connection = await Connector().ConnectAsync(ProjectId, interactive: true, CancellationToken.None);
+
+        Assert.That(connection, Is.Null);
+        Assert.That(Warnings().Single(), Does.Contain(file));
+        _prompter.Verify(p => p.AskSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cloudApi.Verify(c => c.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     private void SaveKey(string projectId, string apiKey)
         => new CloudCredentialsStore(_environment.DataDirectory).Write(new CloudCredentialsFile { ProjectId = projectId, ApiKey = apiKey });
 

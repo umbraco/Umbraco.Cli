@@ -1089,6 +1089,28 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task Interactive_Cloud_UnreadableCredentialsFile_IsNotConnectedAndLeavesTheCsprojUnchanged()
+    {
+        string file = new CloudCredentialsStore(_environment.DataDirectory).PathFor(ProjectId);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "not json");
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        SetUpProductsLast(sequence);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("warning").And.Contain("can't be read"));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["userSecretsId"], Is.Null);
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(json["credentialsFile"], Is.Null);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.EqualTo(ProjectFile));
+        Assert.That(_cloudApi.Invocations, Is.Empty);
+    }
+
+    [Test]
     public async Task ProjectIdOption_ImpliesCloud()
     {
         CliResult result = await RunAsync("new", "--name", "MySite", "--project-id", ProjectId, "--no-build", "-o", "json");
