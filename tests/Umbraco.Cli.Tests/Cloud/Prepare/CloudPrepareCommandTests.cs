@@ -156,7 +156,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         CliResult third = await RunAsync("cloud", "prepare", "--no-build");
 
         Assert.That(third.ExitCode, Is.EqualTo(ExitCodes.Success), third.ToString());
-        Assert.That(third.Stdout, Does.StartWith($"{project} (Umbraco 17.7.0) is already prepared for Umbraco Cloud."));
+        Assert.That(third.Stdout, Does.StartWith($"{Path.GetFileName(project)} (Umbraco 17.7.0) is already prepared for Umbraco Cloud."));
     }
 
     [Test]

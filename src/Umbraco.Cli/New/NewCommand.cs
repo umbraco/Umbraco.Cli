@@ -23,6 +23,11 @@ internal static class NewCommand
             Description = "How the project is deployed to Umbraco Cloud (implies --cloud): artifact (published output, the default) or git (source code, with the .umbraco file and README.md of a Cloud repository).",
             HelpName = "artifact|git",
         }.AcceptOnlyFromAmong("artifact", "git");
+        var projectId = new Option<string>("--project-id")
+        {
+            Description = "The Umbraco Cloud project ID, from the Umbraco Cloud Portal (Configuration > CI/CD Flow). Implies --cloud.",
+            HelpName = "project-id",
+        };
         var name = new Option<string>("--name", "-n") { Description = "The name of the new Umbraco project." };
         var version = new Option<string>("--version") { Description = "The Umbraco version of the new project: latest (default), lts, rc, beta, next, a major (17), a major.minor (17.2) or an exact version.", HelpName = "version" };
         var developmentMode = new Option<string>("--development-mode")
@@ -45,6 +50,7 @@ internal static class NewCommand
         {
             cloud,
             deploymentType,
+            projectId,
             name,
             version,
             developmentMode,
@@ -62,6 +68,11 @@ internal static class NewCommand
             {
                 result.AddError("--deployment-type can only be used for an Umbraco Cloud project.");
             }
+
+            if (result.GetValue(cloud) is false && result.GetResult(projectId) is not null)
+            {
+                result.AddError("--project-id can only be used for an Umbraco Cloud project.");
+            }
         });
 
         command.SetAction((parseResult, cancellationToken) =>
@@ -71,6 +82,7 @@ internal static class NewCommand
             {
                 Cloud = parseResult.GetValue(cloud),
                 DeploymentType = parseResult.GetValue(deploymentType),
+                ProjectId = parseResult.GetValue(projectId),
                 Name = parseResult.GetValue(name),
                 Version = parseResult.GetValue(version),
                 DevelopmentMode = parseResult.GetValue(developmentMode),

@@ -1,5 +1,7 @@
 using NuGet.Versioning;
 using Umbraco.Cli.Cloud;
+using Umbraco.Cli.Cloud.Configuration;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -16,6 +18,7 @@ internal sealed class NewCommandHandler
 
     private readonly IEnvironment _environment;
     private readonly CloudReadiness _readiness;
+    private readonly CloudConnector _connector;
     private readonly UmbracoReleases _releases;
     private readonly UmbracoProjectCreator _creator;
     private readonly PackageInstaller _packageInstaller;
@@ -29,6 +32,7 @@ internal sealed class NewCommandHandler
         IEnvironment environment,
         UmbracoReleases releases,
         CloudReadiness readiness,
+        CloudConnector connector,
         UmbracoProjectCreator creator,
         PackageInstaller packageInstaller,
         ProductPrompt productPrompt,
@@ -40,6 +44,7 @@ internal sealed class NewCommandHandler
         _environment = environment;
         _releases = releases;
         _readiness = readiness;
+        _connector = connector;
         _creator = creator;
         _packageInstaller = packageInstaller;
         _productPrompt = productPrompt;
@@ -60,6 +65,9 @@ internal sealed class NewCommandHandler
         }
 
         catalog.ValidateAddKeys(settings.Add.Where(key => IsNoProducts(key) is false).ToList());
+
+        // A usage error before any prompt
+        string? projectId = settings.ProjectId is null ? null : ProjectIds.Normalize(settings.ProjectId);
 
         string currentDirectory = _environment.CurrentDirectory;
         // Any project file: new doesn't check whether it's an Umbraco project, which needs a restore
@@ -82,9 +90,13 @@ internal sealed class NewCommandHandler
         UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, CloudReadiness.GetRootFileNames(settings.IsGitDeployment), repositoryRoot);
         NuGetVersion cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
 
-        // --deployment-type implies Umbraco Cloud (the parser refuses it with --cloud false)
+        // --deployment-type and --project-id imply Umbraco Cloud (the parser refuses them with --cloud false)
         bool cloud = settings.Cloud ?? (settings.DeploymentType is not null
+            || projectId is not null
             || (interactive && await _prompter.ConfirmAsync("Will it be hosted on Umbraco Cloud?", defaultValue: true, cancellationToken)));
+
+        // Before the Products and before anything is written: the project ID and key are asked for, and checked with Umbraco Cloud, while cancelling still writes nothing
+        CloudConnection? connection = cloud ? await _connector.ConnectAsync(projectId, interactive, cancellationToken) : null;
 
         // The Products are chosen before anything is written, as the creator adds their extras
         IReadOnlyList<string> selected = noProducts ? []
@@ -113,9 +125,14 @@ internal sealed class NewCommandHandler
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
         await _packageInstaller.InstallAsync(packageResults, projectPath, cancellationToken);
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
-        CloudSetUpOutcome? setUp = cloud ? await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken) : null;
+        CloudSetUpOutcome? setUp = cloud ? await _readiness.SetUpUserSecretsAsync(projectPath, connection, cancellationToken) : null;
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = NewResult.Create(created: true, cloud, settings.DeploymentType ?? "artifact", repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
+
+        foreach (string file in result.FilesWritten)
+        {
+            _reporter.Verbose($"Wrote {Path.GetRelativePath(currentDirectory, file)}");
+        }
 
         _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId));
         return ExitCodes.Success;

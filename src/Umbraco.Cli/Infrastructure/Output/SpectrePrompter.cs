@@ -30,8 +30,14 @@ internal sealed class SpectrePrompter : IPrompter
         return (defaultValue.Length == 0 ? prompt : prompt.DefaultValue(defaultValue)).ShowAsync(_console, cancellationToken);
     }
 
+    public Task<string> AskOptionalAsync(string question, CancellationToken cancellationToken)
+        => new TextPrompt<string>(Markup.Escape(question)).AllowEmpty().ShowAsync(_console, cancellationToken);
+
     public Task<string> AskSecretAsync(string question, CancellationToken cancellationToken)
         => new TextPrompt<string>(Markup.Escape(question)).Secret().ShowAsync(_console, cancellationToken);
+
+    public Task<string> AskOptionalSecretAsync(string question, CancellationToken cancellationToken)
+        => new TextPrompt<string>(Markup.Escape(question)).Secret().AllowEmpty().ShowAsync(_console, cancellationToken);
 
     public Task<bool> ConfirmAsync(string question, bool defaultValue, CancellationToken cancellationToken)
         => new ConfirmationPrompt(Markup.Escape(question)) { DefaultValue = defaultValue }.ShowAsync(_console, cancellationToken);

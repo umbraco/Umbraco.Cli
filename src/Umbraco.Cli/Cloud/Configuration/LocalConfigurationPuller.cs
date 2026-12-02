@@ -184,7 +184,7 @@ internal sealed class LocalConfigurationPuller
     /// Sets the fixed <c>UserSecretsId</c> on the project file (copying the developer's own values when it replaced another ID), saves the CI/CD API key in the
     /// CLI's credentials file when <paramref name="saveApiKey" /> is <c>true</c> (keeping the names of the pulled keys), then pulls the values into the user secrets
     /// of that ID when <paramref name="pull" /> is <c>true</c> and there's a key. A failed pull only warns. Shared by <c>umbraco cloud configuration init</c>, which
-    /// saves the key, and <c>umbraco new</c> and <c>umbraco cloud prepare</c>, which never do.
+    /// saves the key, <c>umbraco new</c>, which saves a typed (or reused saved) key but never one from the environment variable, and <c>umbraco cloud prepare</c>, which never does.
     /// </summary>
     /// <param name="projectId">The Cloud project ID.</param>
     /// <param name="apiKey">The CI/CD API key to pull with, or <c>null</c> when there's none.</param>

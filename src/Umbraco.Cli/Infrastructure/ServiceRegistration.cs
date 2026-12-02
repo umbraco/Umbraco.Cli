@@ -92,6 +92,7 @@ internal static class ServiceRegistration
 
         // umbraco cloud configuration
         services.AddTransient<LocalConfigurationPuller>();
+        services.AddTransient<CloudConnector>();
         services.AddTransient<ConfigurationInitCommandHandler>();
         services.AddTransient<ConfigurationPullCommandHandler>();
 

@@ -46,6 +46,7 @@ internal sealed record NewResult
             UserSecretsId = cloud ? setUp?.UserSecretsId : null,
             CsprojUpdated = cloud ? setUp?.CsprojUpdated ?? false : null,
             CopiedValues = cloud ? setUp?.CopiedValues ?? 0 : null,
+            CredentialsFile = cloud ? setUp?.CredentialsFile : null,
         };
 
     public required bool Created { get; init; }
@@ -84,7 +85,7 @@ internal sealed record NewResult
 
     /// <summary>
     /// Gets whether the configuration was pulled from Umbraco Cloud into the user secrets: <c>pulled</c>, <c>failed</c>, or <c>not-configured</c>
-    /// (the project ID or CI/CD API key environment variable isn't set, or the project ID isn't one); <see langword="null" /> without Umbraco Cloud.
+    /// (there is no Umbraco Cloud connection: no project ID, or it was rejected; also a project ID without a key, as without prompts, where <c>userSecretsId</c> is set); <see langword="null" /> without Umbraco Cloud.
     /// </summary>
     public string? Configuration { get; init; }
 
@@ -109,4 +110,9 @@ internal sealed record NewResult
     /// Gets the number of the developer's own values copied from the user secrets of the <c>UserSecretsId</c> that was replaced; <see langword="null" /> without Umbraco Cloud.
     /// </summary>
     public int? CopiedValues { get; init; }
+
+    /// <summary>
+    /// Gets the CLI's credentials file the CI/CD API key is saved in, or <see langword="null" /> when no key was saved, or without Umbraco Cloud.
+    /// </summary>
+    public string? CredentialsFile { get; init; }
 }

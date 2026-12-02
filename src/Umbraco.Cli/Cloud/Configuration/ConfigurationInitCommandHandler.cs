@@ -23,8 +23,6 @@ internal sealed class ConfigurationInitCommandHandler
 
     private const string ProjectIdQuestion = "Umbraco Cloud project ID:";
 
-    private const string ApiKeyQuestion = "CI/CD API key:";
-
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly LocalConfigurationPuller _puller;
@@ -109,7 +107,7 @@ internal sealed class ConfigurationInitCommandHandler
     private async Task<string> ResolveApiKeyAsync(string projectId, bool interactive, CancellationToken cancellationToken)
     {
         string? value = GetProcessVariable(CloudCredentialsResolver.ApiKeyVariable)
-            ?? (interactive ? await _prompter.AskSecretAsync(ApiKeyQuestion, cancellationToken) : new CloudCredentialsStore(_environment.DataDirectory).Read(projectId)?.ApiKey);
+            ?? (interactive ? await _prompter.AskSecretAsync(CloudConnector.ApiKeyQuestion, cancellationToken) : new CloudCredentialsStore(_environment.DataDirectory).Read(projectId)?.ApiKey);
 
         return string.IsNullOrWhiteSpace(value)
             ? throw new UsageException("No CI/CD API key was specified.", $"{CloudCredentialsResolver.ApiKeyHint} Or run the command in a terminal to be asked for it.")
