@@ -1,4 +1,5 @@
 using NuGet.Versioning;
+using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Deploy.ProjectDetection;
 using Umbraco.Cli.Infrastructure;
@@ -19,6 +20,7 @@ internal sealed class CloudPrepareCommandHandler
     private readonly IEnvironment _environment;
     private readonly IDotnetCli _dotnetCli;
     private readonly CloudReadiness _readiness;
+    private readonly CloudConnector _connector;
     private readonly PackageInstaller _packageInstaller;
     private readonly ProductPrompt _productPrompt;
     private readonly UmbracoReleases _releases;
@@ -31,6 +33,7 @@ internal sealed class CloudPrepareCommandHandler
         IDotnetCli dotnetCli,
         UmbracoReleases releases,
         CloudReadiness readiness,
+        CloudConnector connector,
         PackageInstaller packageInstaller,
         ProductPrompt productPrompt,
         TimeProvider timeProvider,
@@ -41,6 +44,7 @@ internal sealed class CloudPrepareCommandHandler
         _dotnetCli = dotnetCli;
         _releases = releases;
         _readiness = readiness;
+        _connector = connector;
         _packageInstaller = packageInstaller;
         _productPrompt = productPrompt;
         _timeProvider = timeProvider;
@@ -95,7 +99,8 @@ internal sealed class CloudPrepareCommandHandler
         }
 
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
-        CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, cancellationToken);
+        CloudConnection? connection = await _connector.ConnectAsync(null, interactive: false, cancellationToken);
+        CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, connection, cancellationToken);
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = NewResult.Create(created: false, cloud: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 

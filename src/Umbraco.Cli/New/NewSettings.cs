@@ -18,6 +18,11 @@ internal sealed record NewSettings
 
     public bool IsGitDeployment => DeploymentType == "git";
 
+    /// <summary>
+    /// Gets the Umbraco Cloud project ID (<c>--project-id</c>), as given, or <c>null</c> when not given. It implies Umbraco Cloud.
+    /// </summary>
+    public string? ProjectId { get; init; }
+
     public string? Name { get; init; }
 
     public string? Version { get; init; }

@@ -4,6 +4,7 @@ using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
@@ -480,7 +481,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         _environment.IsInputRedirected = false;
         _environment.IsErrorRedirected = false;
 
-        // Nothing is set up, so the strict mock fails the run if any prompt is asked
+        // Only the project ID (left empty) is set up, so the strict mock fails the run if the Cloud question or any other prompt is asked
+        SetUpEmptyProjectId();
         CliResult result = await RunAsync(["new", "--name", "MySite", "--version", "18", "--add", "none", .. cloudOptions, "--no-build", "--no-progress", "-o", "json"]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
@@ -792,7 +794,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain("--name").And.Contain("--version").And.Contain("--development-mode").And.Contain("--exclude-gitignore").And.Contain("--allow-end-of-life"));
-        Assert.That(result.Stdout, Does.Not.Contain("--project"));
+        Assert.That(result.Stdout, Does.Contain("--project-id").And.Not.Match("--project(?!-id)"));
         Assert.That(result.Stdout, Does.Contain("The format of the command result").And.Not.Contain("The repository root"));
     }
 
@@ -945,6 +947,188 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         UseSubdirectory("other");
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
+    }
+
+    private void SetUpEmptyProjectId()
+        => _prompter.Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
+
+    private MockSequence SetUpInteractiveSequenceUntilTheProjectId()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        var sequence = new MockSequence();
+        _prompter
+            .InSequence(sequence)
+            .Setup(x => x.SelectAsync("Which Umbraco version?", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyList<string> choices, CancellationToken _) => choices[0]);
+        _prompter
+            .InSequence(sequence)
+            .Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        return sequence;
+    }
+
+    private void SetUpProductsLast(MockSequence sequence)
+        => _prompter
+            .InSequence(sequence)
+            .Setup(x => x.SelectManyAsync("Which Umbraco Products should be added?", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+    private void SetUpCheck(string key, bool accepted)
+    {
+        var setup = _cloudApi.Setup(x => x.GetLatestDeploymentIdAsync(It.Is<CloudCredentials>(credentials => credentials.ApiKey == key), null, false, It.IsAny<CancellationToken>()));
+        if (accepted)
+        {
+            setup.ReturnsAsync("deployment-1");
+        }
+        else
+        {
+            setup.ThrowsAsync(new CloudApiException(System.Net.HttpStatusCode.Unauthorized, "Rejected."));
+        }
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_AsksIdAndKeyBeforeProducts_SavesKeyAndPulls()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
+        SetUpProductsLast(sequence);
+        SetUpCheck("key-1", accepted: true);
+        _cloudApi
+            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == ProjectId && credentials.ApiKey == "key-1"), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        var store = new CloudCredentialsStore(_environment.DataDirectory);
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(FixedId));
+        Assert.That(json["credentialsFile"]!.GetValue<string>(), Is.EqualTo(store.PathFor(ProjectId)));
+        Assert.That(store.Read(ProjectId)!.ApiKey, Is.EqualTo("key-1"));
+        Assert.That(result.ToString(), Does.Not.Contain("key-1").And.Not.Contain("s3cr3t"));
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_EmptyProjectId_NoUserSecretsIdAndConfigurationInitStep()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
+        SetUpProductsLast(sequence);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init"));
+        Assert.That(CsprojUserSecretsId.Read(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.Null);
+        Assert.That(_cloudApi.Invocations, Is.Empty);
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_RejectedThreeTimes_StillCreatesTheProjectWithoutUserSecretsId()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-1");
+        _prompter.InSequence(sequence).Setup(x => x.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-2");
+        _prompter.InSequence(sequence).Setup(x => x.AskAsync(CloudConnector.ProjectIdRetryQuestion, ProjectId, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-3");
+        SetUpProductsLast(sequence);
+        SetUpCheck("bad-1", accepted: false);
+        SetUpCheck("bad-2", accepted: false);
+        SetUpCheck("bad-3", accepted: false);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("wasn't accepted"));
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["userSecretsId"], Is.Null);
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(json["credentialsFile"], Is.Null);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.EqualTo(ProjectFile));
+        Assert.That(result.ToString(), Does.Not.Contain("bad-"));
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_ProjectIdVariableAndRejectedKey_DoesNotSetUserSecretsId()
+    {
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = ProjectId;
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-1");
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-2");
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("bad-3");
+        SetUpProductsLast(sequence);
+        SetUpCheck("bad-1", accepted: false);
+        SetUpCheck("bad-2", accepted: false);
+        SetUpCheck("bad-3", accepted: false);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["userSecretsId"], Is.Null);
+        Assert.That(File.ReadAllText(Path.Combine(_directory, "src", "MySite", "MySite.csproj")), Is.EqualTo(ProjectFile));
+    }
+
+    [Test]
+    public async Task Interactive_CancelledAtTheKeyQuestion_WritesNothing()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskSecretAsync(CloudConnector.ApiKeyQuestion, It.IsAny<CancellationToken>())).ThrowsAsync(new OperationCanceledException());
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.Not.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Directory.Exists(Path.Combine(_directory, "src")), Is.False);
+        Assert.That(_commands, Is.Empty);
+        Assert.That(File.Exists(new CloudCredentialsStore(_environment.DataDirectory).PathFor(ProjectId)), Is.False);
+    }
+
+    [Test]
+    public async Task ProjectIdOption_ImpliesCloud()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--project-id", ProjectId, "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["cloud"]!.GetValue<bool>(), Is.True);
+    }
+
+    [Test]
+    public async Task ProjectIdOption_WithCloudFalse_ReturnsUsageExitCode()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "false", "--project-id", ProjectId, "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--project-id can only be used for an Umbraco Cloud project."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task ProjectIdOption_Invalid_ReturnsUsageExitCodeAndWritesNothing()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--project-id", "nope", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("isn't an Umbraco Cloud project ID"));
+        Assert.That(_commands, Is.Empty);
+        Assert.That(Directory.GetFileSystemEntries(_directory), Is.Empty);
+    }
+
+    [Test]
+    public async Task NonInteractive_ProjectIdOptionWithoutKey_SetsUserSecretsIdWithoutARequest()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--project-id", ProjectId.ToUpperInvariant(), "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_cloudApi.Invocations, Is.Empty);
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(FixedId));
+        Assert.That(json["credentialsFile"], Is.Null);
     }
 
     private static NewResult PulledResult() => new()

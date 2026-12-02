@@ -76,55 +76,48 @@ internal sealed class CloudReadiness(
     }
 
     /// <summary>
-    /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set, and pulls the configuration from Umbraco Cloud into its user
-    /// secrets when the CI/CD API key environment variable is set too. The credentials are never saved. Call it before the build, which puts the
-    /// <c>UserSecretsId</c> in the assembly the site reads it from.
+    /// Sets the project's fixed <c>UserSecretsId</c> when there's an Umbraco Cloud connection, and pulls the configuration from Umbraco Cloud into its user
+    /// secrets when the connection has a CI/CD API key. Call it before the build, which puts the <c>UserSecretsId</c> in the assembly the site reads it from.
     /// </summary>
-    public async Task<CloudSetUpOutcome> SetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
+    /// <param name="projectPath">The full path of the project file.</param>
+    /// <param name="connection">The project ID and key resolved by <see cref="CloudConnector" />, or <c>null</c> when the project isn't connected.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    public async Task<CloudSetUpOutcome> SetUpUserSecretsAsync(string projectPath, CloudConnection? connection, CancellationToken cancellationToken)
     {
-        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await TrySetUpUserSecretsAsync(projectPath, cancellationToken);
+        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await TrySetUpUserSecretsAsync(projectPath, connection, cancellationToken);
+        string? credentialsFile = connection is { SaveApiKey: true, ApiKey: not null } && failed is false
+            ? new CloudCredentialsStore(environment.DataDirectory).PathFor(connection.ProjectId)
+            : null;
         return new CloudSetUpOutcome(
             failed ? "failed" : setUp is null || setUp.Configuration == "skipped" ? "not-configured" : setUp.Configuration,
             setUp?.Environment,
             setUp?.Id.UserSecretsId,
             setUp?.Id.Changed ?? false,
             setUp?.CopiedValues ?? 0,
-            setUp?.Id.PreviousId);
+            setUp?.Id.PreviousId,
+            credentialsFile);
     }
 
     /// <summary>
-    /// Sets the project's fixed <c>UserSecretsId</c> when the project ID environment variable is set to a project ID, copying the developer's own values when
-    /// another ID is replaced, and pulls into the user secrets of that ID when the CI/CD API key environment variable is set too: the same steps as
-    /// <c>umbraco cloud configuration init</c>, except that the project ID and key are only read from the process environment here (see ADR 0009), and never saved.
-    /// A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration init</c> can set it up later.
+    /// Sets the project's fixed <c>UserSecretsId</c> for the connection's project, copying the developer's own values when another ID is replaced, and pulls into
+    /// the user secrets of that ID when the connection has a key: the same steps as <c>umbraco cloud configuration init</c>, and the key is saved only when the
+    /// connection says so. A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration init</c> can set it up later.
     /// </summary>
-    /// <returns>What was done, or <c>null</c> when the project ID variable isn't set or isn't a project ID, or the set-up failed (<c>Failed</c>).</returns>
-    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> TrySetUpUserSecretsAsync(string projectPath, CancellationToken cancellationToken)
+    /// <returns>What was done, or <c>null</c> when there's no connection, or the set-up failed (<c>Failed</c>).</returns>
+    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> TrySetUpUserSecretsAsync(string projectPath, CloudConnection? connection, CancellationToken cancellationToken)
     {
-        string? projectId = environment.GetVariable(CloudCredentialsResolver.ProjectIdVariable);
-        if (string.IsNullOrWhiteSpace(projectId))
+        if (connection is null)
         {
             return (null, false);
         }
 
-        try
-        {
-            projectId = ProjectIds.Normalize(projectId);
-        }
-        catch (UsageException exception)
-        {
-            reporter.Warning($"{CloudCredentialsResolver.ProjectIdVariable}: {exception.Message} The UserSecretsId wasn't set and the configuration wasn't pulled.", exception.Hint);
-            return (null, false);
-        }
-
-        string? apiKey = environment.GetVariable(CloudCredentialsResolver.ApiKeyVariable);
         try
         {
             return (await configurationPuller.SetUpAsync(
-                projectId,
-                string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim(),
+                connection.ProjectId,
+                connection.ApiKey,
                 projectPath,
-                saveApiKey: false,
+                connection.SaveApiKey,
                 pull: true,
                 cancellationToken), false);
         }
@@ -148,4 +141,5 @@ internal sealed class CloudReadiness(
 /// <param name="CsprojUpdated">Whether the <c>UserSecretsId</c> was added to the project file or replaced in it.</param>
 /// <param name="CopiedValues">The number of the developer's own values copied from the user secrets of the replaced <c>UserSecretsId</c>.</param>
 /// <param name="PreviousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
-internal sealed record CloudSetUpOutcome(string Configuration, string? ConfigurationEnvironment, string? UserSecretsId, bool CsprojUpdated, int CopiedValues, string? PreviousUserSecretsId);
+/// <param name="CredentialsFile">The CLI's credentials file the CI/CD API key was saved in; <c>null</c> when no key was saved.</param>
+internal sealed record CloudSetUpOutcome(string Configuration, string? ConfigurationEnvironment, string? UserSecretsId, bool CsprojUpdated, int CopiedValues, string? PreviousUserSecretsId, string? CredentialsFile);
