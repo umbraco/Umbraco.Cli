@@ -39,13 +39,6 @@ internal static class ArtifactsCommands
 
         var command = new Command("create", "Upload a zip file or directory as an artifact.") { projectId, config };
         artifact.AddTo(command);
-        command.Validators.Add(result =>
-        {
-            if (result.GetValue(artifact.File) is not null && result.GetValue(artifact.Path) is not null)
-            {
-                result.AddError("Specify only one of --file or --path.");
-            }
-        });
 
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<ArtifactsCreateCommandHandler>()

@@ -11,7 +11,7 @@ internal sealed class ArtifactOptions
 
     public Option<string> Path { get; } = new("--path", "-p")
     {
-        Description = "A directory to zip and upload: source code for a Git deployment, published output for an Artifact deployment (default: the repository, when it has a .umbraco file).",
+        Description = "A directory to zip and upload: source code for a Git deployment (for example --path . in the repository root), or published output for an Artifact deployment.",
     };
 
     public Option<string> Type { get; } = new Option<string>("--type")
@@ -23,7 +23,11 @@ internal sealed class ArtifactOptions
 
     public Option<string> Version { get; } = new("--version") { Description = "A version stored with the artifact." };
 
-    public void AddTo(Command command)
+    /// <summary>
+    /// Adds these options to <paramref name="command" />, which then needs exactly one source: <c>--file</c>, <c>--path</c>
+    /// or, when <paramref name="artifactId" /> is given, that option. There's no default source, so a pipeline never uploads whatever directory it runs in.
+    /// </summary>
+    public void AddTo(Command command, Option<string>? artifactId = null)
     {
         command.Options.Add(File);
         command.Options.Add(Path);
@@ -31,8 +35,19 @@ internal sealed class ArtifactOptions
         command.Options.Add(Description);
         command.Options.Add(Version);
 
+        string names = artifactId is null ? "--file or --path" : "--artifact-id, --file or --path";
         command.Validators.Add(result =>
         {
+            int sources = new[] { artifactId, File, Path }.Count(option => option is not null && result.GetValue(option) is not null);
+            if (sources == 0)
+            {
+                result.AddError($"Specify one of {names}.");
+            }
+            else if (sources > 1)
+            {
+                result.AddError($"Specify only one of {names}.");
+            }
+
             if (result.GetValue(Type) is not null && result.GetValue(File) is not null)
             {
                 result.AddError("--type can't be used with --file.");

@@ -23,7 +23,7 @@ internal sealed class ArtifactsCreateCommandHandler
 
     public async Task<int> HandleAsync(ArtifactsCreateCommandSettings settings, CancellationToken cancellationToken)
     {
-        ArtifactSource source = settings.Source.WithDefault(_environment.CurrentDirectory);
+        ArtifactSource source = settings.Source.WithFullPaths(_environment.CurrentDirectory);
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source.Directory);
         ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, requireDotUmbraco: false, cancellationToken);
 

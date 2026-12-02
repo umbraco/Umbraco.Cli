@@ -468,28 +468,50 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_NoSourceOutsideAGitDeploymentRepository_ExplainsHowToPublish()
+    public async Task DeploymentsCreate_NoSourceInAGitDeploymentRepository_ReturnsUsageExitCode()
     {
-        string repository = CreateRepository(dotUmbraco: false);
-        _environment.CurrentDirectory = repository;
+        _environment.CurrentDirectory = CreateRepository(dotUmbraco: true);
 
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--environment", "dev");
+        CliResult result = await RunAsync("cloud", "deployments", "create", "-e", "dev");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("No artifact to upload was specified.").And.Contain("dotnet publish --output publish"));
+        Assert.That(result.Stderr, Does.Contain("Specify one of --artifact-id, --file or --path."));
         Assert.That(_handler.Requests, Is.Empty);
     }
 
     [Test]
-    public async Task ArtifactsCreate_NoSourceInAGitDeploymentRepository_UploadsTheRepositoryWithTheProjectIdOfItsProject()
+    public async Task ArtifactsCreate_NoSourceInAGitDeploymentRepository_ReturnsUsageExitCode()
+    {
+        _environment.CurrentDirectory = CreateRepository(dotUmbraco: true);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Specify one of --file or --path."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_FileAndPath_ReturnsUsageExitCode()
+    {
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--file", "x.zip", "--path", ".");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Specify only one of --file or --path."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task DeploymentsCreate_DotPathAtTheRepositoryRoot_UploadsAGitDeploymentWithTheProjectIdOfItsProject()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         string repository = CreateRepository(dotUmbraco: true);
-        _environment.CurrentDirectory = Path.Combine(repository, "src");
+        _environment.CurrentDirectory = repository;
         _git.Setup(x => x.ListFilesAsync(repository, It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/umbraco-cloud.json"]);
-        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""")
+            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "dev", "deploymentState": "Pending" }""");
 
-        CliResult result = await RunAsync("cloud", "artifacts", "create");
+        CliResult result = await RunAsync("cloud", "deployments", "create", "--path", ".", "-e", "dev", "-m", "m", "--no-wait");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain($"Zipping '{repository}' for a Git deployment"));

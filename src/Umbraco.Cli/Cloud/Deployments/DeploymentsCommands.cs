@@ -63,15 +63,10 @@ internal static class DeploymentsCommands
             noWait,
             timeout,
         };
-        artifact.AddTo(command);
+        artifact.AddTo(command, artifactId);
         command.Validators.Add(result =>
         {
-            int sources = (result.GetValue(artifactId) is null ? 0 : 1) + (result.GetValue(artifact.File) is null ? 0 : 1) + (result.GetValue(artifact.Path) is null ? 0 : 1);
-            if (sources > 1)
-            {
-                result.AddError("Specify only one of --artifact-id, --file or --path.");
-            }
-            else if (result.GetValue(artifactId) is not null)
+            if (result.GetValue(artifactId) is not null)
             {
                 // These only apply to an upload, so they'd be silently ignored when deploying an uploaded artifact
                 foreach (Option option in new Option[] { artifact.Type, artifact.Description, artifact.Version })

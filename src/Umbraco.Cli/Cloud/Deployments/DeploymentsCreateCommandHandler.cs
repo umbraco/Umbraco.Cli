@@ -56,7 +56,7 @@ internal sealed class DeploymentsCreateCommandHandler
 
     public async Task<int> HandleAsync(DeploymentsCreateCommandSettings settings, CancellationToken cancellationToken)
     {
-        ArtifactSource? source = settings.ArtifactId is null ? settings.Source!.WithDefault(_environment.CurrentDirectory) : null;
+        ArtifactSource? source = settings.ArtifactId is null ? settings.Source!.WithFullPaths(_environment.CurrentDirectory) : null;
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source?.Directory);
 
         string? uploadedArtifactId = null;
