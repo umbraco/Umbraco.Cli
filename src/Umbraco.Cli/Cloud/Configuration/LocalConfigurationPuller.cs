@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Xml;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
@@ -26,7 +27,7 @@ internal sealed class LocalConfigurationPuller
         CloudCredentialsResolver.ProjectIdVariable,
         CloudCredentialsResolver.ApiKeyVariable,
         ServiceRegistration.ApiUrlVariable,
-        DeployCommandHandler.DockerImageTagVariable,
+        DeploymentsCreateCommandHandler.DockerImageTagVariable,
     ];
 
     private readonly ICloudApiClient _cloudApiClient;

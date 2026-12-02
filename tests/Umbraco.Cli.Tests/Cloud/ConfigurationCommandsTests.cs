@@ -6,6 +6,7 @@ using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.UserSecrets;
@@ -253,7 +254,7 @@ public class ConfigurationCommandsTests
     public async Task Pull_NeverWritesProcessOnlyVariables()
     {
         _environment.Variables[ServiceRegistration.ApiUrlVariable] = "https://api.dev.test";
-        _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = "tag-from-environment";
+        _environment.Variables[DeploymentsCreateCommandHandler.DockerImageTagVariable] = "tag-from-environment";
         _handler.Respond(HttpStatusCode.OK, $$"""
             { "environmentVariables": [
               { "name": "UMBRACO_DEPLOY_API_SECRET", "value": "s3cr3t-value" },
@@ -261,7 +262,7 @@ public class ConfigurationCommandsTests
               { "name": "{{CloudCredentialsResolver.ApiKeyVariable}}", "value": "pulled-key" },
               { "name": "umbraco_cloud_api_key", "value": "pulled-key" },
               { "name": "{{ServiceRegistration.ApiUrlVariable}}", "value": "https://pulled.test" },
-              { "name": "{{DeployCommandHandler.DockerImageTagVariable}}", "value": "pulled-tag" } ] }
+              { "name": "{{DeploymentsCreateCommandHandler.DockerImageTagVariable}}", "value": "pulled-tag" } ] }
             """);
 
         CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");
@@ -670,7 +671,7 @@ public class ConfigurationCommandsTests
     public async Task Init_WithAnApiUrl_UsesItWithoutSavingIt()
     {
         _environment.Variables[ServiceRegistration.ApiUrlVariable] = "https://api.dev.test";
-        _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = "tag-from-environment";
+        _environment.Variables[DeploymentsCreateCommandHandler.DockerImageTagVariable] = "tag-from-environment";
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
         CliResult result = await RunAsync("cloud", "configuration", "init");

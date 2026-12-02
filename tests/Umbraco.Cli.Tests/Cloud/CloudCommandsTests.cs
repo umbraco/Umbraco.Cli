@@ -6,6 +6,7 @@ using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Processes;
@@ -394,7 +395,7 @@ public class CloudCommandsTests
     [Test]
     public async Task Deploy_DockerImageTagVariable_IsSentWithTheDeployment()
     {
-        _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = " 17.1.0-rc ";
+        _environment.Variables[DeploymentsCreateCommandHandler.DockerImageTagVariable] = " 17.1.0-rc ";
         _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
 
         CliResult result = await RunAsync("cloud", "deployments", "deploy", "--artifact-id", "a-1", "--environment", "stage", "--no-wait");
@@ -402,7 +403,7 @@ public class CloudCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode body = JsonNode.Parse(_handler.Requests.Single().BodyText)!;
         Assert.That(body["dockerImageTag"]!.GetValue<string>(), Is.EqualTo("17.1.0-rc"));
-        Assert.That(result.Stderr, Does.Contain($"Using Docker image tag 17.1.0-rc from {DeployCommandHandler.DockerImageTagVariable}."));
+        Assert.That(result.Stderr, Does.Contain($"Using Docker image tag 17.1.0-rc from {DeploymentsCreateCommandHandler.DockerImageTagVariable}."));
     }
 
     [TestCase(null)]
@@ -412,7 +413,7 @@ public class CloudCommandsTests
     {
         if (value is not null)
         {
-            _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = value;
+            _environment.Variables[DeploymentsCreateCommandHandler.DockerImageTagVariable] = value;
         }
 
         _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
@@ -439,7 +440,7 @@ public class CloudCommandsTests
         Assert.That(JsonNode.Parse(result.Stdout)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
         Assert.That(result.Stderr, Does.Contain("Artifact a-9 uploaded."));
         Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
-        Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["commitMessage"]!.GetValue<string>(), Is.EqualTo(DeployCommandHandler.DefaultCommitMessage));
+        Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["commitMessage"]!.GetValue<string>(), Is.EqualTo(DeploymentsCreateCommandHandler.DefaultCommitMessage));
     }
 
     [Test]

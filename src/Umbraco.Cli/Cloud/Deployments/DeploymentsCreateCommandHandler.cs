@@ -7,12 +7,12 @@ using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
 
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
 /// <c>umbraco cloud deployments deploy</c>: starts a Deployment (uploading the Artifact first when needed) and waits for it.
 /// </summary>
-internal sealed class DeployCommandHandler
+internal sealed class DeploymentsCreateCommandHandler
 {
     public const string DefaultCommitMessage = "Deployed with Umbraco CLI";
 
@@ -32,7 +32,7 @@ internal sealed class DeployCommandHandler
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
 
-    public DeployCommandHandler(
+    public DeploymentsCreateCommandHandler(
         IEnvironment environment,
         ICloudApiClient cloudApiClient,
         ArtifactUploader uploader,
@@ -54,7 +54,7 @@ internal sealed class DeployCommandHandler
         _timeProvider = timeProvider;
     }
 
-    public async Task<int> HandleAsync(DeployCommandSettings settings, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(DeploymentsCreateCommandSettings settings, CancellationToken cancellationToken)
     {
         ArtifactSource? source = settings.ArtifactId is null ? settings.Source!.WithDefault(_environment.CurrentDirectory) : null;
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source?.Directory);

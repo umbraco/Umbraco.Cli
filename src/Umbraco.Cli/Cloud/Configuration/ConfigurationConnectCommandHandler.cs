@@ -14,7 +14,7 @@ namespace Umbraco.Cli.Cloud.Configuration;
 /// <c>umbraco cloud configuration init</c>: sets the fixed <c>UserSecretsId</c> of the Umbraco Cloud project on the web project, saves the CI/CD API key from the
 /// Umbraco Cloud Portal in the CLI's credentials file, so the commands run in the repository use them, then pulls the configuration into the user secrets.
 /// </summary>
-internal sealed class ConfigurationInitCommandHandler
+internal sealed class ConfigurationConnectCommandHandler
 {
     /// <summary>
     /// The last line of the text output when values were written.
@@ -30,7 +30,7 @@ internal sealed class ConfigurationInitCommandHandler
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public ConfigurationInitCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, LocalConfigurationPuller puller, IPrompter prompter, IOutput output, IReporter reporter)
+    public ConfigurationConnectCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, LocalConfigurationPuller puller, IPrompter prompter, IOutput output, IReporter reporter)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -62,7 +62,7 @@ internal sealed class ConfigurationInitCommandHandler
 
         LocalConfigurationPuller.SetUpResult setUp = await _puller.SetUpAsync(resolvedProjectId, credentials.ApiKey, csprojPath, saveApiKey: true, pull: noPull is false, cancellationToken);
 
-        var result = new ConfigurationInitResult
+        var result = new ConfigurationConnectResult
         {
             Project = csprojPath,
             ProjectId = resolvedProjectId,
@@ -76,7 +76,7 @@ internal sealed class ConfigurationInitCommandHandler
             Names = setUp.Names,
             Removed = setUp.Removed,
         };
-        _output.Write(result, CliJsonContext.Default.ConfigurationInitResult, _ => FormatText(result, setUp.Id.PreviousId, _environment.CurrentDirectory));
+        _output.Write(result, CliJsonContext.Default.ConfigurationConnectResult, _ => FormatText(result, setUp.Id.PreviousId, _environment.CurrentDirectory));
         return ExitCodes.Success;
     }
 
@@ -205,7 +205,7 @@ internal sealed class ConfigurationInitCommandHandler
         AppendNames(text, removed, indent + "  ");
     }
 
-    private static string FormatText(ConfigurationInitResult result, string? previousId, string currentDirectory)
+    private static string FormatText(ConfigurationConnectResult result, string? previousId, string currentDirectory)
     {
         var text = new StringBuilder();
         text.AppendLine($"Saved the CI/CD API key of Umbraco Cloud project {result.ProjectId} to {result.CredentialsFile}.");

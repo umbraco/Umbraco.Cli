@@ -3,12 +3,12 @@ using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
 /// <c>umbraco cloud deployments show</c>: shows the status of a Deployment, optionally waiting for it.
 /// </summary>
-internal sealed class ShowCommandHandler
+internal sealed class DeploymentsStatusCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
@@ -18,7 +18,7 @@ internal sealed class ShowCommandHandler
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
 
-    public ShowCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, DeploymentWaiter waiter, IOutput output, IReporter reporter, TimeProvider timeProvider)
+    public DeploymentsStatusCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, DeploymentWaiter waiter, IOutput output, IReporter reporter, TimeProvider timeProvider)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -29,7 +29,7 @@ internal sealed class ShowCommandHandler
         _timeProvider = timeProvider;
     }
 
-    public async Task<int> HandleAsync(ShowCommandSettings settings, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(DeploymentsStatusCommandSettings settings, CancellationToken cancellationToken)
     {
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
         string deploymentId = settings.DeploymentId ?? await GetLatestDeploymentIdAsync(credentials, settings.Environment, cancellationToken);

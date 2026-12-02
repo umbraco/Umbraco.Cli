@@ -35,20 +35,20 @@ internal sealed class ConfigurationPullCommandHandler
 
     private static string FormatText(ConfigurationPullResult result, string currentDirectory)
     {
-        string userSecrets = ConfigurationInitCommandHandler.DescribeUserSecrets(result.Project, result.UserSecretsId, currentDirectory);
+        string userSecrets = ConfigurationConnectCommandHandler.DescribeUserSecrets(result.Project, result.UserSecretsId, currentDirectory);
         var text = new StringBuilder();
         if (result.Names.Count == 0)
         {
-            text.AppendLine($"Umbraco Cloud has no configuration for this project{ConfigurationInitCommandHandler.FromEnvironment(result.Environment)}, so no values were written to {userSecrets}.");
+            text.AppendLine($"Umbraco Cloud has no configuration for this project{ConfigurationConnectCommandHandler.FromEnvironment(result.Environment)}, so no values were written to {userSecrets}.");
         }
         else
         {
-            text.AppendLine($"{ConfigurationInitCommandHandler.DescribeWritten(result.Names.Count, result.Environment)} to {userSecrets}:");
-            ConfigurationInitCommandHandler.AppendNames(text, result.Names, "  ");
-            text.AppendLine($"  {ConfigurationInitCommandHandler.ReadInDevelopment}");
+            text.AppendLine($"{ConfigurationConnectCommandHandler.DescribeWritten(result.Names.Count, result.Environment)} to {userSecrets}:");
+            ConfigurationConnectCommandHandler.AppendNames(text, result.Names, "  ");
+            text.AppendLine($"  {ConfigurationConnectCommandHandler.ReadInDevelopment}");
         }
 
-        ConfigurationInitCommandHandler.AppendRemoved(text, result.Removed, string.Empty);
+        ConfigurationConnectCommandHandler.AppendRemoved(text, result.Removed, string.Empty);
         return text.ToString().TrimEnd();
     }
 }

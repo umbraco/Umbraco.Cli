@@ -3,25 +3,25 @@ using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
 /// <c>umbraco cloud deployments artifacts</c>: lists the Artifacts uploaded to a project.
 /// </summary>
-internal sealed class ArtifactsCommandHandler
+internal sealed class ArtifactsListCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
     private readonly IOutput _output;
 
-    public ArtifactsCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, IOutput output)
+    public ArtifactsListCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, IOutput output)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
         _output = output;
     }
 
-    public async Task<int> HandleAsync(ArtifactsCommandSettings settings, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(ArtifactsListCommandSettings settings, CancellationToken cancellationToken)
     {
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
         ArtifactPage page = await _cloudApiClient.ListArtifactsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, cancellationToken);

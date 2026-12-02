@@ -30,7 +30,7 @@ internal static class ConfigurationCommands
             noPull,
             nonInteractive,
         };
-        init.SetAction((parseResult, cancellationToken) => services().GetRequiredService<ConfigurationInitCommandHandler>().HandleAsync(
+        init.SetAction((parseResult, cancellationToken) => services().GetRequiredService<ConfigurationConnectCommandHandler>().HandleAsync(
             parseResult.GetValue(initProjectId),
             parseResult.GetValue(project),
             parseResult.GetValue(noPull),

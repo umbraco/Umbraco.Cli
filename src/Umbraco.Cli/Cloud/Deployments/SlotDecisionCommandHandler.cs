@@ -5,7 +5,7 @@ using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
 /// <c>umbraco cloud deployments swap</c> and <c>reject</c>: swaps the Deployment awaiting a swap on an Environment into production, or rejects it, and waits for the outcome.
