@@ -4,9 +4,9 @@ How commands in the Umbraco CLI are named, what options they take, and how they 
 
 ## Names
 
-These are the target conventions. Existing commands that do not follow them yet are being aligned in #74433 (the Cloud commands) and #74435 (the `umbraco deploy` commands).
+These are the target conventions. The `umbraco deploy` commands don't follow them all yet; they are being aligned in #74435.
 
-- **Command groups are plural nouns** (`environments`, `deployments`, `artifacts`). A group without a subcommand shows its help and exits with code 0; data comes from a verb such as `list`.
+- **Command groups are plural nouns** (`environments`, `deployments`, `artifacts`). A group without a subcommand shows its help and exits with code 0; data comes from a verb such as `list`. So exit code 0 from a group only means its help was shown: a script that builds the subcommand from a variable must quote it (`umbraco cloud deployments "$ACTION"`), as an unset, unquoted variable leaves just the group, which succeeds without doing anything. A quoted empty value isn't a subcommand, so it's a usage error.
 - **Standard verbs** are `list`, `show` (the details of a thing), `status` (the state of an operation), `create` and `delete`. Use a domain verb where it reads better: `swap`, `reject`, `pull`, `connect`.
 - **IDs are options named `--{noun}-id`**, not positional arguments.
 - **Options are kebab-case.** Use the shared names where they apply: `-e/--environment`, `--project-id`, `--take/--skip`, `--wait/--no-wait/--timeout`, `--non-interactive` and `--dry-run`.

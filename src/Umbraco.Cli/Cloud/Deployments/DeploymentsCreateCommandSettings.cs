@@ -1,11 +1,11 @@
 using Umbraco.Cli.Cloud.Artifacts;
 
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
-/// The options of <c>umbraco cloud deployments deploy</c>.
+/// The options of <c>umbraco cloud deployments create</c>.
 /// </summary>
-internal sealed record DeployCommandSettings
+internal sealed record DeploymentsCreateCommandSettings
 {
     public string? ProjectId { get; init; }
 

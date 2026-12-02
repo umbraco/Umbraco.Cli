@@ -4,12 +4,12 @@ using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
 /// <c>umbraco cloud deployments list</c>: lists the Deployments of a project, newest first.
 /// </summary>
-internal sealed class ListCommandHandler
+internal sealed class DeploymentsListCommandHandler
 {
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
@@ -17,7 +17,7 @@ internal sealed class ListCommandHandler
     private readonly IOutput _output;
     private readonly IReporter _reporter;
 
-    public ListCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, IOutput output, IReporter reporter)
+    public DeploymentsListCommandHandler(IEnvironment environment, ICloudApiClient cloudApiClient, EnvironmentAliasExplainer explainer, IOutput output, IReporter reporter)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -26,7 +26,7 @@ internal sealed class ListCommandHandler
         _reporter = reporter;
     }
 
-    public async Task<int> HandleAsync(ListCommandSettings settings, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(DeploymentsListCommandSettings settings, CancellationToken cancellationToken)
     {
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
         DeploymentPage page = await _cloudApiClient.ListDeploymentsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, settings.Environment, includeActive: false, cancellationToken);

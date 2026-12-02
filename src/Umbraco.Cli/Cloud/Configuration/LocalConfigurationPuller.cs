@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Xml;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
@@ -26,7 +27,7 @@ internal sealed class LocalConfigurationPuller
         CloudCredentialsResolver.ProjectIdVariable,
         CloudCredentialsResolver.ApiKeyVariable,
         ServiceRegistration.ApiUrlVariable,
-        DeployCommandHandler.DockerImageTagVariable,
+        DeploymentsCreateCommandHandler.DockerImageTagVariable,
     ];
 
     private readonly ICloudApiClient _cloudApiClient;
@@ -59,7 +60,7 @@ internal sealed class LocalConfigurationPuller
             string where = (project?.CsprojPath ?? WebProjectLocator.FindProject(directory)) is string csproj
                 ? Path.GetRelativePath(Path.GetFullPath(directory), csproj)
                 : "This repository";
-            throw new UsageException($"{where} has no UserSecretsId for Umbraco Cloud project {projectId}.", "Run 'umbraco cloud configuration init'.");
+            throw new UsageException($"{where} has no UserSecretsId for Umbraco Cloud project {projectId}.", "Run 'umbraco cloud configuration connect'.");
         }
 
         Pulled pulled = await PullIntoAsync(credentials with { ProjectId = projectId }, environmentAlias, project.UserSecretsId, cancellationToken);
@@ -155,7 +156,7 @@ internal sealed class LocalConfigurationPuller
         catch (Exception exception) when (exception is CliException or IOException or UnauthorizedAccessException)
         {
             // Like an old store that can't be read: the UserSecretsId is set all the same, and the values can be copied by hand
-            _reporter.Warning($"The user secrets file {newPath} can't be read or written, so no values were copied into it from the user secrets of '{previousId}'.", "Fix or delete it, then run 'umbraco cloud configuration init' again.");
+            _reporter.Warning($"The user secrets file {newPath} can't be read or written, so no values were copied into it from the user secrets of '{previousId}'.", "Fix or delete it, then run 'umbraco cloud configuration connect' again.");
             return 0;
         }
     }
@@ -183,7 +184,7 @@ internal sealed class LocalConfigurationPuller
     /// <summary>
     /// Sets the fixed <c>UserSecretsId</c> on the project file (copying the developer's own values when it replaced another ID), saves the CI/CD API key in the
     /// CLI's credentials file when <paramref name="saveApiKey" /> is <c>true</c> (keeping the names of the pulled keys), then pulls the values into the user secrets
-    /// of that ID when <paramref name="pull" /> is <c>true</c> and there's a key. A failed pull only warns. Shared by <c>umbraco cloud configuration init</c>, which
+    /// of that ID when <paramref name="pull" /> is <c>true</c> and there's a key. A failed pull only warns. Shared by <c>umbraco cloud configuration connect</c>, which
     /// saves the key, <c>umbraco new</c>, which saves a typed (or reused saved) key but never one from the environment variable, and <c>umbraco cloud prepare</c>, which never does.
     /// </summary>
     /// <param name="projectId">The Cloud project ID.</param>

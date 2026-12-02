@@ -41,7 +41,7 @@ jobs:
         id: upload
         shell: bash
         run: |
-          artifactId=$(umbraco cloud deployments upload --path publish --version "${{ github.run_number }}" --no-progress -o json | jq -r .artifactId)
+          artifactId=$(umbraco cloud artifacts create --path publish --version "${{ github.run_number }}" --no-progress -o json | jq -r .artifactId)
           echo "artifactId=$artifactId" >> "$GITHUB_OUTPUT"
 
   deploy-development:
@@ -59,7 +59,7 @@ jobs:
 
       - name: Deploy
         run: >
-          umbraco cloud deployments deploy
+          umbraco cloud deployments create
           --artifact-id "${{ needs.build.outputs.artifactId }}"
           --environment "${{ vars.DEVELOPMENT_ENVIRONMENT_ALIAS }}"
           --message "Run number ${{ github.run_number }}"
@@ -81,7 +81,7 @@ jobs:
 
       - name: Deploy
         run: >
-          umbraco cloud deployments deploy
+          umbraco cloud deployments create
           --artifact-id "${{ needs.build.outputs.artifactId }}"
           --environment "${{ vars.LIVE_ENVIRONMENT_ALIAS }}"
           --message "Run number ${{ github.run_number }}"

@@ -1,0 +1,230 @@
+using System.CommandLine;
+using System.CommandLine.Parsing;
+using Microsoft.Extensions.DependencyInjection;
+using Umbraco.Cli.Cloud.Artifacts;
+using Umbraco.Cli.Infrastructure;
+
+namespace Umbraco.Cli.Cloud.Deployments;
+
+/// <summary>
+/// Defines <c>umbraco cloud deployments list|status|create|swap|reject</c>.
+/// </summary>
+internal static class DeploymentsCommands
+{
+    public static Command Create(Func<IServiceProvider> services)
+        => new("deployments", "Deploy artifacts to Umbraco Cloud environments and follow their deployments.")
+        {
+            CreateListCommand(services),
+            CreateStatusCommand(services),
+            CreateCreateCommand(services),
+            CreateSlotDecisionCommand(services, SlotDecision.Swap),
+            CreateSlotDecisionCommand(services, SlotDecision.Reject),
+        };
+
+    private static Command CreateCreateCommand(Func<IServiceProvider> services)
+    {
+        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: true);
+        Option<string> config = CloudCommands.CreateConfigOption(fromPath: true);
+        var artifactId = new Option<string>("--artifact-id") { Description = "The ID of an uploaded artifact to deploy." };
+        ArtifactOptions artifact = new();
+        var environment = new Option<string>("--environment", "-e")
+        {
+            Description = "The alias of the target environment (the left-most or a flexible environment, or any environment when the Cloud project allows deploying to any target, as artifact deployments do).",
+            Required = true,
+        };
+        var message = new Option<string>("--message", "-m") { Description = "The commit message (defaults to the subject of the current git HEAD commit)." };
+        var noBuildAndRestore = new Option<bool>("--no-build-and-restore") { Description = "Skip the restore and build in the isolated instance before deploying." };
+        var skipVersionCheck = new Option<bool>("--skip-version-check") { Description = "Allow deploying older package versions than the environment has." };
+        var skipPreserve = new Option<bool>("--skip-preserve-umbraco-cloud-json") { Description = "Overwrite umbraco-cloud.json on Umbraco Cloud with the one in the artifact." };
+        var noSchemaExtraction = new Option<bool>("--no-schema-extraction") { Description = "Don't run a schema extraction after the deployment." };
+        var slot = new Option<bool>("--slot") { Description = "Deploy to the environment's deployment slot instead of production; then swap or reject it." };
+        var maxSwapWait = new Option<TimeSpan?>("--max-swap-wait")
+        {
+            Description = "How long the deployment may await a swap or reject before it expires, for example 90m or 2h (default: 2h).",
+            CustomParser = ParseMaxSwapWait,
+            HelpName = "duration",
+        };
+        var noWait = new Option<bool>("--no-wait") { Description = "Return as soon as the deployment has started." };
+        Option<TimeSpan> timeout = CreateTimeoutOption();
+
+        var command = new Command("create", "Deploy an artifact to an environment, uploading it first when a file or directory is given.")
+        {
+            projectId,
+            config,
+            artifactId,
+            environment,
+            message,
+            noBuildAndRestore,
+            skipVersionCheck,
+            skipPreserve,
+            noSchemaExtraction,
+            slot,
+            maxSwapWait,
+            noWait,
+            timeout,
+        };
+        artifact.AddTo(command, artifactId);
+        command.Validators.Add(result =>
+        {
+            if (result.GetValue(artifactId) is not null)
+            {
+                // These only apply to an upload, so they'd be silently ignored when deploying an uploaded artifact
+                foreach (Option option in new Option[] { artifact.Type, artifact.Description, artifact.Version })
+                {
+                    if (result.GetResult(option) is not null)
+                    {
+                        result.AddError($"{option.Name} can't be used with --artifact-id.");
+                    }
+                }
+            }
+
+            if (result.GetResult(maxSwapWait) is not null && result.GetValue(slot) is false)
+            {
+                result.AddError("--max-swap-wait can only be used with --slot.");
+            }
+        });
+
+        command.SetAction((parseResult, cancellationToken) =>
+        {
+            var settings = new DeploymentsCreateCommandSettings
+            {
+                ProjectId = parseResult.GetValue(projectId),
+                Config = parseResult.GetValue(config),
+                ArtifactId = parseResult.GetValue(artifactId),
+                Source = parseResult.GetValue(artifactId) is null ? artifact.GetSource(parseResult) : null,
+                Environment = parseResult.GetRequiredValue(environment),
+                Message = parseResult.GetValue(message),
+                NoBuildAndRestore = parseResult.GetValue(noBuildAndRestore),
+                SkipVersionCheck = parseResult.GetValue(skipVersionCheck),
+                SkipPreserveUmbracoCloudJson = parseResult.GetValue(skipPreserve),
+                NoSchemaExtraction = parseResult.GetValue(noSchemaExtraction),
+                Slot = parseResult.GetValue(slot),
+                MaxSwapWait = parseResult.GetValue(maxSwapWait),
+                NoWait = parseResult.GetValue(noWait),
+                Timeout = parseResult.GetValue(timeout),
+            };
+
+            return services().GetRequiredService<DeploymentsCreateCommandHandler>().HandleAsync(settings, cancellationToken);
+        });
+
+        return command;
+    }
+
+    private static Command CreateStatusCommand(Func<IServiceProvider> services)
+    {
+        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
+        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        var deploymentId = new Option<string>("--deployment-id") { Description = "The ID of the deployment (default: the latest one)." };
+        var environment = new Option<string>("--environment", "-e") { Description = "Show the latest deployment to the environment with this alias, instead of a deployment ID." };
+        var wait = new Option<bool>("--wait") { Description = "Wait until the deployment has completed or failed." };
+        Option<TimeSpan> timeout = CreateTimeoutOption();
+
+        var command = new Command("status", "Show the status of a deployment.") { deploymentId, projectId, config, environment, wait, timeout };
+        command.Validators.Add(result =>
+        {
+            if (result.GetValue(deploymentId) is not null && result.GetValue(environment) is not null)
+            {
+                result.AddError("Specify only one of --deployment-id or --environment.");
+            }
+        });
+
+        command.SetAction((parseResult, cancellationToken) =>
+        {
+            var settings = new DeploymentsStatusCommandSettings(
+                parseResult.GetValue(projectId),
+                parseResult.GetValue(deploymentId),
+                parseResult.GetValue(wait),
+                parseResult.GetValue(timeout),
+                parseResult.GetValue(config),
+                parseResult.GetValue(environment));
+
+            return services().GetRequiredService<DeploymentsStatusCommandHandler>().HandleAsync(settings, cancellationToken);
+        });
+
+        return command;
+    }
+
+    private static Command CreateSlotDecisionCommand(Func<IServiceProvider> services, SlotDecision decision)
+    {
+        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
+        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        var environment = new Option<string>("--environment", "-e")
+        {
+            Description = "The alias of the environment whose deployment awaits a swap.",
+            Required = true,
+        };
+        var deploymentId = new Option<string>("--deployment-id")
+        {
+            Description = decision == SlotDecision.Swap
+                ? "Only swap if this is the deployment awaiting a swap (for pipelines: swap only what was checked)."
+                : "Only reject if this is the deployment awaiting a swap.",
+        };
+        var noWait = new Option<bool>("--no-wait")
+        {
+            Description = decision == SlotDecision.Swap ? "Return as soon as the swap has been accepted." : "Return as soon as the reject has been accepted.",
+        };
+        Option<TimeSpan> timeout = CreateTimeoutOption();
+
+        Command command = decision == SlotDecision.Swap
+            ? new Command("swap", "Swap the deployment awaiting a swap on an environment into production.")
+            : new Command("reject", "Reject the deployment awaiting a swap on an environment; production is unchanged.");
+        command.Options.Add(projectId);
+        command.Options.Add(config);
+        command.Options.Add(environment);
+        command.Options.Add(deploymentId);
+        command.Options.Add(noWait);
+        command.Options.Add(timeout);
+
+        command.SetAction((parseResult, cancellationToken) =>
+        {
+            var settings = new SlotDecisionCommandSettings(
+                parseResult.GetRequiredValue(environment),
+                parseResult.GetValue(deploymentId),
+                parseResult.GetValue(projectId),
+                parseResult.GetValue(config),
+                parseResult.GetValue(noWait),
+                parseResult.GetValue(timeout));
+
+            return services().GetRequiredService<SlotDecisionCommandHandler>().HandleAsync(settings, decision, cancellationToken);
+        });
+
+        return command;
+    }
+
+    private static Command CreateListCommand(Func<IServiceProvider> services)
+    {
+        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
+        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        var environment = new Option<string>("--environment", "-e") { Description = "List only the deployments to the environment with this alias." };
+        PagingOptions paging = new("deployments");
+
+        var command = new Command("list", "List the deployments of the Umbraco Cloud project started through the CI/CD API, newest first.") { projectId, config, environment };
+        paging.AddTo(command);
+
+        command.SetAction((parseResult, cancellationToken) => services()
+            .GetRequiredService<DeploymentsListCommandHandler>()
+            .HandleAsync(
+                new DeploymentsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), parseResult.GetValue(environment), paging.GetSettings(parseResult)),
+                cancellationToken));
+
+        return command;
+    }
+
+    private static Option<TimeSpan> CreateTimeoutOption()
+        => TimeoutOption.Create("How long to wait for the deployment, for example 90s, 15m or 1h.", DeploymentWaiter.DefaultTimeout);
+
+    /// <summary>
+    /// Parses <c>--max-swap-wait</c>: a duration in whole minutes, from 1 minute to 24 hours (the API takes minutes).
+    /// </summary>
+    private static TimeSpan? ParseMaxSwapWait(ArgumentResult result)
+    {
+        string value = result.Tokens[0].Value;
+        if (Durations.TryParse(value, out TimeSpan duration) && duration >= TimeSpan.FromMinutes(1) && duration <= TimeSpan.FromHours(24) && duration.Ticks % TimeSpan.TicksPerMinute == 0)
+        {
+            return duration;
+        }
+
+        result.AddError($"'{value}' is not a valid maximum swap wait; use whole minutes from 1m to 24h, for example 90m or 2h.");
+        return null;
+    }
+}

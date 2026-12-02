@@ -24,7 +24,7 @@ namespace Umbraco.Cli;
 [JsonSerializable(typeof(CloudCredentialsFile))]
 [JsonSerializable(typeof(InitResult))]
 [JsonSerializable(typeof(NewResult))]
-[JsonSerializable(typeof(ConfigurationInitResult))]
+[JsonSerializable(typeof(ConfigurationConnectResult))]
 [JsonSerializable(typeof(ConfigurationPullResult))]
 [JsonSerializable(typeof(SchemaDeploymentResult))]
 internal sealed partial class CliJsonContext : JsonSerializerContext

@@ -6,6 +6,7 @@ using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.UserSecrets;
@@ -198,7 +199,7 @@ public class ConfigurationCommandsTests
         CliResult result = await RunAsync("cloud", "configuration", "pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Site.csproj has no UserSecretsId for Umbraco Cloud project " + ProjectId).And.Contain("umbraco cloud configuration init"));
+        Assert.That(result.Stderr, Does.Contain("Site.csproj has no UserSecretsId for Umbraco Cloud project " + ProjectId).And.Contain("umbraco cloud configuration connect"));
         Assert.That(File.ReadAllBytes(Csproj), Is.EqualTo(before));
         Assert.That(_handler.Requests, Is.Empty);
         Assert.That(File.Exists(SecretsPath(FixedId)), Is.False);
@@ -212,7 +213,7 @@ public class ConfigurationCommandsTests
         CliResult result = await RunAsync("cloud", "configuration", "pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("This repository has no UserSecretsId for Umbraco Cloud project " + ProjectId).And.Contain("umbraco cloud configuration init"));
+        Assert.That(result.Stderr, Does.Contain("This repository has no UserSecretsId for Umbraco Cloud project " + ProjectId).And.Contain("umbraco cloud configuration connect"));
         Assert.That(_handler.Requests, Is.Empty);
     }
 
@@ -227,7 +228,7 @@ public class ConfigurationCommandsTests
         CliResult result = await RunAsync(environment is null ? ["cloud", "configuration", "pull"] : ["cloud", "configuration", "pull", "-e", environment]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain(ProjectId).And.Contain("umbraco cloud configuration init").And.Not.Contain("has no environment"));
+        Assert.That(result.Stderr, Does.Contain(ProjectId).And.Contain("umbraco cloud configuration connect").And.Not.Contain("has no environment"));
         Assert.That(_handler.Requests, Is.Empty);
         Assert.That(File.ReadAllText(Csproj), Is.EqualTo(before));
     }
@@ -253,7 +254,7 @@ public class ConfigurationCommandsTests
     public async Task Pull_NeverWritesProcessOnlyVariables()
     {
         _environment.Variables[ServiceRegistration.ApiUrlVariable] = "https://api.dev.test";
-        _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = "tag-from-environment";
+        _environment.Variables[DeploymentsCreateCommandHandler.DockerImageTagVariable] = "tag-from-environment";
         _handler.Respond(HttpStatusCode.OK, $$"""
             { "environmentVariables": [
               { "name": "UMBRACO_DEPLOY_API_SECRET", "value": "s3cr3t-value" },
@@ -261,7 +262,7 @@ public class ConfigurationCommandsTests
               { "name": "{{CloudCredentialsResolver.ApiKeyVariable}}", "value": "pulled-key" },
               { "name": "umbraco_cloud_api_key", "value": "pulled-key" },
               { "name": "{{ServiceRegistration.ApiUrlVariable}}", "value": "https://pulled.test" },
-              { "name": "{{DeployCommandHandler.DockerImageTagVariable}}", "value": "pulled-tag" } ] }
+              { "name": "{{DeploymentsCreateCommandHandler.DockerImageTagVariable}}", "value": "pulled-tag" } ] }
             """);
 
         CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");
@@ -426,13 +427,13 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_AddsFixedIdSavesCredentialsAndPulls()
+    public async Task Connect_AddsFixedIdSavesCredentialsAndPulls()
     {
         WriteCsproj(null);
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "s3cr3t-key";
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(FixedId)));
@@ -455,7 +456,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_OtherCloudProjectId_CopiesOnlyOwnValues()
+    public async Task Connect_OtherCloudProjectId_CopiesOnlyOwnValues()
     {
         const string otherProjectId = "00000000-0000-0000-0000-000000000010";
         const string otherId = "umbraco-cloud-" + otherProjectId;
@@ -465,7 +466,7 @@ public class ConfigurationCommandsTests
         string oldStore = File.ReadAllText(SecretsPath(otherId));
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(FixedId)));
@@ -478,14 +479,14 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_OtherId_CopiesTheValuesAndSaysSo()
+    public async Task Connect_OtherId_CopiesTheValuesAndSaysSo()
     {
         WriteCsproj("8e3f9a52-random-id");
         WriteSecrets("8e3f9a52-random-id", """{ "Mine": "mine", "Shared": "old" }""");
         WriteSecrets(FixedId, """{ "Shared": "new" }""");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(ReadSecrets(), Is.EquivalentTo(new Dictionary<string, string> { ["Mine"] = "mine", ["Shared"] = "new" }));
@@ -494,7 +495,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_OtherIdIsInvalid_DoesNotCopyAndWarns()
+    public async Task Connect_OtherIdIsInvalid_DoesNotCopyAndWarns()
     {
         WriteCsproj("..");
 
@@ -504,7 +505,7 @@ public class ConfigurationCommandsTests
         File.WriteAllText(outside, """{ "Outside": "s3cr3t" }""");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(FixedId)));
@@ -515,13 +516,13 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_OldUserSecretsCorrupt_DoesNotCopyAndWarns()
+    public async Task Connect_OldUserSecretsCorrupt_DoesNotCopyAndWarns()
     {
         WriteCsproj("old-id");
         WriteSecrets("old-id", """{ "Mine": s3cr3t""");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(FixedId)));
@@ -531,7 +532,7 @@ public class ConfigurationCommandsTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public async Task Init_SavesTheKeyUsed(bool prompted)
+    public async Task Connect_SavesTheKeyUsed(bool prompted)
     {
         StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, ApiKey = "old-key", PulledKeys = ["A"] });
         if (prompted)
@@ -548,7 +549,7 @@ public class ConfigurationCommandsTests
 
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(_handler.Requests.Single().Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("new-key"));
@@ -559,11 +560,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NoPull_SkipsPull()
+    public async Task Connect_NoPull_SkipsPull()
     {
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         JsonNode json = JsonNode.Parse(result.Stdout)!;
@@ -575,7 +576,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_Interactive_AsksForTheProjectIdAndTheKeyWithoutEchoingIt()
+    public async Task Connect_Interactive_AsksForTheProjectIdAndTheKeyWithoutEchoingIt()
     {
         WriteCsproj(null);
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
@@ -586,7 +587,7 @@ public class ConfigurationCommandsTests
         _prompter.Setup(x => x.AskSecretAsync("CI/CD API key:", It.IsAny<CancellationToken>())).ReturnsAsync("key-2");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(ReadCredentials("00000000-0000-0000-0000-000000000002")!.ApiKey, Is.EqualTo("key-2"));
@@ -596,7 +597,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_RunAgainInteractively_AsksForTheKeyAgainWithTheRepositoryProjectIdAsDefault()
+    public async Task Connect_RunAgainInteractively_AsksForTheKeyAgainWithTheRepositoryProjectIdAsDefault()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
@@ -607,7 +608,7 @@ public class ConfigurationCommandsTests
         _prompter.Setup(x => x.AskSecretAsync("CI/CD API key:", It.IsAny<CancellationToken>())).ReturnsAsync("new-key");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(_handler.Requests.Single().Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("new-key"));
@@ -615,28 +616,28 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NonInteractive_ReusesTheRepositoryProjectIdAndTheSavedKey()
+    public async Task Connect_NonInteractive_ReusesTheRepositoryProjectIdAndTheSavedKey()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
         StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, ApiKey = "saved-key" });
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(_handler.Requests.Single().Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("saved-key"));
     }
 
     [Test]
-    public async Task Init_NonInteractive_FindsTheProjectIdInUmbracoCloudJson()
+    public async Task Connect_NonInteractive_FindsTheProjectIdInUmbracoCloudJson()
     {
         WriteCsproj(null);
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         File.WriteAllText(Path.Combine(_directory, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000007" } } }""");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(ReadCredentials("00000000-0000-0000-0000-000000000007")!.ApiKey, Is.EqualTo("key-1"));
@@ -644,11 +645,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_ProjectIdOption_TakesPrecedence()
+    public async Task Connect_ProjectIdOption_TakesPrecedence()
     {
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--project-id", "00000000-0000-0000-0000-000000000003", "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--project-id", "00000000-0000-0000-0000-000000000003", "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["projectId"]!.GetValue<string>(), Is.EqualTo("00000000-0000-0000-0000-000000000003"));
@@ -658,22 +659,22 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NotAProjectId_IsUsageErrorWithoutAskingUmbracoCloud()
+    public async Task Connect_NotAProjectId_IsUsageErrorWithoutAskingUmbracoCloud()
     {
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--project-id", "project-1");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--project-id", "project-1");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(_handler.Requests, Is.Empty);
     }
 
     [Test]
-    public async Task Init_WithAnApiUrl_UsesItWithoutSavingIt()
+    public async Task Connect_WithAnApiUrl_UsesItWithoutSavingIt()
     {
         _environment.Variables[ServiceRegistration.ApiUrlVariable] = "https://api.dev.test";
-        _environment.Variables[DeployCommandHandler.DockerImageTagVariable] = "tag-from-environment";
+        _environment.Variables[DeploymentsCreateCommandHandler.DockerImageTagVariable] = "tag-from-environment";
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(_handler.Requests.Select(request => request.Uri.Host), Is.All.EqualTo("api.dev.test"));
@@ -684,11 +685,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NonInteractiveWithoutTheKey_ExplainsWhereToGetIt()
+    public async Task Connect_NonInteractiveWithoutTheKey_ExplainsWhereToGetIt()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("CI/CD Flow"));
@@ -697,13 +698,13 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_RejectedCredentials_SavesNothing()
+    public async Task Connect_RejectedCredentials_SavesNothing()
     {
         WriteCsproj(null);
         string before = File.ReadAllText(Csproj);
         _handler.Respond(HttpStatusCode.Unauthorized);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.Not.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain("401"));
@@ -712,11 +713,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NoProject_IsUsageErrorWithoutAskingUmbracoCloud()
+    public async Task Connect_NoProject_IsUsageErrorWithoutAskingUmbracoCloud()
     {
         File.Delete(Csproj);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("No Umbraco project was found.").And.Contain("Run the command in the directory of the Umbraco project, or point to its .csproj with --project."));
@@ -725,14 +726,14 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_DotUmbracoPointsOutsideTheDirectory_IsUsageErrorAndLeavesThatProjectUntouched()
+    public async Task Connect_DotUmbracoPointsOutsideTheDirectory_IsUsageErrorAndLeavesThatProjectUntouched()
     {
         string outside = Path.Combine(_root, "outside", "Site.csproj");
         Directory.CreateDirectory(Path.GetDirectoryName(outside)!);
         File.WriteAllText(outside, CsprojText(null));
         File.WriteAllText(Path.Combine(_directory, ".umbraco"), "[project]\nbase = \"../outside\"\ncsproj = \"Site.csproj\"\n");
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain(outside));
@@ -741,7 +742,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_FromTheRepositoryRoot_SetsUpTheOnlyProjectBelowIt()
+    public async Task Connect_FromTheRepositoryRoot_SetsUpTheOnlyProjectBelowIt()
     {
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
         File.Delete(Csproj);
@@ -750,7 +751,7 @@ public class ConfigurationCommandsTests
         File.WriteAllText(web, CsprojText("8e3f9a52-random-id"));
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(web));
@@ -758,7 +759,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_SeveralProjectsBelowTheRepositoryRoot_IsUsageErrorNamingThemWithoutAskingUmbracoCloud()
+    public async Task Connect_SeveralProjectsBelowTheRepositoryRoot_IsUsageErrorNamingThemWithoutAskingUmbracoCloud()
     {
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
         File.Delete(Csproj);
@@ -768,7 +769,7 @@ public class ConfigurationCommandsTests
             File.WriteAllText(Path.Combine(_directory, "src", name, $"{name}.csproj"), CsprojText(null));
         }
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain(Path.Combine("src", "Web", "Web.csproj")).And.Contain(Path.Combine("src", "Core", "Core.csproj")));
@@ -777,7 +778,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_AfterCloudInitWithoutAGitRepository_SetsUpTheProjectBelow()
+    public async Task Connect_AfterCloudInitWithoutAGitRepository_SetsUpTheProjectBelow()
     {
         // 'umbraco new --cloud' puts the project in src/{Name} and doesn't create a git repository
         File.Delete(Csproj);
@@ -786,7 +787,7 @@ public class ConfigurationCommandsTests
         File.WriteAllText(web, CsprojText(null));
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(web));
@@ -795,7 +796,7 @@ public class ConfigurationCommandsTests
 
     [TestCase("src/Web")]
     [TestCase("src/Web/Web.csproj")]
-    public async Task Init_ProjectOption_SetsUpThatProject(string project)
+    public async Task Connect_ProjectOption_SetsUpThatProject(string project)
     {
         string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
         Directory.CreateDirectory(Path.GetDirectoryName(web)!);
@@ -805,7 +806,7 @@ public class ConfigurationCommandsTests
         _environment.IsErrorRedirected = false;
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--project", project, "--no-pull", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--project", project, "--no-pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(web));
@@ -815,9 +816,9 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_ProjectOptionDoesNotExist_IsUsageErrorWithoutAskingUmbracoCloud()
+    public async Task Connect_ProjectOptionDoesNotExist_IsUsageErrorWithoutAskingUmbracoCloud()
     {
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--project", "nope");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--project", "nope");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("'nope' does not exist."));
@@ -825,7 +826,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_Interactive_ProjectFoundOutsideTheCurrentDirectory_AsksToConfirmIt()
+    public async Task Connect_Interactive_ProjectFoundOutsideTheCurrentDirectory_AsksToConfirmIt()
     {
         File.Delete(Csproj);
         string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
@@ -836,7 +837,7 @@ public class ConfigurationCommandsTests
         _prompter.Setup(x => x.ConfirmAsync($"Set the UserSecretsId on {Path.Combine("src", "Web", "Web.csproj")}?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
@@ -844,7 +845,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_Interactive_ConfirmationDeclined_SetsUpNothing()
+    public async Task Connect_Interactive_ConfirmationDeclined_SetsUpNothing()
     {
         File.Delete(Csproj);
         string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
@@ -854,7 +855,7 @@ public class ConfigurationCommandsTests
         _environment.IsErrorRedirected = false;
         _prompter.Setup(x => x.ConfirmAsync(It.IsAny<string>(), true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("--project"));
@@ -864,7 +865,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NonInteractive_ProjectFoundOutsideTheCurrentDirectory_TakesItWithoutAsking()
+    public async Task Connect_NonInteractive_ProjectFoundOutsideTheCurrentDirectory_TakesItWithoutAsking()
     {
         File.Delete(Csproj);
         string web = Path.Combine(_directory, "src", "Web", "Web.csproj");
@@ -874,7 +875,7 @@ public class ConfigurationCommandsTests
         _environment.IsErrorRedirected = false;
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull", "--non-interactive");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull", "--non-interactive");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(web), Is.EqualTo(CsprojText(FixedId)));
@@ -882,7 +883,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_InteractiveWithoutAProject_FailsBeforeAsking()
+    public async Task Connect_InteractiveWithoutAProject_FailsBeforeAsking()
     {
         File.Delete(Csproj);
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
@@ -890,7 +891,7 @@ public class ConfigurationCommandsTests
         _environment.IsInputRedirected = false;
         _environment.IsErrorRedirected = false;
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("No Umbraco project was found."));
@@ -898,7 +899,7 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_Interactive_TheProjectWithoutAFixedId_DoesNotDefaultToAnotherProjectsId()
+    public async Task Connect_Interactive_TheProjectWithoutAFixedId_DoesNotDefaultToAnotherProjectsId()
     {
         // The project of the current directory has no fixed ID; another one below the repository root has one
         Directory.CreateDirectory(Path.Combine(_directory, ".git"));
@@ -914,19 +915,19 @@ public class ConfigurationCommandsTests
         _prompter.Setup(x => x.AskSecretAsync("CI/CD API key:", It.IsAny<CancellationToken>())).ReturnsAsync("key-2");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--no-pull");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--no-pull");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(Csproj), Is.EqualTo(CsprojText(FixedId)));
     }
 
     [Test]
-    public async Task Init_InvalidCsproj_IsUsageErrorNamingTheFile()
+    public async Task Connect_InvalidCsproj_IsUsageErrorNamingTheFile()
     {
         File.WriteAllText(Csproj, "<Project><PropertyGroup>s3cr3t</Project>");
         _handler.Respond(HttpStatusCode.OK, NoDeployments);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "--verbose");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "--verbose");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain(Csproj));
@@ -935,11 +936,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_EndpointNotAvailable_KeepsTheCredentialsAndWarns()
+    public async Task Connect_EndpointNotAvailable_KeepsTheCredentialsAndWarns()
     {
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.NotFound);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("failed"));
@@ -948,11 +949,11 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_PullsTheDefaultEnvironment()
+    public async Task Connect_PullsTheDefaultEnvironment()
     {
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init", "-o", "json");
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         RecordedRequest pull = _handler.Requests.Last();
@@ -962,12 +963,12 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_ListsEachNameOnItsOwnLine()
+    public async Task Connect_ListsEachNameOnItsOwnLine()
     {
         WriteCsproj(null);
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
@@ -982,24 +983,24 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
-    public async Task Init_NoConfiguration_NamesTheEnvironment()
+    public async Task Connect_NoConfiguration_NamesTheEnvironment()
     {
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, """{ "environmentAlias": "development", "environmentVariables": [] }""");
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.Contain("Umbraco Cloud has no configuration for this project from the development environment."));
     }
 
     [Test]
-    public async Task Init_RunAgain_SaysWhichValuesOfThePreviousPullWereRemoved()
+    public async Task Connect_RunAgain_SaysWhichValuesOfThePreviousPullWereRemoved()
     {
         StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, ApiKey = "key-1", PulledKeys = ["A"] });
         WriteSecrets(FixedId, """{ "A": "old-a" }""");
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values);
 
-        CliResult result = await RunAsync("cloud", "configuration", "init");
+        CliResult result = await RunAsync("cloud", "configuration", "connect");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(Lines(result.Stdout), Is.SupersetOf(new[]
@@ -1016,7 +1017,7 @@ public class ConfigurationCommandsTests
         _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "s3cr3t-key";
         _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, Values).Respond(HttpStatusCode.OK, Values);
 
-        CliResult init = await RunAsync("cloud", "configuration", "init", "-o", "json");
+        CliResult init = await RunAsync("cloud", "configuration", "connect", "-o", "json");
         CliResult pull = await RunAsync("cloud", "configuration", "pull", "-o", "json");
 
         Assert.That(init.ExitCode, Is.EqualTo(ExitCodes.Success), init.ToString());

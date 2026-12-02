@@ -296,7 +296,7 @@ public class SlotDecisionCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "reject", "-e", "live", "--no-wait", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments show {DeploymentId}'"));
+        Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments status --deployment-id {DeploymentId}'"));
         Assert.That(result.Stderr, Does.Not.Contain("--wait").And.Not.Contain("swap -e"));
         Assert.That(result.Stdout, Does.Not.Contain("Check it at").And.Not.Contain("Expires:"));
     }
@@ -355,7 +355,7 @@ public class SlotDecisionCommandsTests
         CliResult result = await RunAsync("cloud", "deployments", "swap", "-e", "live", "--no-wait", "--no-progress");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments show {DeploymentId} --wait"));
+        Assert.That(result.Stderr, Does.Contain($"umbraco cloud deployments status --deployment-id {DeploymentId} --wait"));
         Assert.That(_handler.Requests, Has.Count.EqualTo(3));
     }
 

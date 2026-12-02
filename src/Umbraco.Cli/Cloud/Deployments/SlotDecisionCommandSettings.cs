@@ -1,4 +1,4 @@
-namespace Umbraco.Cli.Cloud;
+namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
 /// What to do with the Deployment awaiting a swap on an Environment.

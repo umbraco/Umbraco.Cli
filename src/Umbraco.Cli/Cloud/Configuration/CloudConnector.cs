@@ -51,7 +51,7 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
     /// </summary>
     public const int MaxChecks = 3;
 
-    private const string ContinueWithoutConnecting = "hint: Continuing without connecting to Umbraco Cloud; run 'umbraco cloud configuration init' later.";
+    private const string ContinueWithoutConnecting = "hint: Continuing without connecting to Umbraco Cloud; run 'umbraco cloud configuration connect' later.";
 
     /// <summary>
     /// Resolves the project ID and key, and in an interactive run asks for what's missing and checks them with Umbraco Cloud (up to <see cref="MaxChecks" /> times).
@@ -113,7 +113,7 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
                 // Saving a typed key would fail on the same file, so the project isn't connected (the message names the file, never its content)
                 reporter.Warning(
                     $"{exception.Message} The UserSecretsId wasn't set and the configuration wasn't pulled.",
-                    "Fix or delete the file, then run 'umbraco cloud configuration init'.");
+                    "Fix or delete the file, then run 'umbraco cloud configuration connect'.");
                 return null;
             }
         }

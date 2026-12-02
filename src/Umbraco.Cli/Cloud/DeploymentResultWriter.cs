@@ -49,7 +49,7 @@ internal static class DeploymentResultWriter
             {
                 reporter.Error(
                     $"Deployment {deployment.DeploymentId} is being swapped into production; it wasn't rejected.",
-                    $"Run 'umbraco cloud deployments show {deployment.DeploymentId} --wait' to follow the swap.");
+                    $"Run 'umbraco cloud deployments status --deployment-id {deployment.DeploymentId} --wait' to follow the swap.");
                 return ExitCodes.Error;
             }
 
@@ -64,7 +64,7 @@ internal static class DeploymentResultWriter
 
         if (deployment.IsFailed)
         {
-            reporter.Error($"Deployment {deployment.DeploymentId} failed.", "See the status messages above, or run 'umbraco cloud deployments show' with the deployment ID.");
+            reporter.Error($"Deployment {deployment.DeploymentId} failed.", $"See the status messages above, or run 'umbraco cloud deployments status --deployment-id {deployment.DeploymentId}'.");
             return ExitCodes.DeploymentFailed;
         }
 

@@ -37,14 +37,14 @@ internal static class CloudCredentialsResolver
         string resolvedProjectId = ProjectIds.Normalize(found ?? throw new UsageException(
             "No Umbraco Cloud project ID was specified.",
             source is null
-                ? $"Run 'umbraco cloud configuration init' in the repository of the Umbraco project, use --project-id, or set the {ProjectIdVariable} environment variable."
-                : $"Run 'umbraco cloud configuration init' in the repository of the Umbraco project, use --project-id, set the {ProjectIdVariable} environment variable, or set Deploy:Project:Id in '{source}' (for example with 'umbraco deploy init --project-id')."));
+                ? $"Run 'umbraco cloud configuration connect' in the repository of the Umbraco project, use --project-id, or set the {ProjectIdVariable} environment variable."
+                : $"Run 'umbraco cloud configuration connect' in the repository of the Umbraco project, use --project-id, set the {ProjectIdVariable} environment variable, or set Deploy:Project:Id in '{source}' (for example with 'umbraco deploy init --project-id')."));
 
         string resolvedApiKey = FirstNonEmpty(environment.GetVariable(ApiKeyVariable))
             ?? FirstNonEmpty(new CloudCredentialsStore(environment.DataDirectory).Read(resolvedProjectId)?.ApiKey)
             ?? throw new UsageException(
                 $"No CI/CD API key is stored for project {resolvedProjectId}, and the {ApiKeyVariable} environment variable isn't set.",
-                $"Run 'umbraco cloud configuration init', or {char.ToLowerInvariant(ApiKeyHint[0])}{ApiKeyHint[1..]}");
+                $"Run 'umbraco cloud configuration connect', or {char.ToLowerInvariant(ApiKeyHint[0])}{ApiKeyHint[1..]}");
 
         return new CloudCredentials(resolvedProjectId, resolvedApiKey);
     }

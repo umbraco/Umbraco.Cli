@@ -135,7 +135,26 @@ internal sealed class CliApplication
         rootCommand.Subcommands.Add(CloudCommands.Create(GetServices));
         rootCommand.Subcommands.Add(DeployCommands.Create(GetServices));
         _extendRootCommand?.Invoke(rootCommand, GetServices);
+        ShowHelpWhenNoSubcommand(rootCommand);
         return rootCommand;
+    }
+
+    /// <summary>
+    /// Gives every command group (a command with subcommands and no action of its own) an action that shows its help and succeeds,
+    /// so running a group on its own, such as <c>umbraco cloud</c>, lists what it contains instead of failing.
+    /// A token after the group that isn't one of its subcommands is still a parse error.
+    /// </summary>
+    private static void ShowHelpWhenNoSubcommand(Command command)
+    {
+        if (command.Subcommands.Count > 0 && command.Action is null)
+        {
+            command.SetAction(parseResult => new HelpAction().Invoke(parseResult));
+        }
+
+        foreach (Command subcommand in command.Subcommands)
+        {
+            ShowHelpWhenNoSubcommand(subcommand);
+        }
     }
 
     private IServiceProvider GetServices()

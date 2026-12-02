@@ -359,7 +359,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task CloudPrepare_SetUpFails_NextStepIsConfigurationInit()
+    public async Task CloudPrepare_SetUpFails_NextStepIsConfigurationConnect()
     {
         string project = CreateExistingProject(("Umbraco.Cms", "17.7.0"));
         File.WriteAllText(project, "<Project><PropertyGroup></Project>");
@@ -368,7 +368,7 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("cloud", "prepare", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration init").And.Not.Contain("umbraco cloud configuration pull"));
+        Assert.That(result.Stdout, Does.Contain("umbraco cloud configuration connect").And.Not.Contain("umbraco cloud configuration pull"));
     }
 
     [Test]

@@ -136,7 +136,7 @@ public class DeploymentWaiterTests
 
         Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Timeout));
         Assert.That(exception.Message, Does.Contain("1m").And.Contain("InProgress"));
-        Assert.That(exception.Hint, Does.Contain("show d-1 --wait"));
+        Assert.That(exception.Hint, Does.Contain("status --deployment-id d-1 --wait"));
     }
 
     [Test]

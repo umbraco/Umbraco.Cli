@@ -61,7 +61,7 @@ jobs:
       - name: Use the Umbraco Cloud .gitignore
         run: if [ -f cloud.gitignore ]; then cp cloud.gitignore .gitignore; fi
 
-      # The repository has a .umbraco file, so the CLI zips the repository as a Git deployment, uploads it, starts the deployment
+      # --path . zips the repository, which has a .umbraco file, as a Git deployment. The CLI uploads it, starts the deployment
       # and waits for it (15 minutes by default, change it with --timeout 30m). It fails the step when the deployment fails.
       #
       # The sample's deployment variables are options, all off by default:
@@ -72,7 +72,8 @@ jobs:
       # The commit message on Umbraco Cloud is the subject of the deployed commit, unless you set one with --message.
       - name: Deploy
         run: >
-          umbraco cloud deployments deploy
+          umbraco cloud deployments create
+          --path .
           --environment "$TARGET_ENVIRONMENT_ALIAS"
           --description "Artifact for ${{ github.run_number }}"
           --version "${{ github.run_number }}"

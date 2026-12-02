@@ -4,6 +4,7 @@ using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Cloud.Configuration;
+using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Readiness;
@@ -66,12 +67,12 @@ internal static class ServiceRegistration
         services.AddSingleton<ArtifactZipBuilder>();
         services.AddTransient<ArtifactUploader>();
         services.AddTransient<DeploymentWaiter>();
-        services.AddTransient<UploadCommandHandler>();
-        services.AddTransient<DeployCommandHandler>();
-        services.AddTransient<ShowCommandHandler>();
+        services.AddTransient<ArtifactsCreateCommandHandler>();
+        services.AddTransient<DeploymentsCreateCommandHandler>();
+        services.AddTransient<DeploymentsStatusCommandHandler>();
         services.AddTransient<SlotDecisionCommandHandler>();
-        services.AddTransient<ListCommandHandler>();
-        services.AddTransient<ArtifactsCommandHandler>();
+        services.AddTransient<DeploymentsListCommandHandler>();
+        services.AddTransient<ArtifactsListCommandHandler>();
         services.AddTransient<EnvironmentsListCommandHandler>();
         services.AddTransient<EnvironmentAliasExplainer>();
 
@@ -93,7 +94,7 @@ internal static class ServiceRegistration
         // umbraco cloud configuration
         services.AddTransient<LocalConfigurationPuller>();
         services.AddTransient<CloudConnector>();
-        services.AddTransient<ConfigurationInitCommandHandler>();
+        services.AddTransient<ConfigurationConnectCommandHandler>();
         services.AddTransient<ConfigurationPullCommandHandler>();
 
         // Umbraco Deploy (secrets are only generated for Umbraco Deploy On-Premises; Umbraco Cloud provisions its own)
