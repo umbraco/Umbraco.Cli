@@ -28,6 +28,8 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
 #else
         public string BlobType { get; set; }
 #endif
+        /// <summary>When the upload url expires, in UTC. It is also the deadline for the complete upload endpoint: an artifact that has not been completed by then is refused with a 409 and has to be uploaded again under a new upload url. Check that the upload can finish before this time before starting it.</summary>
+        public DateTimeOffset? ExpiresOn { get; set; }
         /// <summary>Largest artifact, in bytes, that the complete upload endpoint will accept. Measure the file against this before uploading: the limit is applied to the stored artifact, so an oversized one is otherwise only refused once it has all been sent.</summary>
         public long? MaxUploadBytes { get; set; }
         /// <summary>Short-lived, write-only blob url to upload the artifact content to. Treat it as a credential: it grants write access to this one blob, it is not logged by Umbraco Cloud, and it expires.</summary>
@@ -58,6 +60,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
             {
                 { "artifactId", n => { ArtifactId = n.GetStringValue(); } },
                 { "blobType", n => { BlobType = n.GetStringValue(); } },
+                { "expiresOn", n => { ExpiresOn = n.GetDateTimeOffsetValue(); } },
                 { "maxUploadBytes", n => { MaxUploadBytes = n.GetLongValue(); } },
                 { "uploadUri", n => { UploadUri = n.GetStringValue(); } },
             };
@@ -71,6 +74,7 @@ namespace Umbraco.Cli.Cloud.Api.Generated.Models
             if(ReferenceEquals(writer, null)) throw new ArgumentNullException(nameof(writer));
             writer.WriteStringValue("artifactId", ArtifactId);
             writer.WriteStringValue("blobType", BlobType);
+            writer.WriteDateTimeOffsetValue("expiresOn", ExpiresOn);
             writer.WriteLongValue("maxUploadBytes", MaxUploadBytes);
             writer.WriteStringValue("uploadUri", UploadUri);
         }

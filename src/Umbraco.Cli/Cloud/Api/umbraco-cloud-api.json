@@ -804,7 +804,7 @@
           "Public"
         ],
         "summary": "Complete a deployment artifact upload made directly to storage",
-        "description": "Finalizes an artifact whose content was uploaded to the url handed out by the upload url endpoint. Call this once, after the content has been fully written. \n\nThe upload is verified before the artifact is finalized, so this fails if the content was never written. Until it succeeds the artifact cannot be deployed. \n\nSend a body of {\"contentMd5\": \"<base64 md5>\"} - the md5 of the artifact on your disk. It is required: the stored artifact is read back and hashed, and completion is rejected with a 422 unless the two match. It is the only way to know the artifact that landed is the one you meant to upload, because every other check is computed from the bytes that arrived, so they agree with each other whether or not those bytes are right. Producing it costs a pass over the file on your side, and verifying it costs one on ours, in proportion to the artifact's size. \n\nA 422 has two causes, and the response detail says which. The checksum did not match, in which case the artifact is left uncompleted and the same upload url can be used to upload it again; or, on a project that deploys artifacts, the archive is not the output of dotnet publish - it has no Umbraco.Core.dll at its root - in which case the upload is closed. A closed upload cannot be completed, even by writing correct content to the same url afterwards: publish the site, request a new upload url, and upload that instead. \n\nOn success the returned 'artifactId' can be passed to the start deployment endpoint, and 'detectedDeploymentType' reports which kind of deployment the archive was built for.",
+        "description": "Finalizes an artifact whose content was uploaded to the url handed out by the upload url endpoint. Call this once, after the content has been fully written. \n\nThe upload is verified before the artifact is finalized, so this fails if the content was never written. Until it succeeds the artifact cannot be deployed. \n\nSend a body of {\"contentMd5\": \"<base64 md5>\"} - the md5 of the artifact on your disk. It is required: the stored artifact is read back and hashed, and completion is rejected with a 422 unless the two match. It is the only way to know the artifact that landed is the one you meant to upload, because every other check is computed from the bytes that arrived, so they agree with each other whether or not those bytes are right. Producing it costs a pass over the file on your side, and verifying it costs one on ours, in proportion to the artifact's size. \n\nA 422 has two causes, and the response's 'reason' says which, so there is no need to parse 'detail': \n\n- 'ContentMismatch': the checksum did not match. The artifact is left uncompleted, and the same upload url can be used to upload it again. The exception is an artifact that was already completed: completing it again with a different checksum is also a 'ContentMismatch', and the completed artifact is left as it was - upload the other file under a new upload url instead. \n- 'DeploymentTypeMismatch': on a project that deploys artifacts, the archive is not the output of dotnet publish - it has no Umbraco.Core.dll at its root. The upload is closed, and cannot be completed even by writing correct content to the same url afterwards: publish the site, request a new upload url, and upload that instead. \n\nA 422 without a 'reason' is a refusal this api does not classify; request a new upload url, upload the artifact again and complete it. New reasons may be added, so treat an unknown one the same way. \n\nOn success the returned 'artifactId' can be passed to the start deployment endpoint, and 'detectedDeploymentType' reports which kind of deployment the archive was built for.",
         "operationId": "ProjectDeploymentCompleteArtifactUploadV3Endpoint",
         "parameters": [
           {
@@ -960,17 +960,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/ArtifactUploadRefusalProblemDetails"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/ArtifactUploadRefusalProblemDetails"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/ArtifactUploadRefusalProblemDetails"
                 }
               }
             }
@@ -1006,7 +1006,7 @@
           "Public"
         ],
         "summary": "Get a url to upload a deployment artifact directly to storage",
-        "description": "Starts a direct-to-storage artifact upload and returns a short-lived, write-only blob url to write the artifact content to. Use this for large artifacts: the content goes straight to storage rather than through this api, so it is not subject to the size and duration limits of a request to this api. \n\nThe upload is three steps:\n\n1. Call this endpoint. Nothing about the file is declared here - the content goes straight to storage and the artifact is named from the id this returns. \n2. Upload the artifact content to the returned 'uploadUri' as an Azure Blob Storage block blob ('x-ms-blob-type: BlockBlob'). For anything over 256 MiB, upload it in blocks with Put Block and Put Block List. The uri already carries its own credential, so do not add an Umbraco Cloud api key to that request. Any Azure Storage SDK, or AzCopy, will do this for you. \n3. Call the complete upload endpoint with the returned 'artifactId' and the artifact's 'contentMd5', which is required, so the stored content is verified against the file you uploaded. \n\nThe artifact does not exist as far as deployments are concerned until step 3 succeeds, so an abandoned upload leaves nothing behind that can be deployed. \n\nThe returned 'maxUploadBytes' is the largest artifact the complete upload endpoint will accept, currently 2 GiB (2147483648 bytes). Measure the file against it before uploading: the limit is applied to the stored artifact, so an oversized one is otherwise only refused with a 413 once it has all been sent. \n\n'uploadUri' is a credential that grants write access to that one blob until it expires - keep it out of logs and build output, and do not share it.",
+        "description": "Starts a direct-to-storage artifact upload and returns a short-lived, write-only blob url to write the artifact content to. Use this for large artifacts: the content goes straight to storage rather than through this api, so it is not subject to the size and duration limits of a request to this api. \n\nThe upload is three steps:\n\n1. Call this endpoint. Nothing about the file is declared here - the content goes straight to storage and the artifact is named from the id this returns. \n2. Upload the artifact content to the returned 'uploadUri' as an Azure Blob Storage block blob ('x-ms-blob-type: BlockBlob'). For anything over 256 MiB, upload it in blocks with Put Block and Put Block List. The uri already carries its own credential, so do not add an Umbraco Cloud api key to that request. Any Azure Storage SDK, or AzCopy, will do this for you. \n3. Call the complete upload endpoint with the returned 'artifactId' and the artifact's 'contentMd5', which is required, so the stored content is verified against the file you uploaded. \n\nThe artifact does not exist as far as deployments are concerned until step 3 succeeds, so an abandoned upload leaves nothing behind that can be deployed. \n\nThe returned 'maxUploadBytes' is the largest artifact the complete upload endpoint will accept, currently 2 GiB (2147483648 bytes). Measure the file against it before uploading: the limit is applied to the stored artifact, so an oversized one is otherwise only refused with a 413 once it has all been sent. \n\nThe returned 'expiresOn' (UTC) is when the upload url stops accepting writes, currently about 60 minutes after this call. The same deadline applies to the complete upload endpoint: an artifact that has not been completed by then is refused with a 409. Check that the upload can finish in time before starting it, and request a new upload url if it cannot. \n\n'uploadUri' is a credential that grants write access to that one blob until it expires - keep it out of logs and build output, and do not share it.",
         "operationId": "ProjectDeploymentCreateArtifactUploadUrlV3Endpoint",
         "parameters": [
           {
@@ -2572,6 +2572,37 @@
   },
   "components": {
     "schemas": {
+      "ArtifactUploadRefusalProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "instance": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the artifact was refused, so a client can act on it without parsing 'detail'. 'ContentMismatch': the stored content does not match the contentMd5 that was sent. The artifact is left uncompleted, so upload it again to the same upload url and complete it again. The exception is an artifact that was already completed: completing it again with a different contentMd5 is also refused this way, and the completed artifact is left as it was, so upload the other file under a new upload url instead. 'DeploymentTypeMismatch': the archive is not the kind of deployment the project takes - on a project that deploys artifacts, it is not the output of dotnet publish. The upload is closed: publish the site, request a new upload url and upload that instead. New values may be added; treat an unknown one like a refusal without a reason."
+          }
+        },
+        "additionalProperties": { }
+      },
       "ArtifactUploadUrlModel": {
         "type": "object",
         "properties": {
@@ -2592,6 +2623,11 @@
             "type": "integer",
             "description": "Largest artifact, in bytes, that the complete upload endpoint will accept. Measure the file against this before uploading: the limit is applied to the stored artifact, so an oversized one is otherwise only refused once it has all been sent.",
             "format": "int64"
+          },
+          "expiresOn": {
+            "type": "string",
+            "description": "When the upload url expires, in UTC. It is also the deadline for the complete upload endpoint: an artifact that has not been completed by then is refused with a 409 and has to be uploaded again under a new upload url. Check that the upload can finish before this time before starting it.",
+            "format": "date-time"
           }
         },
         "additionalProperties": false

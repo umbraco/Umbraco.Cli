@@ -16,7 +16,7 @@ internal interface ICloudApiClient
     /// </summary>
     /// <exception cref="CloudApiException">Umbraco Cloud refused it: 409 Conflict when the upload can no longer be completed (the content must be uploaded again
     /// with a new upload URL, unless the request was repeated: the first one may then have completed it), 413 when it's too large, and 422 when the content doesn't match the hash or isn't what the project deploys.</exception>
-    Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, string artifactId, string contentMd5, CancellationToken cancellationToken);
+    Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, ArtifactUploadTarget upload, string contentMd5, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets a page of the Artifacts uploaded to the project, newest first, without their blob URLs.
