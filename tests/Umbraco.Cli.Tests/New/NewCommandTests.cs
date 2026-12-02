@@ -341,6 +341,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         _environment.IsInputRedirected = false;
         _environment.IsErrorRedirected = false;
         _prompter.Setup(x => x.ConfirmAsync("Will it be hosted on Umbraco Cloud?", true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        SetUpEmptyProjectId();
 
         // No SelectManyAsync is set up, so the strict mock fails the run if the Products are asked for: Cloud includes Deploy and Forms
         CliResult result = await RunAsync("new", "--name", "MySite", "--version", "18", "--no-build", "--no-progress", "-o", "json");
