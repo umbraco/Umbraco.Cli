@@ -113,6 +113,7 @@ internal static class NewText
     /// <returns>The number of the next step.</returns>
     private static int AppendConfigurationStep(StringBuilder text, NewResult result, int step, string projectPath)
     {
+        int first = step;
         if (result.Configuration == "not-configured" && result.UserSecretsId is not null)
         {
             // The UserSecretsId is set, only the CI/CD API key was missing
@@ -133,6 +134,12 @@ internal static class NewText
         {
             text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud:");
             text.AppendLine("       umbraco cloud configuration pull");
+        }
+
+        if (step > first)
+        {
+            // The Umbraco ID values only come from the configuration: the site starts without them, but its backoffice login doesn't work
+            text.AppendLine("     Do this before you run the site locally: without the configuration, the site runs but you can't log in to the backoffice.");
         }
 
         return step;
