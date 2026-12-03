@@ -1,4 +1,4 @@
-# An Artifact deployment with the Umbraco CLI: publish and upload once, then deploy the same artifact to each environment.
+# An Artifact deployment with the Umbraco CLI: publish and upload once with the CLI, then deploy the same artifact to each environment.
 name: Deploy to Umbraco Cloud
 
 on:
@@ -29,19 +29,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish
-        run: dotnet publish src/MySite --configuration Release --output publish
-
       - name: Install the Umbraco CLI
         run: dotnet tool install --global Umbraco.Cli --prerelease
 
+      # artifacts create publishes src/MySite with dotnet publish, zips it and uploads it.
       # The result goes to stdout (JSON with -o json) and progress goes to stderr, so the artifact ID can be passed on to the next jobs.
       # An explicit "shell: bash" turns on pipefail, so a failed upload fails the step instead of passing "null" on.
       - name: Upload
         id: upload
         shell: bash
         run: |
-          artifactId=$(umbraco cloud artifacts create --path publish --version "${{ github.run_number }}" --no-progress -o json | jq -r .artifactId)
+          artifactId=$(umbraco cloud artifacts create --project src/MySite --version "${{ github.run_number }}" --no-progress -o json | jq -r .artifactId)
           echo "artifactId=$artifactId" >> "$GITHUB_OUTPUT"
 
   deploy-development:

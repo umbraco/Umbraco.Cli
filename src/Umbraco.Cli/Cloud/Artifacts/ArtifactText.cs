@@ -5,7 +5,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// Describes an uploaded Artifact in text output, shared by the <c>upload</c> and <c>deploy</c> commands.
+/// Describes an uploaded Artifact in text output, used by <c>artifacts create</c>.
 /// </summary>
 internal static partial class ArtifactText
 {

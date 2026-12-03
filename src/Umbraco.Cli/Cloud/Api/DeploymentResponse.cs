@@ -11,7 +11,7 @@ namespace Umbraco.Cli.Cloud.Api;
 internal sealed record DeploymentResponse
 {
     /// <summary>
-    /// Gets the Artifact that was deployed (the one the CLI uploaded, when it did).
+    /// Gets the Artifact that was deployed (the one that was uploaded with <c>artifacts create</c>).
     /// </summary>
     [JsonPropertyOrder(-1)]
     public string? ArtifactId { get; set; }

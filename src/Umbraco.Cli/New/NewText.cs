@@ -149,15 +149,16 @@ internal static class NewText
     {
         if (result.DeploymentType == "git")
         {
-            text.AppendLine($"  {step}. Deploy the source code to Umbraco Cloud (a Git deployment, which needs a git work tree):");
-            text.AppendLine($"       umbraco cloud deployments create --path \"{repositoryRoot}\" --environment <alias>");
+            text.AppendLine($"  {step}. Upload the source code and deploy it to Umbraco Cloud (a Git deployment, which needs a git work tree):");
+            text.AppendLine($"       umbraco cloud artifacts create --path \"{repositoryRoot}\"");
         }
         else
         {
-            text.AppendLine($"  {step}. Deploy the published output to Umbraco Cloud (an Artifact deployment):");
-            text.AppendLine($"       dotnet publish \"{projectPath}\" --configuration Release --output publish");
-            text.AppendLine("       umbraco cloud deployments create --path publish --environment <alias>");
+            text.AppendLine($"  {step}. Publish, upload and deploy the site to Umbraco Cloud (an Artifact deployment):");
+            text.AppendLine($"       umbraco cloud artifacts create --project \"{projectPath}\"");
         }
+
+        text.AppendLine("       umbraco cloud deployments create --artifact-id <artifact-id> --environment <alias>");
     }
 
     private static string FormatHeadline(NewResult result, bool dotUmbracoLeftUnchanged, string projectPath)
