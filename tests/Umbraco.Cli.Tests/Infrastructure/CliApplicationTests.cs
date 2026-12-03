@@ -188,10 +188,20 @@ public class CliApplicationTests
     [Test]
     public async Task MissingCredentials_ReturnsUsageExitCodeWithHint()
     {
-        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42");
+        // An empty repository of its own, so no project file in the temp folder can be found
+        string directory = Path.Combine(Path.GetTempPath(), $"umbraco-cli-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(directory, ".git"));
+        try
+        {
+            CliResult result = await CliRunner.RunAsync(new FakeEnvironment(directory), null, "cloud", "deployments", "status", "--deployment-id", "42");
 
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("error: No connected Umbraco Cloud project was found.").And.Contain("umbraco cloud configuration connect"));
-        Assert.That(result.Stdout, Is.Empty);
+            Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+            Assert.That(result.Stderr, Does.Contain("error: No connected Umbraco Cloud project was found.").And.Contain("umbraco cloud configuration connect"));
+            Assert.That(result.Stdout, Is.Empty);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }
