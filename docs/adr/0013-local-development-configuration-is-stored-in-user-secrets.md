@@ -1,3 +1,5 @@
+> Superseded in part by [ADR 0019](0019-cloud-commands-only-use-a-connected-project.md): the Cloud commands no longer fall back to `--config`, the `--path` directory or a discovered `umbraco-cloud.json` for the project ID, and several Cloud projects are a usage error there. They only use `--project-id`, `UMBRACO_CLOUD_PROJECT_ID` or a connected project.
+
 # Local development configuration is stored in .NET user secrets
 
 The configuration values that `umbraco cloud configuration pull` fetches (ADR 0010) are written to the .NET user secrets of the web project. ASP.NET Core loads user secrets in Development (`WebApplication.CreateBuilder`, which the Umbraco template uses), so a pulled site started with F5 or `dotnet run` has its values without any code change. This replaces the repository-local `.env.umbraco` of ADR 0010, which .NET doesn't read.

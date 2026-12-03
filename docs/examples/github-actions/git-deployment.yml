@@ -18,7 +18,7 @@ concurrency:
 env:
   # The only secret the CLI needs. The CLI reads it from the environment (it has no option for it), so it isn't echoed in the logs.
   UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
-  # Optional: without it, the CLI reads Deploy:Project:Id from the umbraco-cloud.json of the Umbraco project in the repository.
+  # Required: a pipeline has no connected project, so the project ID is never looked up from the repository.
   UMBRACO_CLOUD_PROJECT_ID: ${{ secrets.PROJECT_ID }}
 
 jobs:

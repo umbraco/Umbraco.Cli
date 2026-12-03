@@ -1,3 +1,5 @@
+> Superseded in part by [ADR 0019](0019-cloud-commands-only-use-a-connected-project.md): the project ID is no longer looked up from `--config` or the repository's `umbraco-cloud.json`, and `artifacts create --project` uses the published project's own connection.
+
 # Artifacts are created once, and deployments only deploy them
 
 `umbraco cloud deployments create` could upload and deploy in one step (`--file` or `--path`), and an Artifact deployment still needed `dotnet publish` before the CLI ran. A pipeline that deploys to Development and then Live naturally wrote `deployments create --path publish -e dev` and `deployments create --path publish -e live`: two uploads of the same build. The commands are now shaped so that an artifact is uploaded once and the same artifact is deployed to each environment in turn:
@@ -41,4 +43,5 @@ Both changes are made together, so there is never a release where `artifacts cre
 - An Artifact deployment no longer needs a `dotnet publish` step before the CLI. A build that needs another runtime, a self-contained publish or MSBuild properties publishes itself and uploads with `--path`.
 - ADR 0017's source rule for `deployments create` is replaced: it takes only `--artifact-id`.
 - `ProcessRunner` can report a child process's output line by line (for `--verbose`), and still returns all of it, so `git ls-files -z` output isn't split on line breaks.
+- The missing-`.umbraco` check for a Git deployment is now only the warning of `artifacts create`. It used to fail `deployments create --path` without `--skip-preserve-umbraco-cloud-json`, but the upload can't know the options of the deployment that follows. The warning's hint names `umbraco cloud deployments create --skip-preserve-umbraco-cloud-json`.
 - The manual check is a run against a Cloud test project: `artifacts create --project …`, then `deployments create --artifact-id … --environment {alias}`.

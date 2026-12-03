@@ -13,7 +13,7 @@ concurrency:
 
 env:
   UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
-  # Needed in the deploy jobs, which don't check out the repository to find umbraco-cloud.json
+  # Required: a pipeline has no connected project, so the project ID is never looked up from the repository
   UMBRACO_CLOUD_PROJECT_ID: ${{ vars.UMBRACO_CLOUD_PROJECT_ID }}
 
 jobs:

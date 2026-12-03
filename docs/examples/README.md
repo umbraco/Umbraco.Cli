@@ -3,7 +3,7 @@
 > [!NOTE]
 > These examples are a starting point and haven't been validated in a real pipeline yet. They install the CLI from NuGet with `--prerelease`, which works once a beta is published.
 
-Both examples use one secret, `UMBRACO_CLOUD_API_KEY`. The CLI reads it from the environment, so it's never passed as an argument or written to the logs. The project ID is read from `UMBRACO_CLOUD_PROJECT_ID` or, in a checked-out repository, from the `umbraco-cloud.json` of the Umbraco project.
+Both examples use the secret `UMBRACO_CLOUD_API_KEY` and the project ID in `UMBRACO_CLOUD_PROJECT_ID`. The CLI reads both from the environment, so the key is never passed as an argument or written to the logs. A pipeline has no connected project, so both are required ([ADR 0019](../adr/0019-cloud-commands-only-use-a-connected-project.md)).
 
 ## GitHub Actions
 
