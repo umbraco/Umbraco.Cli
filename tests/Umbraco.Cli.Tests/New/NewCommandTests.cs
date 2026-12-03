@@ -949,7 +949,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.ExitCode, Is.EqualTo(ExitCodes.Success), text.ToString());
         Assert.That(text.Stdout, Does.Not.Contain("Set the project's UserSecretsId"));
-        Assert.That(text.Stdout, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("umbraco cloud configuration pull").And.Contain("umbraco cloud configuration connect"));
+        Assert.That(text.Stdout, Does.Contain("1. Save the project's CI/CD API key").And.Contain("umbraco cloud configuration connect --project \"src"));
+        Assert.That(text.Stdout, Does.Not.Contain("umbraco cloud configuration pull"), "without a saved key, pull fails");
     }
 
     [Test]
@@ -1036,7 +1037,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
 
         UseSubdirectory("other");
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
-        Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
+        Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud").And.Contain("umbraco cloud configuration connect --project \"src"));
+        Assert.That(text.Stdout, Does.Not.Contain("umbraco cloud configuration pull"), "a key from the environment variable isn't saved, so pull fails");
     }
 
     private void SetUpEmptyProjectId()

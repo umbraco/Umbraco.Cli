@@ -127,6 +127,32 @@ internal sealed class CloudCredentialsResolverTests
     }
 
     [Test]
+    public void Resolve_SearchDirectory_UsesItsConnectedProject()
+    {
+        Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
+        Store(IdA, "key-a");
+        string other = Path.Combine(_root, "other");
+        Directory.CreateDirectory(Path.Combine(other, ".git"));
+        Csproj("other/src/Other/Other.csproj", $"umbraco-cloud-{IdB}");
+        Store(IdB, "key-b");
+
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(null, _environment, searchDirectory: other);
+
+        Assert.That(credentials, Is.EqualTo(new CloudCredentials(IdB, "key-b")));
+    }
+
+    [Test]
+    public void Resolve_ProjectWithoutFixedIdInCurrentDirectory_IsNotConnected()
+    {
+        Csproj("Site.csproj", "some-other-id");
+
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Site.csproj isn't connected to Umbraco Cloud on this machine."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
+    }
+
+    [Test]
     public void Resolve_ProjectIdVariable_WinsOverTheProjectFile()
     {
         _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = IdA;

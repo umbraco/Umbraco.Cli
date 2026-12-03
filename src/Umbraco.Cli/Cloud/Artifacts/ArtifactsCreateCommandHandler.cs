@@ -29,7 +29,9 @@ internal sealed class ArtifactsCreateCommandHandler
             source = source with { Project = ArtifactProject.Resolve(source.Project, _environment.CurrentDirectory) };
         }
 
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, projectFile: source.Project);
+        // The connected project is the published project's own (--project), or found from the uploaded directory (--path).
+        // A zip (--file) carries no project, so it's found from the current directory
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, projectFile: source.Project, searchDirectory: source.Directory);
         ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, cancellationToken);
 
         _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true) + Environment.NewLine + ArtifactText.DeployHint(result.ArtifactId));

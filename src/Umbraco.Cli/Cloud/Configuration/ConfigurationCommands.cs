@@ -37,10 +37,7 @@ internal static class ConfigurationCommands
             parseResult.GetValue(nonInteractive),
             cancellationToken));
 
-        var projectId = new Option<string>("--project-id")
-        {
-            Description = $"The Umbraco Cloud project ID [env: {CloudCredentialsResolver.ProjectIdVariable}] (default: the connected project, set up with umbraco cloud configuration connect).",
-        };
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
 
         var environment = new Option<string>("--environment", "-e")
         {

@@ -24,7 +24,7 @@ internal static class UmbracoCloudJsonProjectId
     {
         if (File.Exists(config) is false && Directory.Exists(config) is false)
         {
-            throw new UsageException($"'{config}' doesn't exist.", $"Use --config with the {FileName} of the Umbraco project, or the folder containing it.");
+            throw new UsageException($"'{config}' doesn't exist.", $"Check the path to {FileName}.");
         }
 
         string? path = File.Exists(config) ? config : FindFile(config);

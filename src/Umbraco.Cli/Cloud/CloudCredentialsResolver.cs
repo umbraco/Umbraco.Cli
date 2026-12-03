@@ -9,8 +9,8 @@ namespace Umbraco.Cli.Cloud;
 /// <summary>
 /// Resolves the Umbraco Cloud credentials. The project ID is never guessed: it's the option, the environment variable, or the project connected with
 /// <c>umbraco cloud configuration connect</c> (its fixed <c>UserSecretsId</c>, with the CLI's credentials file for that project present), either the one the command
-/// applies to (<c>--project</c>) or the one found from the current directory. The CI/CD API key is the environment variable or the CLI's credentials file,
-/// as secrets are never given as options (see ADR 0009).
+/// applies to (<c>--project</c>) or the one found from a directory: the uploaded one (<c>--path</c>), else the current directory. The CI/CD API key is the environment
+/// variable or the CLI's credentials file, as secrets are never given as options (see ADR 0009).
 /// </summary>
 internal static class CloudCredentialsResolver
 {
@@ -31,11 +31,12 @@ internal static class CloudCredentialsResolver
     /// <param name="projectId">The <c>--project-id</c> option.</param>
     /// <param name="environment">The environment, for the environment variables, the credentials store and the current directory.</param>
     /// <param name="projectFile">The full path of the project file the command applies to (<c>--project</c>), used instead of finding the project from the current directory.</param>
+    /// <param name="searchDirectory">The full path of the directory to find the connected project from when there's no <paramref name="projectFile" /> (the directory <c>--path</c> uploads), instead of the current directory.</param>
     /// <exception cref="UsageException">There's no project ID, no connected project, or no API key.</exception>
-    public static CloudCredentials Resolve(string? projectId, IEnvironment environment, string? projectFile = null)
+    public static CloudCredentials Resolve(string? projectId, IEnvironment environment, string? projectFile = null, string? searchDirectory = null)
     {
         var store = new CloudCredentialsStore(environment.DataDirectory);
-        string resolvedProjectId = ProjectIds.Normalize(FirstNonEmpty(projectId, environment.GetVariable(ProjectIdVariable)) ?? FindConnected(environment, store, projectFile));
+        string resolvedProjectId = ProjectIds.Normalize(FirstNonEmpty(projectId, environment.GetVariable(ProjectIdVariable)) ?? FindConnected(environment, store, projectFile, searchDirectory));
 
         string resolvedApiKey = FirstNonEmpty(environment.GetVariable(ApiKeyVariable))
             ?? FirstNonEmpty(store.Read(resolvedProjectId)?.ApiKey)
@@ -49,7 +50,7 @@ internal static class CloudCredentialsResolver
     /// <summary>
     /// Finds the ID of the connected project: the fixed <c>UserSecretsId</c> of the project file, with the CLI's credentials file for that project.
     /// </summary>
-    private static string FindConnected(IEnvironment environment, CloudCredentialsStore store, string? projectFile)
+    private static string FindConnected(IEnvironment environment, CloudCredentialsStore store, string? projectFile, string? searchDirectory)
     {
         string? csproj;
         string? id;
@@ -60,8 +61,9 @@ internal static class CloudCredentialsResolver
         }
         else
         {
-            WebProject? webProject = WebProjectLocator.FindCloudProject(environment.CurrentDirectory);
-            csproj = webProject?.CsprojPath ?? WebProjectLocator.FindProject(environment.CurrentDirectory);
+            string directory = searchDirectory ?? environment.CurrentDirectory;
+            WebProject? webProject = WebProjectLocator.FindCloudProject(directory);
+            csproj = webProject?.CsprojPath ?? WebProjectLocator.FindProject(directory);
             id = webProject?.ProjectId;
         }
 
