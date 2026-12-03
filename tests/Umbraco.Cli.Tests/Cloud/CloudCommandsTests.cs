@@ -239,6 +239,7 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stderr, Does.Contain("warning: The source code has no .umbraco file"));
+        Assert.That(result.Stderr, Does.Contain("deploy it with umbraco cloud deployments create --skip-preserve-umbraco-cloud-json"));
     }
 
     [Test]
@@ -512,6 +513,41 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsCreate_ProjectInAnotherConnectedRepository_UsesThatProjectsId()
+    {
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
+        string repositoryB = CreateRepository(dotUmbraco: false);
+        Connect(Path.Combine(repositoryB, "src", "Site", "Site.csproj"), "00000000-0000-0000-0000-000000000008", "key-b");
+        string siteA = Directory.CreateDirectory(Path.Combine(_directory, "repoA", "src", "SiteA")).FullName;
+        File.WriteAllText(Path.Combine(siteA, "SiteA.csproj"), WebProjectText);
+        Connect(Path.Combine(siteA, "SiteA.csproj"), "00000000-0000-0000-0000-000000000009", "key-a");
+        _environment.CurrentDirectory = repositoryB;
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--project", Path.Combine("..", "repoA", "src", "SiteA"));
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Does.Contain("00000000-0000-0000-0000-000000000009"));
+        Assert.That(_handler.Requests[0].Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-a"));
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_ProjectNotConnected_SaysToConnectBeforeBuilding()
+    {
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
+        _environment.CurrentDirectory = CreateRepository(dotUmbraco: false, connected: false);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--project", Path.Combine("src", "Site"));
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("isn't connected to Umbraco Cloud on this machine."));
+        Assert.That(_handler.Requests, Is.Empty);
+        VerifyNeverPublished();
+    }
+
+    [Test]
     public async Task ArtifactsCreate_ProjectWithoutApiKey_FailsBeforePublishing()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
@@ -533,7 +569,7 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("deploys its source code (it has a .umbraco file), so Umbraco Cloud builds it."));
-        Assert.That(result.Stderr, Does.Contain($"Upload the source code with --path {repository} instead."));
+        Assert.That(result.Stderr, Does.Contain("Upload the source code with --path \".\" instead."));
         Assert.That(_handler.Requests, Is.Empty);
         VerifyNeverPublished();
     }

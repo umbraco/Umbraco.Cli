@@ -23,7 +23,7 @@ internal static class ArtifactProject
         {
             throw new UsageException(
                 $"{Path.GetRelativePath(currentDirectory, csproj)} deploys its source code (it has a .umbraco file), so Umbraco Cloud builds it.",
-                $"Upload the source code with --path {Path.GetDirectoryName(dotUmbraco)} instead.");
+                $"Upload the source code with --path \"{Path.GetRelativePath(currentDirectory, Path.GetDirectoryName(dotUmbraco)!)}\" instead.");
         }
 
         return csproj;

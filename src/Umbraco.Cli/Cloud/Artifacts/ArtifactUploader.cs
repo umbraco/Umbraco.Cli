@@ -53,7 +53,7 @@ internal sealed class ArtifactUploader
         if (package.Type == DeploymentType.Git && package.HasDotUmbraco is false)
         {
             const string message = "The source code has no .umbraco file at its root, which Umbraco Cloud needs to preserve umbraco-cloud.json in a Git deployment.";
-            const string hint = "Add the .umbraco file from your Umbraco Cloud repository, or deploy with --skip-preserve-umbraco-cloud-json.";
+            const string hint = "Add the .umbraco file from your Umbraco Cloud repository, or deploy it with umbraco cloud deployments create --skip-preserve-umbraco-cloud-json.";
             _reporter.Warning(message, hint);
         }
 
