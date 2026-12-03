@@ -34,8 +34,9 @@ jobs:
     # A full run took 19 minutes on a 16-core machine; a hosted agent has 4 cores
     timeoutInMinutes: 180
     steps:
+      # Nerdbank.GitVersioning needs the history to calculate the version: in a shallow clone the build fails, and Stryker can't analyze the projects
       - checkout: self
-        fetchDepth: 1
+        fetchDepth: 0
 
       - task: UseDotNet@2
         displayName: Use .NET SDK version from global.json
@@ -45,10 +46,11 @@ jobs:
       - script: dotnet tool restore
         displayName: Restore .NET tools
 
-      # The settings are in stryker-config.json; the reporters are set here so the log has no progress bar and the JSON report can be read below
+      # The settings are in stryker-config.json; the reporters are set here so the log has no progress bar and the JSON report can be read below,
+      # and the concurrency so all 4 cores of the hosted agent run tests (the default is half the cores, which suits a developer machine in use)
       - script: |
           set -o pipefail
-          dotnet stryker --output "$(Build.ArtifactStagingDirectory)/mutation" --reporter html --reporter json --reporter cleartext | tee "$(Agent.TempDirectory)/stryker.log"
+          dotnet stryker --output "$(Build.ArtifactStagingDirectory)/mutation" --reporter html --reporter json --reporter cleartext --concurrency 4 | tee "$(Agent.TempDirectory)/stryker.log"
         displayName: Run Stryker.NET
         workingDirectory: tests/Umbraco.Cli.Tests
 

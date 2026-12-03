@@ -81,6 +81,31 @@ internal class CloudPrepareCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task TextOutput_SaysWhichPackagesWereAddedAndKept()
+    {
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"), ("Umbraco.Deploy.Cloud", "17.3.1"));
+
+        CliResult result = await RunAsync("cloud", "prepare", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("  Added Umbraco.Cloud.Cms 17.2.3 (").And.Contain("  Kept Umbraco.Deploy.Cloud 17.3.1 (already referenced)."));
+    }
+
+    [TestCase(null)]
+    [TestCase("artifact")]
+    public async Task ArtifactDeployment_IsTheDefaultAndCanBeGiven(string? deploymentType)
+    {
+        CreateExistingProject(("Umbraco.Cms", "17.7.0"));
+        string[] option = deploymentType is null ? [] : ["--deployment-type", deploymentType];
+
+        CliResult result = await RunAsync(["cloud", "prepare", .. option, "--no-build", "-o", "json"]);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["deploymentType"]!.GetValue<string>(), Is.EqualTo("artifact"));
+        Assert.That(File.Exists(Path.Combine(_directory, ".umbraco")), Is.False);
+    }
+
+    [Test]
     public async Task OlderThan17_ReturnsUsageExitCode()
     {
         CreateExistingProject(("Umbraco.Cms", "13.16.2"));

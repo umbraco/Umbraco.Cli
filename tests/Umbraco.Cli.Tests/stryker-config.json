@@ -5,12 +5,13 @@
     "test-case-filter": "TestCategory!=Integration&TestCategory!=Smoke",
     "reporters": ["html", "cleartext", "progress"],
     "mutation-level": "Standard",
+    "ignore-mutations": ["string"],
     "thresholds": {
       "high": 80,
       "low": 60,
       "break": 0
     },
-    "additional-timeout": 30000,
+    "additional-timeout": 5000,
     "mutate": [
       "!**/Cloud/Api/Generated/**",
       "!**/Program.cs"

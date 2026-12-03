@@ -57,6 +57,32 @@ public class InitCommandTests
     }
 
     [Test]
+    public async Task OnPremises_CurrentEnvironmentWithoutEnvironments_IsOneOfTheConfiguredWorkspaces()
+    {
+        UsePackage("Umbraco.Deploy.OnPrem");
+        File.WriteAllText(AppSettingsPath, """
+            {
+              "Umbraco": {
+                "Deploy": {
+                  "Project": {
+                    "Workspaces": [
+                      { "Id": "00000000-0000-0000-0000-000000000001", "Name": "Staging", "Type": "staging", "Url": "https://staging.example.com" },
+                      { "Id": "00000000-0000-0000-0000-000000000002", "Name": "Live", "Type": "live", "Url": "https://example.com" }
+                    ]
+                  }
+                }
+              }
+            }
+            """);
+
+        CliResult result = await RunAsync("deploy", "init", "--current-environment", "live");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode deploy = JsonNode.Parse(File.ReadAllText(AppSettingsPath))!["Umbraco"]!["Deploy"]!;
+        Assert.That(deploy["Project"]!["CurrentWorkspaceName"]!.GetValue<string>(), Is.EqualTo("Live"));
+    }
+
+    [Test]
     public async Task OnPremises_EnvironmentsWithoutCurrentEnvironment_FailsWhenNotInteractive()
     {
         UsePackage("Umbraco.Deploy.OnPrem");

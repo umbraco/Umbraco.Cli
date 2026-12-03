@@ -40,7 +40,7 @@ public class GitTests
     {
         var runner = new Mock<IProcessRunner>();
         runner
-            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args[0] == "log"), "/repo", It.IsAny<CancellationToken>()))
+            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "log", "-1", "--format=%s" })), "/repo", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProcessResult(0, "Fix the header\n", string.Empty));
 
         Assert.That(await new Git(runner.Object).GetHeadSubjectAsync("/repo", CancellationToken.None), Is.EqualTo("Fix the header"));

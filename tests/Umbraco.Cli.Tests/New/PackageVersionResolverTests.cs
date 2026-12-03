@@ -63,6 +63,16 @@ public class PackageVersionResolverTests
     }
 
     [Test]
+    public async Task ResolveAsync_DependencyOnTheUmbracoCmsPackage_IsCheckedAgainstTheCmsVersion()
+    {
+        // Umbraco.Cms itself isn't in the fake feed: it must be checked against the CMS version, not looked up like other Umbraco packages
+        var nuGet = new FakeNuGetClient()
+            .Add("Umbraco.Starter", "17.1.0", dependencies: "Umbraco.Cms [17.0.0, 18.0.0)");
+
+        Assert.That(await Resolve(nuGet, "Umbraco.Starter", "17.7.0"), Is.EqualTo("17.1.0"));
+    }
+
+    [Test]
     public async Task ResolveAsync_UnknownPackage_ReturnsNull()
         => Assert.That(await Resolve(new FakeNuGetClient(), "Umbraco.Nope", "17.7.0"), Is.Null);
 

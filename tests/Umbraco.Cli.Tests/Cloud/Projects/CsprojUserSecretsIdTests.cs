@@ -74,6 +74,19 @@ internal sealed class CsprojUserSecretsIdTests
     }
 
     [Test]
+    public void Ensure_ProjectFileOnOneLine_AddsOnlyTheElement()
+    {
+        const string before = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>";
+        string path = Write(before);
+
+        CsprojUserSecretsId.Ensure(path, Id);
+
+        // Line breaks aside, nothing but the element is added (no indentation is taken from text before the tag)
+        string after = File.ReadAllText(path).Replace("\r", "").Replace("\n", "");
+        Assert.That(after, Is.EqualTo(before.Replace("<PropertyGroup>", $"<PropertyGroup><UserSecretsId>umbraco-cloud-{Id}</UserSecretsId>")));
+    }
+
+    [Test]
     public void Ensure_NoPropertyGroupWithoutCondition_AddsOneAfterTheLast()
     {
         string path = Write("<Project>\n  <PropertyGroup Condition=\"true\">\n    <A>1</A>\n  </PropertyGroup>\n  <ItemGroup />\n</Project>\n");

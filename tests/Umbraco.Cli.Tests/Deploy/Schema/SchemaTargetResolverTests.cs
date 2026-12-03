@@ -166,6 +166,17 @@ public class SchemaTargetResolverTests
     }
 
     [Test]
+    public void Resolve_ApiKeyInUmbracoCloudJson_IsUsed()
+    {
+        File.WriteAllText(Path.Combine(_directory, "umbraco-cloud.json"), """{ "Deploy": { "Settings": { "ApiKey": "cloud-key" } } }""");
+
+        SchemaTarget target = SchemaTargetResolver.Resolve(new SchemaTargetSettings { Url = "https://example.com" }, _environment);
+
+        Assert.That(Key(target), Is.EqualTo("cloud-key"));
+        Assert.That(target.Credentials.Source, Is.EqualTo("umbraco-cloud.json"));
+    }
+
+    [Test]
     public void Resolve_InvalidBase64Secret_ThrowsUsageExceptionWithoutTheSecret()
     {
         _environment.Variables[SchemaTargetResolver.ApiSecretVariable] = "not base64!";

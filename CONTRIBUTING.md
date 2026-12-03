@@ -53,6 +53,8 @@ dotnet stryker --since:develop                  # only code changed since develo
 
 The settings are in [tests/Umbraco.Cli.Tests/stryker-config.json](tests/Umbraco.Cli.Tests/stryker-config.json): it runs the unit tests only (not `Integration` or `Smoke`) and skips the generated Umbraco Cloud API client. The HTML report is written to `StrykerOutput/` (ignored by git).
 
+String literals aren't mutated: most are help texts and messages, which no test should fail on when they're reworded. A string that decides behaviour (a file or folder name, an environment variable, a configuration key, a `dotnet` argument, a value in the JSON output) needs a test of its own, because mutation testing won't point out that it has none.
+
 ## Making changes
 
 - Branch from `develop` and target `develop` with your pull request. Name the branch after the change, such as `feature/deploy-schema-timeout` or `bugfix/deploy-schema-exit-code`.
