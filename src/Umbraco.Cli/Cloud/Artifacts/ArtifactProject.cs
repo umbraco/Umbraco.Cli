@@ -17,7 +17,7 @@ internal static class ArtifactProject
     /// <exception cref="UsageException">There is no single project file, or the project has a <c>.umbraco</c> file (it's a Git deployment, which Umbraco Cloud builds from source code).</exception>
     public static string Resolve(string project, string currentDirectory)
     {
-        string csproj = ProjectLocator.Locate(project, currentDirectory);
+        string csproj = ProjectLocator.Locate(project, currentDirectory, noProjectHint: "Point --project at the site's .csproj or a directory containing exactly one.");
 
         if (WebProjectLocator.FindDotUmbraco(Path.GetDirectoryName(csproj)!) is string dotUmbraco)
         {

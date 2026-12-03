@@ -554,6 +554,21 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "artifacts", "create", "--project", "src");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Point --project at the site's .csproj or a directory containing exactly one."));
+        Assert.That(_handler.Requests, Is.Empty);
+        VerifyNeverPublished();
+    }
+
+    [TestCase("-c", "")]
+    [TestCase("--configuration", " ")]
+    public async Task ArtifactsCreate_EmptyConfiguration_ReturnsUsageExitCode(string option, string value)
+    {
+        _environment.CurrentDirectory = CreateRepository(dotUmbraco: false);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--project", Path.Combine("src", "Site"), option, value);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--configuration can't be empty."));
         Assert.That(_handler.Requests, Is.Empty);
         VerifyNeverPublished();
     }

@@ -58,6 +58,12 @@ internal sealed class ArtifactOptions
                 result.AddError($"{option.Name} can't be empty.");
             }
 
+            // An empty value would otherwise publish with no configuration: an unoptimised build
+            if (result.GetValue(Configuration) is { } configuration && string.IsNullOrWhiteSpace(configuration))
+            {
+                result.AddError("--configuration can't be empty.");
+            }
+
             int sources = given.Length;
             if (sources == 0)
             {

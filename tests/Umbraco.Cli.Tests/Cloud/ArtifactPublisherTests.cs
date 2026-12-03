@@ -125,6 +125,16 @@ public class ArtifactPublisherTests
     }
 
     [Test]
+    public void PublishAsync_FailsWithoutOutput_SaysSo()
+    {
+        SetupPublish("Release", new ProcessResult(1, "", ""));
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => CreatePublisher().PublishAsync(_project, null, _output, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo("dotnet publish failed (exit code 1) without any output."));
+    }
+
+    [Test]
     public void ErrorLines_KeepsDistinctErrorLinesInOrder()
     {
         string output = string.Join(

@@ -1,4 +1,4 @@
-> Superseded in part by [ADR 0018](0018-artifacts-are-created-once-and-deployments-only-deploy-them.md): deployments create now only deploys an uploaded artifact (--artifact-id), and artifacts create also takes --project.
+> Superseded in part by [ADR 0018](0018-artifacts-are-created-once-and-deployments-only-deploy-them.md): `deployments create` now only deploys an uploaded artifact (`--artifact-id`), and `artifacts create` also takes `--project`.
 
 # Uploads and deployments need an explicit source
 

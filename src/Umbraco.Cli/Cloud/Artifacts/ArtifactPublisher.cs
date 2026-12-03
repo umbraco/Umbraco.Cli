@@ -33,9 +33,12 @@ internal sealed class ArtifactPublisher(IDotnetCli dotnet, IEnvironment environm
 
         if (result.ExitCode != 0)
         {
-            string lines = string.Join(Environment.NewLine, ErrorLines(result.StandardOutput + Environment.NewLine + result.StandardError));
+            IReadOnlyList<string> errorLines = ErrorLines(result.StandardOutput + Environment.NewLine + result.StandardError);
+            string message = errorLines.Count > 0
+                ? $"dotnet publish failed (exit code {result.ExitCode}):{Environment.NewLine}{string.Join(Environment.NewLine, errorLines)}"
+                : $"dotnet publish failed (exit code {result.ExitCode}) without any output.";
             throw new CliException(
-                $"dotnet publish failed (exit code {result.ExitCode}):{Environment.NewLine}{lines}",
+                message,
                 ExitCodes.Error,
                 "Run with --verbose to see the full output of dotnet publish.");
         }

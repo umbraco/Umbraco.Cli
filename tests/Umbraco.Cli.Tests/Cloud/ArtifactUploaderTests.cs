@@ -259,6 +259,20 @@ public class ArtifactUploaderTests
         }
     }
 
+    [Test]
+    public async Task UploadAsync_ReadOnlyPublishedFiles_RemovesTheFolderWithoutWarning()
+    {
+        Assume.That(OperatingSystem.IsWindows());
+        SetUpPublish(afterWriting: () => File.SetAttributes(Path.Combine(_publishedTo!, "appsettings.json"), FileAttributes.ReadOnly));
+        SetUpUpload();
+        using var stderr = new StringWriter { NewLine = "\n" };
+
+        await CreateUploader(ArtifactUploader.DefaultMaxArtifactSize, stderr).UploadAsync(Credentials, ProjectSource(), CancellationToken.None);
+
+        Assert.That(Directory.Exists(Path.GetDirectoryName(_publishedTo)), Is.False);
+        Assert.That(stderr.ToString(), Does.Not.Contain("Couldn't remove the temporary folder"));
+    }
+
     private static ArtifactSource ProjectSource()
         => new(null, null, null, null, null) { Project = Path.Combine(Path.GetTempPath(), "Site", "Site.csproj") };
 

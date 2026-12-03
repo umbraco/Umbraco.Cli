@@ -149,6 +149,14 @@ internal sealed class ArtifactUploader
         }
         finally
         {
+            DeleteTemporaryFolder(root);
+        }
+    }
+
+    private void DeleteTemporaryFolder(string root)
+    {
+        try
+        {
             try
             {
                 if (Directory.Exists(root))
@@ -158,8 +166,18 @@ internal sealed class ArtifactUploader
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                _reporter.Warning($"Couldn't remove the temporary folder '{root}': {exception.Message}");
+                // Published files can be read-only (on Windows, that stops them being deleted), so clear that and try once more
+                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+
+                Directory.Delete(root, recursive: true);
             }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _reporter.Warning($"Couldn't remove the temporary folder '{root}': {exception.Message}");
         }
     }
 
