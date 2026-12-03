@@ -84,6 +84,65 @@ public class ProcessIntegrationTests
     public void ProcessRunner_MissingExecutable_ThrowsCliException()
         => Assert.ThrowsAsync<CliException>(() => new ProcessRunner().RunAsync("umbraco-cli-missing-executable", [], _directory, CancellationToken.None));
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ProcessRunner_DoesNotPassTheApiKeyToTheChild(bool streamed)
+    {
+        string? previousKey = Environment.GetEnvironmentVariable("UMBRACO_CLOUD_API_KEY");
+        string? previousOther = Environment.GetEnvironmentVariable("UMBRACO_CLI_TEST_OTHER");
+        Environment.SetEnvironmentVariable("UMBRACO_CLOUD_API_KEY", "secret-value");
+        Environment.SetEnvironmentVariable("UMBRACO_CLI_TEST_OTHER", "other-value");
+        try
+        {
+            (string fileName, string[] arguments) = EchoVariablesCommand();
+            var runner = new ProcessRunner();
+
+            ProcessResult result = streamed
+                ? await runner.RunAsync(fileName, arguments, _directory, _ => { }, CancellationToken.None)
+                : await runner.RunAsync(fileName, arguments, _directory, CancellationToken.None);
+
+            Assert.That(result.StandardOutput, Does.Not.Contain("secret-value"));
+            Assert.That(result.StandardOutput, Does.Contain("other-value"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("UMBRACO_CLOUD_API_KEY", previousKey);
+            Environment.SetEnvironmentVariable("UMBRACO_CLI_TEST_OTHER", previousOther);
+        }
+    }
+
+    [Test]
+    public async Task ProcessRunner_OnOutputLine_GetsEachLineAndStillReturnsTheOutput()
+    {
+        (string fileName, string[] arguments) = OperatingSystem.IsWindows()
+            ? ("cmd.exe", new[] { "/c", "echo one&& echo two" })
+            : ("sh", new[] { "-c", "echo one; echo two" });
+        var lines = new List<string>();
+
+        ProcessResult result = await new ProcessRunner().RunAsync(fileName, arguments, _directory, lines.Add, CancellationToken.None);
+
+        Assert.That(lines, Is.EqualTo(new[] { "one", "two" }));
+        Assert.That(result.StandardOutput, Does.Contain("one").And.Contain("two"));
+    }
+
+    [Test]
+    public async Task DotnetCli_Publish_FailsWithoutThrowing()
+    {
+        string project = Path.Combine(_directory, "Site.csproj");
+        File.WriteAllText(project, "<Project />");
+        var lines = new List<string>();
+
+        ProcessResult result = await new DotnetCli(new ProcessRunner()).PublishAsync(project, "Release", Path.Combine(_directory, "out"), lines.Add, CancellationToken.None);
+
+        Assert.That(result.ExitCode, Is.Not.Zero);
+        Assert.That(lines, Is.Not.Empty);
+    }
+
+    private static (string FileName, string[] Arguments) EchoVariablesCommand()
+        => OperatingSystem.IsWindows()
+            ? ("cmd.exe", ["/c", "echo [%UMBRACO_CLOUD_API_KEY%][%UMBRACO_CLI_TEST_OTHER%]"])
+            : ("sh", ["-c", "echo \"[$UMBRACO_CLOUD_API_KEY][$UMBRACO_CLI_TEST_OTHER]\""]);
+
     private async Task RunGitAsync(ProcessRunner runner, params string[] arguments)
     {
         ProcessResult result = await runner.RunAsync("git", arguments, _directory, CancellationToken.None);
