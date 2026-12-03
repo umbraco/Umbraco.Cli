@@ -42,6 +42,12 @@ internal static partial class ArtifactText
         return text + ".";
     }
 
+    /// <summary>
+    /// Gets how to deploy the uploaded Artifact to an environment.
+    /// </summary>
+    public static string DeployHint(string artifactId)
+        => $"Deploy it with: umbraco cloud deployments create --artifact-id {artifactId} --environment <alias>";
+
     // Also keeps a stored value from writing terminal escape sequences (ESC is a control character)
     private static string OneLine(string value) => WhitespaceOrControlPattern().Replace(value, " ").Trim();
 

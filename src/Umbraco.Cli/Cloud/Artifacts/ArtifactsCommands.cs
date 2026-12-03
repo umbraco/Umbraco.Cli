@@ -37,7 +37,7 @@ internal static class ArtifactsCommands
         Option<string> config = CloudCommands.CreateConfigOption(fromPath: true);
         ArtifactOptions artifact = new();
 
-        var command = new Command("create", "Upload a zip file or directory as an artifact.") { projectId, config };
+        var command = new Command("create", "Upload a zip file, directory or published project as an artifact.") { projectId, config };
         artifact.AddTo(command);
 
         command.SetAction((parseResult, cancellationToken) => services()

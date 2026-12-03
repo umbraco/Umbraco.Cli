@@ -53,6 +53,32 @@ internal static class WebProjectLocator
     }
 
     /// <summary>
+    /// Finds the nearest <c>.umbraco</c> file from <paramref name="directory" /> up to the root of the git repository. Outside a repository, only <paramref name="directory" /> is checked.
+    /// Returns its full path, or <c>null</c> when there's none.
+    /// </summary>
+    public static string? FindDotUmbraco(string directory)
+    {
+        string start = Path.GetFullPath(directory);
+        string? root = RepositoryRoot.Find(start);
+
+        for (DirectoryInfo? current = new(start); current is not null; current = current.Parent)
+        {
+            string dotUmbraco = Path.Combine(current.FullName, DotUmbracoFile.FileName);
+            if (File.Exists(dotUmbraco))
+            {
+                return dotUmbraco;
+            }
+
+            if (root is null || SamePath(current.FullName, root))
+            {
+                break;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Finds the web project with a fixed Cloud <c>UserSecretsId</c>: <see cref="FindProject" />'s when it has one, else the one below the repository root, or below the current
     /// directory outside a repository (up to four levels deep; <c>bin</c>, <c>obj</c>, <c>node_modules</c> and folders starting with a dot are skipped, as are symbolic links to
     /// files outside it, and project files that can't be read). Several project files of the same Cloud project give the one nearest to <paramref name="currentDirectory" />.
