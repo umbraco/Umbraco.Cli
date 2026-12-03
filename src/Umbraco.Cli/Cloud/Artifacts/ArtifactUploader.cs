@@ -6,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// Prepares and uploads an Artifact, used by <c>umbraco cloud artifacts create</c>.
+/// Prepares (zips, or publishes and zips) and uploads an Artifact, used by <c>umbraco cloud artifacts create</c> only.
 /// </summary>
 internal sealed class ArtifactUploader
 {
@@ -24,14 +24,16 @@ internal sealed class ArtifactUploader
 
     private readonly ICloudApiClient _cloudApiClient;
     private readonly IArtifactStorageClient _storageClient;
+    private readonly ArtifactPublisher _publisher;
     private readonly ArtifactZipBuilder _zipBuilder;
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
 
-    public ArtifactUploader(ICloudApiClient cloudApiClient, IArtifactStorageClient storageClient, ArtifactZipBuilder zipBuilder, IReporter reporter, TimeProvider timeProvider)
+    public ArtifactUploader(ICloudApiClient cloudApiClient, IArtifactStorageClient storageClient, ArtifactPublisher publisher, ArtifactZipBuilder zipBuilder, IReporter reporter, TimeProvider timeProvider)
     {
         _cloudApiClient = cloudApiClient;
         _storageClient = storageClient;
+        _publisher = publisher;
         _zipBuilder = zipBuilder;
         _reporter = reporter;
         _timeProvider = timeProvider;
@@ -125,12 +127,50 @@ internal sealed class ArtifactUploader
             return new ArtifactPackage(Path.GetFullPath(source.File), type: null, hasDotUmbraco: true, isTemporary: false);
         }
 
+        if (source.Project is not null)
+        {
+            return await PublishAndZipAsync(source, cancellationToken);
+        }
+
+        return await ZipDirectoryAsync(source.Directory!, source.Type, cancellationToken);
+    }
+
+    /// <summary>
+    /// Publishes the project to a temporary folder and zips the result as an Artifact, then removes the folder (also when publishing or zipping fails or is cancelled).
+    /// </summary>
+    private async Task<ArtifactPackage> PublishAndZipAsync(ArtifactSource source, CancellationToken cancellationToken)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"umbraco-cli-{Guid.NewGuid():N}");
+        try
+        {
+            string output = Path.Combine(root, "publish");
+            await _publisher.PublishAsync(source.Project!, source.Configuration, output, cancellationToken);
+            return await ZipDirectoryAsync(output, DeploymentType.Artifact, cancellationToken);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    Directory.Delete(root, recursive: true);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _reporter.Warning($"Couldn't remove the temporary folder '{root}': {exception.Message}");
+            }
+        }
+    }
+
+    private async Task<ArtifactPackage> ZipDirectoryAsync(string directory, DeploymentType? type, CancellationToken cancellationToken)
+    {
         // Finding the files can take a while in a large directory, and zipping them longer, so both are reported before they run
-        _reporter.Info($"Finding the files to deploy in '{source.Directory}'.");
-        ArtifactFiles files = await _zipBuilder.ListAsync(source.Directory!, source.Type, cancellationToken);
+        _reporter.Info($"Finding the files to deploy in '{directory}'.");
+        ArtifactFiles files = await _zipBuilder.ListAsync(directory, type, cancellationToken);
         string kind = files.Type == DeploymentType.Git ? "a Git deployment (source code)" : "an Artifact deployment (published output)";
         string count = files.Files.Count == 1 ? "1 file" : $"{files.Files.Count} files";
-        _reporter.Info($"Zipping '{source.Directory}' for {kind}: {count}, {ByteSize.Format(files.TotalBytes)}.");
+        _reporter.Info($"Zipping '{directory}' for {kind}: {count}, {ByteSize.Format(files.TotalBytes)}.");
         if (files.ExcludedFiles.Count > 0)
         {
             const int listed = 5;

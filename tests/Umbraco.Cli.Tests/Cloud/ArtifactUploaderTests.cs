@@ -6,6 +6,7 @@ using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Infrastructure.Processes;
+using Umbraco.Cli.Tests.TestHelpers;
 
 namespace Umbraco.Cli.Tests.Cloud;
 
@@ -25,6 +26,8 @@ public class ArtifactUploaderTests
     private Mock<ICloudApiClient> _api = null!;
     private Mock<IArtifactStorageClient> _storage = null!;
     private FakeTimeProvider _timeProvider = null!;
+    private Mock<IDotnetCli> _dotnet = null!;
+    private string? _publishedTo;
 
     [SetUp]
     public void SetUp()
@@ -34,6 +37,8 @@ public class ArtifactUploaderTests
         File.WriteAllBytes(_zip, new byte[100]);
         _api = new Mock<ICloudApiClient>(MockBehavior.Strict);
         _storage = new Mock<IArtifactStorageClient>(MockBehavior.Strict);
+        _dotnet = new Mock<IDotnetCli>(MockBehavior.Strict);
+        _publishedTo = null;
     }
 
     [TearDown]
@@ -171,9 +176,128 @@ public class ArtifactUploaderTests
             });
     }
 
+    [Test]
+    public async Task UploadAsync_Project_PublishesAndUploadsAnArtifact()
+    {
+        SetUpPublish();
+        SetUpUpload();
+        using var stderr = new StringWriter { NewLine = "\n" };
+
+        await CreateUploader(ArtifactUploader.DefaultMaxArtifactSize, stderr).UploadAsync(Credentials, ProjectSource(), CancellationToken.None);
+
+        Assert.That(stderr.ToString(), Does.Contain("for an Artifact deployment (published output): 2 files, "));
+        _storage.Verify(x => x.UploadAsync(UploadUri, It.IsAny<string>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task UploadAsync_Project_RemovesThePublishedFolderBeforeUploading()
+    {
+        SetUpPublish();
+        bool? folderExistedWhileUploading = null;
+        SetUpUpload(() => folderExistedWhileUploading = Directory.Exists(Path.GetDirectoryName(_publishedTo)));
+
+        await CreateUploader(ArtifactUploader.DefaultMaxArtifactSize).UploadAsync(Credentials, ProjectSource(), CancellationToken.None);
+
+        Assert.That(folderExistedWhileUploading, Is.False);
+    }
+
+    [Test]
+    public void UploadAsync_PublishFails_RemovesTheFolderAndUploadsNothing()
+    {
+        SetUpPublish(exitCode: 1);
+
+        Assert.ThrowsAsync<CliException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize).UploadAsync(Credentials, ProjectSource(), CancellationToken.None));
+
+        Assert.That(Directory.Exists(Path.GetDirectoryName(_publishedTo)), Is.False);
+    }
+
+    [Test]
+    public void UploadAsync_CancelledWhilePublishing_RemovesTheFolder()
+    {
+        SetUpPublish(throws: new OperationCanceledException());
+
+        Assert.CatchAsync<OperationCanceledException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize).UploadAsync(Credentials, ProjectSource(), CancellationToken.None));
+
+        Assert.That(Directory.Exists(Path.GetDirectoryName(_publishedTo)), Is.False);
+    }
+
+    [Test]
+    public void UploadAsync_CancelledWhileZipping_RemovesTheFolder()
+    {
+        using var cts = new CancellationTokenSource();
+        SetUpPublish(afterWriting: cts.Cancel);
+
+        Assert.CatchAsync<OperationCanceledException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize).UploadAsync(Credentials, ProjectSource(), cts.Token));
+
+        Assert.That(Directory.Exists(Path.GetDirectoryName(_publishedTo)), Is.False);
+    }
+
+    [Test]
+    public async Task UploadAsync_FolderCannotBeRemoved_Warns()
+    {
+        Assume.That(OperatingSystem.IsWindows());
+        FileStream? held = null;
+        try
+        {
+            // Zipping can still read the file (FileShare.Read), but the folder can't be deleted while it is open
+            SetUpPublish(afterWriting: () => held = new FileStream(Path.Combine(_publishedTo!, "appsettings.json"), FileMode.Open, FileAccess.Read, FileShare.Read));
+            SetUpUpload();
+            using var stderr = new StringWriter { NewLine = "\n" };
+
+            await CreateUploader(ArtifactUploader.DefaultMaxArtifactSize, stderr).UploadAsync(Credentials, ProjectSource(), CancellationToken.None);
+
+            Assert.That(stderr.ToString(), Does.Contain("Couldn't remove the temporary folder"));
+            _storage.Verify(x => x.UploadAsync(UploadUri, It.IsAny<string>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally
+        {
+            held?.Dispose();
+            if (_publishedTo is not null && Directory.GetParent(_publishedTo) is { Exists: true } root)
+            {
+                root.Delete(recursive: true);
+            }
+        }
+    }
+
+    private static ArtifactSource ProjectSource()
+        => new(null, null, null, null, null) { Project = Path.Combine(Path.GetTempPath(), "Site", "Site.csproj") };
+
+    /// <summary>
+    /// Sets up <c>dotnet publish</c> to write two files into its output directory (recording it), then to run <paramref name="afterWriting" />, throw <paramref name="throws" /> or return <paramref name="exitCode" />.
+    /// </summary>
+    private void SetUpPublish(int exitCode = 0, Exception? throws = null, Action? afterWriting = null)
+        => _dotnet.Setup(x => x.PublishAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Action<string>>(), It.IsAny<CancellationToken>()))
+            .Returns((string _, string _, string outputDirectory, Action<string> _, CancellationToken _) =>
+            {
+                _publishedTo = outputDirectory;
+                Directory.CreateDirectory(outputDirectory);
+                File.WriteAllBytes(Path.Combine(outputDirectory, "Umbraco.Core.dll"), new byte[60]);
+                File.WriteAllBytes(Path.Combine(outputDirectory, "appsettings.json"), new byte[40]);
+                afterWriting?.Invoke();
+                return throws is null ? Task.FromResult(new ProcessResult(exitCode, "", "")) : Task.FromException<ProcessResult>(throws);
+            });
+
+    private void SetUpUpload(Action? onUpload = null)
+    {
+        _api.Setup(x => x.CreateArtifactUploadAsync(Credentials, null, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ArtifactUploadTarget("a-1", UploadUri, ArtifactUploader.DefaultMaxArtifactSize));
+        _storage.Setup(x => x.UploadAsync(UploadUri, It.IsAny<string>(), It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                onUpload?.Invoke();
+                return Task.CompletedTask;
+            });
+        _api.Setup(x => x.CompleteArtifactUploadAsync(Credentials, It.Is<ArtifactUploadTarget>(t => t.ArtifactId == "a-1"), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ArtifactResponse { ArtifactId = "a-1" });
+    }
+
     private ArtifactUploader CreateUploader(long maxArtifactSize, TextWriter? stderr = null)
-        => new(_api.Object, _storage.Object, new ArtifactZipBuilder(Mock.Of<IGit>()), new PlainReporter(stderr ?? TextWriter.Null, TimeProvider.System, verbose: false), _timeProvider)
+    {
+        var reporter = new PlainReporter(stderr ?? TextWriter.Null, TimeProvider.System, verbose: false);
+        var publisher = new ArtifactPublisher(_dotnet.Object, new FakeEnvironment(Path.GetTempPath()), reporter, _timeProvider);
+        return new(_api.Object, _storage.Object, publisher, new ArtifactZipBuilder(Mock.Of<IGit>()), reporter, _timeProvider)
         {
             MaxArtifactSize = maxArtifactSize,
         };
+    }
 }
