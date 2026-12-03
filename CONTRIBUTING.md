@@ -41,7 +41,7 @@ dotnet tool update --global Umbraco.Cli --add-source artifacts --prerelease
 
 ### Mutation testing
 
-[Stryker.NET](https://stryker-mutator.io/docs/stryker-net/introduction/) checks how well the unit tests catch changes to the code: it makes small changes (mutants) to `src/Umbraco.Cli` and runs the tests against each one. A mutant that no test fails on has survived, which points at a gap in the tests. It's a local tool for now, not part of CI.
+[Stryker.NET](https://stryker-mutator.io/docs/stryker-net/introduction/) checks how well the unit tests catch changes to the code: it makes small changes (mutants) to `src/Umbraco.Cli` and runs the tests against each one. A mutant that no test fails on has survived, which points at a gap in the tests. It's too slow for pull requests, so [devops/mutation-testing.yml](devops/mutation-testing.yml) runs it on `develop` every night instead: each run is named after its score and has a Mutation Report tab. It never fails a build.
 
 ```sh
 dotnet tool restore

@@ -1,0 +1,77 @@
+# Nightly mutation testing with Stryker.NET (see "Mutation testing" in CONTRIBUTING.md).
+# It's too slow to run on every pull request, so it runs on develop at night to show how the mutation score drifts over time.
+# It never fails on a low score (thresholds.break is 0 in tests/Umbraco.Cli.Tests/stryker-config.json): each run is named
+# after its score, so the list of runs shows the trend, and the Mutation Report tab of a run shows the mutants that survived.
+
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+trigger: none
+pr: none
+
+schedules:
+  # 01:00 UTC is 02:00 in Denmark in winter (03:00 in summer)
+  - cron: "0 1 * * *"
+    displayName: Nightly
+    branches:
+      include:
+        - develop
+    # Skip the night when nothing has been merged since the last scheduled run: the score would be the same
+    always: false
+
+variables:
+  - name: DOTNET_NOLOGO
+    value: true
+  - name: DOTNET_SKIP_FIRST_TIME_EXPERIENCE
+    value: true
+  - name: DOTNET_CLI_TELEMETRY_OPTOUT
+    value: true
+
+jobs:
+  - job: MutationTesting
+    displayName: Mutation testing
+    pool:
+      vmImage: ubuntu-latest
+    # A full run took 19 minutes on a 16-core machine; a hosted agent has 4 cores
+    timeoutInMinutes: 180
+    steps:
+      - checkout: self
+        fetchDepth: 1
+
+      - task: UseDotNet@2
+        displayName: Use .NET SDK version from global.json
+        inputs:
+          useGlobalJson: true
+
+      - script: dotnet tool restore
+        displayName: Restore .NET tools
+
+      # The settings are in stryker-config.json; the reporters are set here so the log has no progress bar and the JSON report can be read below
+      - script: |
+          set -o pipefail
+          dotnet stryker --output "$(Build.ArtifactStagingDirectory)/mutation" --reporter html --reporter json --reporter cleartext | tee "$(Agent.TempDirectory)/stryker.log"
+        displayName: Run Stryker.NET
+        workingDirectory: tests/Umbraco.Cli.Tests
+
+      # Name the run after its score, so the list of runs shows the trend
+      - script: |
+          score=$(grep -oE 'The final mutation score is [0-9.]+' "$(Agent.TempDirectory)/stryker.log" | grep -oE '[0-9.]+$' | tail -n 1)
+          if [ -z "$score" ]; then
+            echo "##vso[task.logissue type=warning]Couldn't find the mutation score in the Stryker.NET output."
+            exit 0
+          fi
+          echo "Mutation score: $score%"
+          # Plain ASCII without '%', which logging commands treat as an escape character
+          echo "##vso[build.updatebuildnumber]$(Build.BuildNumber) - score $score"
+        displayName: Name the run after the mutation score
+
+      - task: PublishMutationReport@2
+        displayName: Publish mutation report
+        condition: succeededOrFailed()
+        inputs:
+          reportPattern: $(Build.ArtifactStagingDirectory)/mutation/**/mutation-report.html
+          reportDisplayName: Umbraco.Cli
+
+      - publish: $(Build.ArtifactStagingDirectory)/mutation
+        displayName: Publish mutation reports
+        artifact: MutationReports
+        condition: succeededOrFailed()
