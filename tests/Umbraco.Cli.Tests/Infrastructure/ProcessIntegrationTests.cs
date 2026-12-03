@@ -126,6 +126,23 @@ public class ProcessIntegrationTests
     }
 
     [Test]
+    public async Task ProcessRunner_OnOutputLine_ThatThrows_DoesNotHangAndRethrows()
+    {
+        // Well over a pipe buffer of output, so a reader that stopped draining would block the child
+        (string fileName, string[] arguments) = OperatingSystem.IsWindows()
+            ? ("cmd.exe", new[] { "/c", "for /l %i in (1,1,20000) do @echo line %i of padding to fill the pipe buffer" })
+            : ("sh", new[] { "-c", "i=0; while [ $i -lt 20000 ]; do echo \"line $i of padding to fill the pipe buffer\"; i=$((i+1)); done" });
+        var failure = new InvalidOperationException("callback failed");
+
+        Task<ProcessResult> run = new ProcessRunner().RunAsync(fileName, arguments, _directory, _ => throw failure, CancellationToken.None);
+
+        Task finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
+        Assert.That(finished, Is.SameAs(run), "RunAsync hung after the callback threw");
+        InvalidOperationException? thrown = Assert.ThrowsAsync<InvalidOperationException>(() => run);
+        Assert.That(thrown, Is.SameAs(failure));
+    }
+
+    [Test]
     public async Task DotnetCli_Publish_FailsWithoutThrowing()
     {
         string project = Path.Combine(_directory, "Site.csproj");

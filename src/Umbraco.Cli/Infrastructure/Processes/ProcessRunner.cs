@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using Umbraco.Cli.Cloud;
 
@@ -28,25 +29,51 @@ internal sealed class ProcessRunner : IProcessRunner
     {
         using Process process = StartProcess(fileName, arguments, workingDirectory);
 
-        // The two streams are read on different threads, so the callback is serialized
+        // The two streams are read on different threads, so the callback is serialized. If it throws, both streams
+        // are still drained (the child would otherwise block on a full pipe) and the first exception is rethrown afterwards.
         object gate = new();
-        Task<string> standardOutput = ReadLinesAsync(process.StandardOutput, gate, onOutputLine, cancellationToken);
-        Task<string> standardError = ReadLinesAsync(process.StandardError, gate, onOutputLine, cancellationToken);
+        Exception? callbackException = null;
+        void OnLine(string line)
+        {
+            lock (gate)
+            {
+                if (callbackException is not null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    onOutputLine(line);
+                }
+                catch (Exception exception)
+                {
+                    callbackException = exception;
+                }
+            }
+        }
+
+        Task<string> standardOutput = ReadLinesAsync(process.StandardOutput, OnLine, cancellationToken);
+        Task<string> standardError = ReadLinesAsync(process.StandardError, OnLine, cancellationToken);
         await WaitForExitAsync(process, cancellationToken);
 
-        return new ProcessResult(process.ExitCode, await standardOutput, await standardError);
+        string output = await standardOutput;
+        string error = await standardError;
+        if (callbackException is not null)
+        {
+            ExceptionDispatchInfo.Capture(callbackException).Throw();
+        }
+
+        return new ProcessResult(process.ExitCode, output, error);
     }
 
-    private static async Task<string> ReadLinesAsync(StreamReader reader, object gate, Action<string> onOutputLine, CancellationToken cancellationToken)
+    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine, CancellationToken cancellationToken)
     {
         var builder = new StringBuilder();
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             builder.AppendLine(line);
-            lock (gate)
-            {
-                onOutputLine(line);
-            }
+            onLine(line);
         }
 
         return builder.ToString();
