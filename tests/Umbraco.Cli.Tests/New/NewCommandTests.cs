@@ -76,6 +76,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(_commands, Has.One.EqualTo(new[] { "new", "install", "Umbraco.Templates@18.2.0", "--debug:custom-hive", hive }));
         string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
         Assert.That(newProject, Does.Contain("--no-restore").And.Contain("--no-update-check"));
+        Assert.That(newProject.SkipWhile(argument => argument != "--package-management").Skip(1).First(), Is.EqualTo("Central"));
         Assert.That(newProject.SkipWhile(argument => argument != "--debug:custom-hive").Skip(1).First(), Is.EqualTo(hive));
         Assert.That(_commands, Has.One.EqualTo(new[] { "new", "sln", "-n", "MySite", "-o", _directory, "--format", "slnx" }));
         Assert.That(_commands, Has.One.EqualTo(new[] { "sln", Path.Combine(_directory, "MySite.slnx"), "add", project }));

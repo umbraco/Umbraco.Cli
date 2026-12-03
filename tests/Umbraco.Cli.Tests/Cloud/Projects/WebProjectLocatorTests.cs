@@ -230,6 +230,8 @@ internal sealed class WebProjectLocatorTests
         Csproj("src/Other/Other.csproj", "random");
         string web = Csproj("src/Web/Web.csproj", $"Umbraco-Cloud-{IdA.ToUpperInvariant()}");
         Csproj("src/Web/bin/Debug/Copy.csproj", $"umbraco-cloud-{IdB}");
+        Csproj("src/Web/obj/Copy.csproj", $"umbraco-cloud-{IdB}");
+        Csproj("src/Web/node_modules/package/Copy.csproj", $"umbraco-cloud-{IdB}");
 
         WebProject? project = WebProjectLocator.FindCloudProject(_root);
 
