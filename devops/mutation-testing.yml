@@ -34,8 +34,9 @@ jobs:
     # A full run took 19 minutes on a 16-core machine; a hosted agent has 4 cores
     timeoutInMinutes: 180
     steps:
+      # Nerdbank.GitVersioning needs the history to calculate the version: in a shallow clone the build fails, and Stryker can't analyze the projects
       - checkout: self
-        fetchDepth: 1
+        fetchDepth: 0
 
       - task: UseDotNet@2
         displayName: Use .NET SDK version from global.json
