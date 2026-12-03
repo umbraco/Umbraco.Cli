@@ -62,8 +62,46 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(File.ReadAllText(Path.Combine(_directory, "MySite.slnx")), Does.Contain("<File Path=\".gitignore\" />"));
         Assert.That(File.Exists(Path.Combine(_directory, ".dockerignore")), Is.False);
         Assert.That(newProject[^2..], Is.EqualTo(new[] { "--development-database-type", "SQLite" }));
-        Assert.That(_commands.Single(command => command[0] == "new" && command[1] == "install")[2], Is.EqualTo("Umbraco.Templates@18.2.0"));
         Assert.That(_commands.Select(command => command[0]), Does.Contain("restore").And.Contain("build"));
+    }
+
+    [Test]
+    public async Task New_RunsDotnetWithTheTemplatesInTheirOwnHiveAndAddsTheProjectToTheSolution()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        string hive = Path.Combine(_environment.CacheDirectory, "templates", "18.2.0");
+        string project = Path.Combine(_directory, "src", "MySite", "MySite.csproj");
+        Assert.That(_commands, Has.One.EqualTo(new[] { "new", "install", "Umbraco.Templates@18.2.0", "--debug:custom-hive", hive }));
+        string[] newProject = _commands.Single(command => command[0] == "new" && command[1] == "umbraco");
+        Assert.That(newProject, Does.Contain("--no-restore").And.Contain("--no-update-check"));
+        Assert.That(newProject.SkipWhile(argument => argument != "--debug:custom-hive").Skip(1).First(), Is.EqualTo(hive));
+        Assert.That(_commands, Has.One.EqualTo(new[] { "new", "sln", "-n", "MySite", "-o", _directory, "--format", "slnx" }));
+        Assert.That(_commands, Has.One.EqualTo(new[] { "sln", Path.Combine(_directory, "MySite.slnx"), "add", project }));
+        Assert.That(_commands, Has.One.EqualTo(new[] { "build", project, "--no-restore" }));
+        Assert.That(JsonNode.Parse(result.Stdout)!["filesWritten"]!.AsArray().Select(file => file!.GetValue<string>()), Does.Contain(Path.Combine(_directory, ".gitignore")));
+    }
+
+    [Test]
+    public async Task New_EndOfLife_IsTheLifecyclePhaseInTheJsonResult()
+    {
+        _nuGet.Add("Umbraco.Cms", "17.0.1").Add("Umbraco.Templates", "17.8.0");
+        var timeProvider = new FakeTimeProvider(new DateTimeOffset(2029, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+        CliResult result = await RunAsync(timeProvider, "new", "--name", "Old", "--version", "17", "--allow-end-of-life", "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["lifecyclePhase"]!.GetValue<string>(), Is.EqualTo("end-of-life"));
+    }
+
+    [Test]
+    public async Task New_TextOutput_SaysWhichPackagesWereAdded()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--add", "forms", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("  Added Umbraco.Forms 18.1.3 (").And.Not.Contain("Skipped"));
     }
 
     [TestCase("backoffice", "BackofficeDevelopment")]
@@ -210,6 +248,24 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(File.Exists(Path.Combine(_directory, "NuGet.config")), Is.False);
         string solution = File.ReadAllText(Path.Combine(_directory, "MySite.slnx"));
         Assert.That(solution, Does.Not.Contain(".umbraco").And.Not.Contain("README.md"));
+    }
+
+    [Test]
+    public async Task New_DeploymentTypeArtifact_IsAccepted()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--deployment-type", "artifact", "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["deploymentType"]!.GetValue<string>(), Is.EqualTo("artifact"));
+    }
+
+    [Test]
+    public async Task New_OutputText_IsAccepted()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "-o", "text");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Contain("Created the Umbraco project"));
     }
 
     [Test]

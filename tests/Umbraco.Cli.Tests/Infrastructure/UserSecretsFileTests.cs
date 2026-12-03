@@ -249,6 +249,42 @@ public class UserSecretsFileTests
     }
 
     [Test]
+    public void Set_KeyStartingWithTheNameOfAnObject_AddsItsOwnKey()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":{"B":"1"}}"""));
+
+        file.Set("AXB", "2");
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:B"] = "1", ["AXB"] = "2" }));
+    }
+
+    [Test]
+    public void Set_KeyIsAPropertyOfAnArrayElement_Throws()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":[{"C":"x"}]}"""));
+
+        Assert.Throws<CliException>(() => file.Set("A:0:C", "v"));
+    }
+
+    [Test]
+    public void Set_KeyOnlyStartsWithAPropertyOfAnArrayElement_AddsItFlat()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":[{"C":{"D":"x"}}]}"""));
+
+        file.Set("A:0:CXD", "v");
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A:0:C:D"] = "x", ["A:0:CXD"] = "v" }));
+    }
+
+    [Test]
+    public void Flatten_NullValue_IsEmpty()
+    {
+        var file = UserSecretsFile.Load(Write("""{"A":null}"""));
+
+        Assert.That(file.Flatten(), Is.EqualTo(new Dictionary<string, string> { ["A"] = "" }));
+    }
+
+    [Test]
     public void Set_IndexBeyondTheArray_AddsFlatWithoutDuplicate()
     {
         var file = UserSecretsFile.Load(Write("""{"A":{"B":["x"]}}"""));

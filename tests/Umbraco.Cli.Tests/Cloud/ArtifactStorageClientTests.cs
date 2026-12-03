@@ -45,6 +45,8 @@ public class ArtifactStorageClientTests
         Assert.That(request.Uri.GetLeftPart(UriPartial.Path), Is.EqualTo("https://storage.test/artifacts/a-1.zip"));
         Assert.That(request.Uri.Query, Does.Contain("sig=s3cr3t-signature"));
         Assert.That(request.Headers["x-ms-blob-type"], Is.EqualTo("BlockBlob"));
+        Assert.That(request.Headers["x-ms-blob-content-type"], Is.EqualTo("application/zip"));
+        Assert.That(request.Headers["User-Agent"], Does.StartWith("umbraco-cli"));
         Assert.That(request.Headers.Keys, Has.None.EqualTo(CloudApiClient.ApiKeyHeaderName));
         Assert.That(request.BodyText, Is.EqualTo("zip-content"));
         Assert.That(reported.Last(), Is.EqualTo(11));
