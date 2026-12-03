@@ -17,32 +17,30 @@ internal static class ArtifactsCommands
 
     private static Command CreateListCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         PagingOptions paging = new("artifacts");
 
-        var command = new Command("list", "List the artifacts uploaded to the Umbraco Cloud project, for example to find the ID to deploy with --artifact-id.") { projectId, config };
+        var command = new Command("list", "List the artifacts uploaded to the Umbraco Cloud project, for example to find the ID to deploy with --artifact-id.") { projectId };
         paging.AddTo(command);
 
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<ArtifactsListCommandHandler>()
-            .HandleAsync(new ArtifactsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), paging.GetSettings(parseResult)), cancellationToken));
+            .HandleAsync(new ArtifactsListCommandSettings(parseResult.GetValue(projectId), paging.GetSettings(parseResult)), cancellationToken));
 
         return command;
     }
 
     private static Command CreateCreateCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: true);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: true);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         ArtifactOptions artifact = new();
 
-        var command = new Command("create", "Upload a zip file, directory or published project as an artifact.") { projectId, config };
+        var command = new Command("create", "Upload a zip file, directory or published project as an artifact.") { projectId };
         artifact.AddTo(command);
 
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<ArtifactsCreateCommandHandler>()
-            .HandleAsync(new ArtifactsCreateCommandSettings(parseResult.GetValue(projectId), artifact.GetSource(parseResult), parseResult.GetValue(config)), cancellationToken));
+            .HandleAsync(new ArtifactsCreateCommandSettings(parseResult.GetValue(projectId), artifact.GetSource(parseResult)), cancellationToken));
 
         return command;
     }

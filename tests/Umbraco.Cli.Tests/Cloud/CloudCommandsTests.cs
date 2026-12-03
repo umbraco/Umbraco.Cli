@@ -6,7 +6,9 @@ using Moq;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Deployments;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Processes;
@@ -27,6 +29,8 @@ public class CloudCommandsTests
           "environments": [{ "id": "e0000000-0000-0000-0000-000000000001", "alias": "live", "displayName": "Live", "type": "Mainline", "nextEnvironmentId": null, "canTarget": true, "lastCicdDeployment": null }]
         }
         """;
+
+    private const string WebProjectText = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>";
 
     private FakeEnvironment _environment = null!;
     private FakeHttpMessageHandler _handler = null!;
@@ -238,37 +242,22 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task ArtifactsCreate_PublishedOutput_UsesTheProjectIdFromUmbracoCloudJson()
-    {
-        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
-        string publish = Directory.CreateDirectory(Path.Combine(_directory, "publish")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(publish, "Umbraco.Core.dll"), "dll");
-        await File.WriteAllTextAsync(Path.Combine(publish, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000005" } } }""");
-        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
-
-        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", publish);
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Is.EqualTo("/v3/projects/00000000-0000-0000-0000-000000000005/deployments/artifacts/upload-url"));
-    }
-
-    [Test]
-    public async Task ArtifactsCreate_SourceCode_UsesTheProjectIdFromTheProjectOfDotUmbracoUnlessGiven()
+    public async Task ArtifactsCreate_SourceCode_UsesTheConnectedProjectUnlessTheProjectIdIsGiven()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         string project = Directory.CreateDirectory(Path.Combine(_directory, "repo", "src", "Site")).FullName;
         await File.WriteAllTextAsync(Path.Combine(_directory, "repo", ".umbraco"), DotUmbracoFile.Create("src/Site", "Site.csproj"));
-        await File.WriteAllTextAsync(Path.Combine(project, "Site.csproj"), "<Project />");
-        await File.WriteAllTextAsync(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000009" } } }""");
-        _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/umbraco-cloud.json"]);
+        await File.WriteAllTextAsync(Path.Combine(project, "Site.csproj"), WebProjectText);
+        Connect(Path.Combine(project, "Site.csproj"), "00000000-0000-0000-0000-000000000009");
+        _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/appsettings.json"]);
         RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
         RespondToUpload("""{ "artifactId": "a-2", "fileSize": 100 }""", artifactId: "a-2");
 
         CliResult fromOption = await RunAsync("cloud", "artifacts", "create", "--path", Path.Combine(_directory, "repo"), "--project-id", "00000000-0000-0000-0000-000000000011");
-        CliResult fromFile = await RunAsync("cloud", "artifacts", "create", "--path", Path.Combine(_directory, "repo"));
+        CliResult fromProject = await RunAsync("cloud", "artifacts", "create", "--path", Path.Combine(_directory, "repo"));
 
         Assert.That(fromOption.ExitCode, Is.EqualTo(ExitCodes.Success), fromOption.ToString());
-        Assert.That(fromFile.ExitCode, Is.EqualTo(ExitCodes.Success), fromFile.ToString());
+        Assert.That(fromProject.ExitCode, Is.EqualTo(ExitCodes.Success), fromProject.ToString());
         Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath).Where(path => path.EndsWith("/upload-url", StringComparison.Ordinal)), Is.EqualTo(new[]
         {
             "/v3/projects/00000000-0000-0000-0000-000000000011/deployments/artifacts/upload-url",
@@ -276,33 +265,36 @@ public class CloudCommandsTests
         }));
     }
 
-    [Test]
-    public async Task DeploymentsCreate_ArtifactIdWithConfig_UsesTheProjectIdFromTheFile()
+    [TestCase("cloud", "deployments", "list")]
+    [TestCase("cloud", "deployments", "status")]
+    [TestCase("cloud", "deployments", "create", "--artifact-id", "a-1", "-e", "dev")]
+    [TestCase("cloud", "deployments", "swap", "-e", "live")]
+    [TestCase("cloud", "deployments", "reject", "-e", "live")]
+    [TestCase("cloud", "artifacts", "list")]
+    [TestCase("cloud", "artifacts", "create", "--file", "x.zip")]
+    [TestCase("cloud", "environments", "list")]
+    public async Task Config_IsNotAnOption(params string[] args)
     {
-        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
-        string file = Path.Combine(_directory, "umbraco-cloud.json");
-        await File.WriteAllTextAsync(file, """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000004" } } }""");
-        _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
+        CliResult result = await RunAsync([.. args, "--config", "."]);
 
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--artifact-id", "a-1", "--environment", "live", "--config", file, "--no-wait");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000004/deployments"));
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(_handler.Requests, Is.Empty);
     }
 
     [Test]
-    public async Task DeploymentsStatus_ConfigFolder_UsesTheProjectIdFromItsUmbracoCloudJson()
+    public async Task DeploymentsStatus_RepositoryWithOnlyUmbracoCloudJson_SaysToConnect()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
-        await File.WriteAllTextAsync(Path.Combine(_directory, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000006" } } }""");
-        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
+        string repository = CreateRepository(dotUmbraco: false, connected: false);
+        File.WriteAllText(Path.Combine(repository, "src", "Site", "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000008" } } }""");
+        _environment.CurrentDirectory = repository;
 
-        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "--config", _directory);
-        CliResult missing = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "--config", Path.Combine(_directory, "missing.json"));
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001");
 
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000006/deployments/d0000000-0000-0000-0000-000000000001"));
-        Assert.That(missing.ExitCode, Is.EqualTo(ExitCodes.Usage), missing.ToString());
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No connected Umbraco Cloud project was found."));
+        Assert.That(result.Stderr, Does.Contain("umbraco cloud configuration connect"));
+        Assert.That(_handler.Requests, Is.Empty);
     }
 
     [Test]
@@ -626,14 +618,13 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsStatus_FromTheRootOfAnArtifactDeploymentRepository_FindsTheProjectId()
+    public async Task DeploymentsStatus_FromTheRootOfAnArtifactDeploymentRepository_FindsTheConnectedProject()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         string repository = CreateRepository(dotUmbraco: false);
 
-        // Published output has a copy of umbraco-cloud.json, but no project file
-        string publish = Directory.CreateDirectory(Path.Combine(repository, "publish")).FullName;
-        File.Copy(Path.Combine(repository, "src", "Site", "umbraco-cloud.json"), Path.Combine(publish, "umbraco-cloud.json"));
+        // Published output has no project file, so the project is found below the root
+        Directory.CreateDirectory(Path.Combine(repository, "publish"));
         _environment.CurrentDirectory = repository;
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
 
@@ -644,19 +635,19 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsStatus_SeveralUmbracoProjectsInTheRepository_AsksToChoose()
+    public async Task DeploymentsStatus_SeveralConnectedProjectsInTheRepository_AsksToChoose()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
         string repository = CreateRepository(dotUmbraco: false);
         string other = Directory.CreateDirectory(Path.Combine(repository, "src", "Other")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(other, "Other.csproj"), "<Project />");
-        await File.WriteAllTextAsync(Path.Combine(other, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000013" } } }""");
+        await File.WriteAllTextAsync(Path.Combine(other, "Other.csproj"), WebProjectText);
+        Connect(Path.Combine(other, "Other.csproj"), "00000000-0000-0000-0000-000000000013");
         _environment.CurrentDirectory = repository;
 
         CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Several Umbraco projects"));
+        Assert.That(result.Stderr, Does.Contain("Several Umbraco Cloud projects"));
         Assert.That(_handler.Requests, Is.Empty);
     }
 
@@ -1386,15 +1377,28 @@ public class CloudCommandsTests
     }
 
     /// <summary>
-    /// Creates a git repository with an Umbraco project in <c>src/Site</c> (project ID <c>00000000-0000-0000-0000-000000000008</c>), and a <c>.umbraco</c> file for a Git deployment.
+    /// Connects a project file the way <c>umbraco cloud configuration connect</c> does: the fixed <c>UserSecretsId</c> and the CLI's credentials file.
     /// </summary>
-    private string CreateRepository(bool dotUmbraco)
+    private void Connect(string csprojPath, string projectId, string apiKey = "key-1")
+    {
+        CsprojUserSecretsId.Ensure(csprojPath, projectId);
+        new CloudCredentialsStore(_environment.DataDirectory).Write(new CloudCredentialsFile { ProjectId = projectId, ApiKey = apiKey });
+    }
+
+    /// <summary>
+    /// Creates a git repository with an Umbraco project in <c>src/Site</c> (project ID <c>00000000-0000-0000-0000-000000000008</c>), connected to it unless <paramref name="connected" /> is false, and a <c>.umbraco</c> file for a Git deployment.
+    /// </summary>
+    private string CreateRepository(bool dotUmbraco, bool connected = true)
     {
         string repository = Directory.CreateDirectory(Path.Combine(_directory, "repository")).FullName;
         Directory.CreateDirectory(Path.Combine(repository, ".git"));
         string project = Directory.CreateDirectory(Path.Combine(repository, "src", "Site")).FullName;
-        File.WriteAllText(Path.Combine(project, "Site.csproj"), "<Project />");
-        File.WriteAllText(Path.Combine(project, "umbraco-cloud.json"), """{ "Deploy": { "Project": { "Id": "00000000-0000-0000-0000-000000000008" } } }""");
+        File.WriteAllText(Path.Combine(project, "Site.csproj"), WebProjectText);
+        if (connected)
+        {
+            Connect(Path.Combine(project, "Site.csproj"), "00000000-0000-0000-0000-000000000008");
+        }
+
         if (dotUmbraco)
         {
             File.WriteAllText(Path.Combine(repository, ".umbraco"), DotUmbracoFile.Create("src/Site", "Site.csproj"));

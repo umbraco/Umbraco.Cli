@@ -52,7 +52,7 @@ internal sealed class DeploymentsCreateCommandHandler
 
     public async Task<int> HandleAsync(DeploymentsCreateCommandSettings settings, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
 
         string commitMessage = settings.Message
             ?? await _git.GetHeadSubjectAsync(_environment.CurrentDirectory, cancellationToken)

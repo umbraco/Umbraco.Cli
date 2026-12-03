@@ -29,7 +29,7 @@ internal sealed class ArtifactsCreateCommandHandler
             source = source with { Project = ArtifactProject.Resolve(source.Project, _environment.CurrentDirectory) };
         }
 
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source.Directory);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, cancellationToken);
 
         _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true) + Environment.NewLine + ArtifactText.DeployHint(result.ArtifactId));

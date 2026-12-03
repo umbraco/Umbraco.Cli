@@ -31,7 +31,7 @@ internal sealed class DeploymentsStatusCommandHandler
 
     public async Task<int> HandleAsync(DeploymentsStatusCommandSettings settings, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         string deploymentId = settings.DeploymentId ?? await GetLatestDeploymentIdAsync(credentials, settings.Environment, cancellationToken);
         DeploymentResponse deployment = settings.Wait
             ? await _waiter.WaitAsync(credentials, deploymentId, settings.Timeout, stopAtAwaitingSwap: true, cancellationToken)

@@ -8,11 +8,6 @@ internal sealed record DeploymentsCreateCommandSettings
     public string? ProjectId { get; init; }
 
     /// <summary>
-    /// Gets the <c>umbraco-cloud.json</c> (or a folder containing it) to read the project ID from; defaults to the one of the Umbraco project in the repository.
-    /// </summary>
-    public string? Config { get; init; }
-
-    /// <summary>
     /// Gets the uploaded Artifact to deploy.
     /// </summary>
     public required string ArtifactId { get; init; }

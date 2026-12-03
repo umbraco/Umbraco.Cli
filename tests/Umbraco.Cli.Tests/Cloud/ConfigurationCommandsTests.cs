@@ -318,6 +318,7 @@ public class ConfigurationCommandsTests
         Directory.CreateDirectory(docs);
         _environment.CurrentDirectory = docs;
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        StoreCredentials(new CloudCredentialsFile { ProjectId = ProjectId, ApiKey = "key-1" });
         _handler.Respond(HttpStatusCode.OK, Values);
 
         CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");

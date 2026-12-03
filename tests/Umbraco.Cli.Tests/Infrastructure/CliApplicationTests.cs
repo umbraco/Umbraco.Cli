@@ -191,7 +191,7 @@ public class CliApplicationTests
         CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("error: No Umbraco Cloud project ID was specified.").And.Contain("UMBRACO_CLOUD_PROJECT_ID"));
+        Assert.That(result.Stderr, Does.Contain("error: No connected Umbraco Cloud project was found.").And.Contain("umbraco cloud configuration connect"));
         Assert.That(result.Stdout, Is.Empty);
     }
 }

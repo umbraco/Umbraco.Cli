@@ -22,8 +22,7 @@ internal static class DeploymentsCommands
 
     private static Command CreateCreateCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         var artifactId = new Option<string>("--artifact-id")
         {
             Description = "The ID of the artifact to deploy, from umbraco cloud artifacts create or artifacts list.",
@@ -52,7 +51,6 @@ internal static class DeploymentsCommands
         var command = new Command("create", "Deploy an uploaded artifact to an environment.")
         {
             projectId,
-            config,
             artifactId,
             environment,
             message,
@@ -84,7 +82,6 @@ internal static class DeploymentsCommands
             var settings = new DeploymentsCreateCommandSettings
             {
                 ProjectId = parseResult.GetValue(projectId),
-                Config = parseResult.GetValue(config),
                 ArtifactId = parseResult.GetRequiredValue(artifactId),
                 Environment = parseResult.GetRequiredValue(environment),
                 Message = parseResult.GetValue(message),
@@ -106,14 +103,13 @@ internal static class DeploymentsCommands
 
     private static Command CreateStatusCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         var deploymentId = new Option<string>("--deployment-id") { Description = "The ID of the deployment (default: the latest one)." };
         var environment = new Option<string>("--environment", "-e") { Description = "Show the latest deployment to the environment with this alias, instead of a deployment ID." };
         var wait = new Option<bool>("--wait") { Description = "Wait until the deployment has completed or failed." };
         Option<TimeSpan> timeout = CreateTimeoutOption();
 
-        var command = new Command("status", "Show the status of a deployment.") { deploymentId, projectId, config, environment, wait, timeout };
+        var command = new Command("status", "Show the status of a deployment.") { deploymentId, projectId, environment, wait, timeout };
         command.Validators.Add(result =>
         {
             if (result.GetValue(deploymentId) is not null && result.GetValue(environment) is not null)
@@ -129,7 +125,6 @@ internal static class DeploymentsCommands
                 parseResult.GetValue(deploymentId),
                 parseResult.GetValue(wait),
                 parseResult.GetValue(timeout),
-                parseResult.GetValue(config),
                 parseResult.GetValue(environment));
 
             return services().GetRequiredService<DeploymentsStatusCommandHandler>().HandleAsync(settings, cancellationToken);
@@ -140,8 +135,7 @@ internal static class DeploymentsCommands
 
     private static Command CreateSlotDecisionCommand(Func<IServiceProvider> services, SlotDecision decision)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         var environment = new Option<string>("--environment", "-e")
         {
             Description = "The alias of the environment whose deployment awaits a swap.",
@@ -163,7 +157,6 @@ internal static class DeploymentsCommands
             ? new Command("swap", "Swap the deployment awaiting a swap on an environment into production.")
             : new Command("reject", "Reject the deployment awaiting a swap on an environment; production is unchanged.");
         command.Options.Add(projectId);
-        command.Options.Add(config);
         command.Options.Add(environment);
         command.Options.Add(deploymentId);
         command.Options.Add(noWait);
@@ -175,7 +168,6 @@ internal static class DeploymentsCommands
                 parseResult.GetRequiredValue(environment),
                 parseResult.GetValue(deploymentId),
                 parseResult.GetValue(projectId),
-                parseResult.GetValue(config),
                 parseResult.GetValue(noWait),
                 parseResult.GetValue(timeout));
 
@@ -187,18 +179,17 @@ internal static class DeploymentsCommands
 
     private static Command CreateListCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         var environment = new Option<string>("--environment", "-e") { Description = "List only the deployments to the environment with this alias." };
         PagingOptions paging = new("deployments");
 
-        var command = new Command("list", "List the deployments of the Umbraco Cloud project started through the CI/CD API, newest first.") { projectId, config, environment };
+        var command = new Command("list", "List the deployments of the Umbraco Cloud project started through the CI/CD API, newest first.") { projectId, environment };
         paging.AddTo(command);
 
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<DeploymentsListCommandHandler>()
             .HandleAsync(
-                new DeploymentsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), parseResult.GetValue(environment), paging.GetSettings(parseResult)),
+                new DeploymentsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(environment), paging.GetSettings(parseResult)),
                 cancellationToken));
 
         return command;
