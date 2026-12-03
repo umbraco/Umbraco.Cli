@@ -505,3 +505,6 @@ docs/superpowers/
 
 # Kiota writes a log next to the generated Umbraco Cloud API client
 .kiota.log
+
+# Stryker.NET mutation testing reports
+StrykerOutput/
