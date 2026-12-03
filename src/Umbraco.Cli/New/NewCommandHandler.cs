@@ -125,7 +125,9 @@ internal sealed class NewCommandHandler
         UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
         await _packageInstaller.InstallAsync(packageResults, projectPath, cancellationToken);
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
-        CloudSetUpOutcome? setUp = cloud ? await _readiness.SetUpUserSecretsAsync(projectPath, connection, cancellationToken) : null;
+        // A key from UMBRACO_CLOUD_API_KEY isn't saved, so pull could fail without it: a failed pull is retried with connect, like the next step
+        string pullRetryHint = $"Run 'umbraco cloud configuration connect --project \"{Path.GetRelativePath(currentDirectory, projectPath)}\"' to try again.";
+        CloudSetUpOutcome? setUp = cloud ? await _readiness.SetUpUserSecretsAsync(projectPath, connection, pullRetryHint, cancellationToken) : null;
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = NewResult.Create(created: true, cloud, settings.DeploymentType ?? "artifact", repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 

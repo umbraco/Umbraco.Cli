@@ -1029,7 +1029,10 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration").And.Contain("umbraco cloud configuration pull"));
+        // A key from UMBRACO_CLOUD_API_KEY isn't saved, so the retry is connect, like the next step
+        Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration")
+            .And.Contain($"Run 'umbraco cloud configuration connect --project \"{Path.Combine("src", "MySite", "MySite.csproj")}\"' to try again.")
+            .And.Not.Contain("umbraco cloud configuration pull"));
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("failed"));
         Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(FixedId), "the UserSecretsId is set even when the pull fails");

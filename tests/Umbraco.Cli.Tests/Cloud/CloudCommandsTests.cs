@@ -291,6 +291,26 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsCreate_PathPublishInsideProjectWithoutRepository_UsesTheCurrentDirectorysProject()
+    {
+        // Right after umbraco new, which creates no repository: the publish folder alone has no project
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
+        string site = Directory.CreateDirectory(Path.Combine(_directory, "Site")).FullName;
+        File.WriteAllText(Path.Combine(site, "Site.csproj"), WebProjectText);
+        Connect(Path.Combine(site, "Site.csproj"), "00000000-0000-0000-0000-000000000008");
+        Directory.CreateDirectory(Path.Combine(site, "publish"));
+        File.WriteAllText(Path.Combine(site, "publish", "Umbraco.Core.dll"), "dll");
+        _environment.CurrentDirectory = site;
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", "publish");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Does.Contain("00000000-0000-0000-0000-000000000008"));
+    }
+
+    [Test]
     public async Task ArtifactsCreate_PathOutsideAnyConnectedRepository_SaysToConnect()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);

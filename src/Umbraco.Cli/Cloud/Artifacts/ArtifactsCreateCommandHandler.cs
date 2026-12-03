@@ -1,4 +1,5 @@
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -29,9 +30,11 @@ internal sealed class ArtifactsCreateCommandHandler
             source = source with { Project = ArtifactProject.Resolve(source.Project, _environment.CurrentDirectory) };
         }
 
-        // The connected project is the published project's own (--project), or found from the uploaded directory (--path).
-        // A zip (--file) carries no project, so it's found from the current directory
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, projectFile: source.Project, searchDirectory: source.Directory);
+        // The connected project is the published project's own (--project), or found from the uploaded directory (--path) when it's outside the current directory
+        // (so --path ../siteA uses site A's). A directory inside it (--path publish, also without a repository) and a zip (--file), which carries no project,
+        // use the current directory's
+        string? searchDirectory = source.Directory is not null && WebProjectLocator.IsInside(source.Directory, _environment.CurrentDirectory) is false ? source.Directory : null;
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, projectFile: source.Project, searchDirectory: searchDirectory);
         ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, cancellationToken);
 
         _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true) + Environment.NewLine + ArtifactText.DeployHint(result.ArtifactId));

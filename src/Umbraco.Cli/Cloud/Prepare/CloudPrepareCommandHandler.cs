@@ -101,7 +101,7 @@ internal sealed class CloudPrepareCommandHandler
 
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         CloudConnection? connection = await _connector.ConnectAsync(null, interactive: false, cancellationToken);
-        CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, connection, cancellationToken);
+        CloudSetUpOutcome setUp = await _readiness.SetUpUserSecretsAsync(projectPath, connection, pullRetryHint: null, cancellationToken);
         bool built = await _packageInstaller.RestoreAndBuildAsync(projectPath, settings.NoBuild, cancellationToken);
         var result = NewResult.Create(created: false, cloud: true, settings.DeploymentType, repositoryRoot, projectPath, cmsVersion, major, _timeProvider.GetUtcNow(), packageResults, setUp, built, filesWritten);
 
