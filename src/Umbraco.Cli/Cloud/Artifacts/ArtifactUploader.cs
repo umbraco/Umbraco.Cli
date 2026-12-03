@@ -6,7 +6,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// Prepares and uploads an Artifact, shared by the <c>upload</c> and <c>deploy</c> commands.
+/// Prepares and uploads an Artifact, used by <c>umbraco cloud artifacts create</c>.
 /// </summary>
 internal sealed class ArtifactUploader
 {
@@ -43,20 +43,15 @@ internal sealed class ArtifactUploader
     internal long MaxArtifactSize { get; init; } = DefaultMaxArtifactSize;
 
     /// <summary>
-    /// Creates (when needed), checks and uploads an Artifact. When <c>requireDotUmbraco</c> is set, a Git deployment without a <c>.umbraco</c> file fails before uploading (instead of only warning).
+    /// Creates (when needed), checks and uploads an Artifact. A Git deployment without a <c>.umbraco</c> file only gets a warning.
     /// </summary>
-    public async Task<ArtifactResponse> UploadAsync(CloudCredentials credentials, ArtifactSource source, bool requireDotUmbraco, CancellationToken cancellationToken)
+    public async Task<ArtifactResponse> UploadAsync(CloudCredentials credentials, ArtifactSource source, CancellationToken cancellationToken)
     {
         using ArtifactPackage package = await PrepareAsync(source, cancellationToken);
         if (package.Type == DeploymentType.Git && package.HasDotUmbraco is false)
         {
             const string message = "The source code has no .umbraco file at its root, which Umbraco Cloud needs to preserve umbraco-cloud.json in a Git deployment.";
             const string hint = "Add the .umbraco file from your Umbraco Cloud repository, or deploy with --skip-preserve-umbraco-cloud-json.";
-            if (requireDotUmbraco)
-            {
-                throw new UsageException(message, hint);
-            }
-
             _reporter.Warning(message, hint);
         }
 

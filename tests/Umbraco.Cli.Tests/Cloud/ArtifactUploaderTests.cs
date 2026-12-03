@@ -48,7 +48,7 @@ public class ArtifactUploaderTests
     {
         ArtifactUploader uploader = CreateUploader(maxArtifactSize: 99);
 
-        UsageException exception = Assert.ThrowsAsync<UsageException>(() => uploader.UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), requireDotUmbraco: false, CancellationToken.None))!;
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => uploader.UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), CancellationToken.None))!;
 
         Assert.That(exception.Message, Does.Contain("100 B").And.Contain("at most 99 B"));
         Assert.That(exception.Hint, Does.Contain("node_modules"));
@@ -64,7 +64,7 @@ public class ArtifactUploaderTests
         _api.Setup(x => x.CompleteArtifactUploadAsync(Credentials, It.Is<ArtifactUploadTarget>(t => t.ArtifactId == "a-1"), ZipMd5, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ArtifactResponse { ArtifactId = "a-1" });
 
-        ArtifactResponse artifact = await CreateUploader(maxArtifactSize: 100).UploadAsync(Credentials, new ArtifactSource(_zip, null, null, "d", "v"), requireDotUmbraco: false, CancellationToken.None);
+        ArtifactResponse artifact = await CreateUploader(maxArtifactSize: 100).UploadAsync(Credentials, new ArtifactSource(_zip, null, null, "d", "v"), CancellationToken.None);
 
         Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
         _storage.Verify(x => x.UploadAsync(UploadUri, _zip, It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -78,7 +78,7 @@ public class ArtifactUploaderTests
             .ReturnsAsync(new ArtifactUploadTarget("a-1", UploadUri, maxUploadBytes: 99));
 
         UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize)
-            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), requireDotUmbraco: false, CancellationToken.None))!;
+            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), CancellationToken.None))!;
 
         Assert.That(exception.Message, Does.Contain("100 B").And.Contain("at most 99 B"));
         _storage.VerifyNoOtherCalls();
@@ -102,7 +102,7 @@ public class ArtifactUploaderTests
                 .ReturnsAsync(new ArtifactResponse { ArtifactId = "a-1" });
             using var stderr = new StringWriter { NewLine = "\n" };
 
-            await CreateUploader(ArtifactUploader.DefaultMaxArtifactSize, stderr).UploadAsync(Credentials, new ArtifactSource(null, directory, null, null, null), requireDotUmbraco: false, CancellationToken.None);
+            await CreateUploader(ArtifactUploader.DefaultMaxArtifactSize, stderr).UploadAsync(Credentials, new ArtifactSource(null, directory, null, null, null), CancellationToken.None);
 
             string[] lines = stderr.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.StartsWith('[') ? line[11..] : line).ToArray();
             Assert.That(lines[0], Is.EqualTo($"Finding the files to deploy in '{directory}'."));
@@ -125,7 +125,7 @@ public class ArtifactUploaderTests
         SetUpUploadThatFails(storageFailure, uploadTakes: TimeSpan.FromMinutes(61));
 
         CliException exception = Assert.ThrowsAsync<CliException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize)
-            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), requireDotUmbraco: false, CancellationToken.None))!;
+            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), CancellationToken.None))!;
 
         Assert.That(exception.Message, Is.EqualTo("The upload URL expired at 15:00:00 UTC, before the upload of the artifact was completed (Umbraco Cloud's storage refused the upload of the artifact (403 AuthenticationFailed))."));
         Assert.That(exception.Hint, Does.Contain("Run the command again").And.Contain("faster connection"));
@@ -139,7 +139,7 @@ public class ArtifactUploaderTests
         SetUpUploadThatFails(storageFailure, uploadTakes: TimeSpan.FromMinutes(59));
 
         CliException exception = Assert.ThrowsAsync<CliException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize)
-            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), requireDotUmbraco: false, CancellationToken.None))!;
+            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), CancellationToken.None))!;
 
         Assert.That(exception, Is.SameAs(storageFailure));
     }
@@ -151,7 +151,7 @@ public class ArtifactUploaderTests
         SetUpUploadThatFails(storageFailure, uploadTakes: TimeSpan.FromHours(2), expires: false);
 
         CliException exception = Assert.ThrowsAsync<CliException>(() => CreateUploader(ArtifactUploader.DefaultMaxArtifactSize)
-            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), requireDotUmbraco: false, CancellationToken.None))!;
+            .UploadAsync(Credentials, new ArtifactSource(_zip, null, null, null, null), CancellationToken.None))!;
 
         Assert.That(exception, Is.SameAs(storageFailure));
     }

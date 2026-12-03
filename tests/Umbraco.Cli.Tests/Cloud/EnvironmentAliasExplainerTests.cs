@@ -64,14 +64,6 @@ public class EnvironmentAliasExplainerTests
         => Assert.That(await ExplainAsync("flex1", deploying: true), Is.Null);
 
     [Test]
-    public async Task ExtraHint_IsAppended()
-    {
-        UsageException? exception = await ExplainAsync("test", deploying: true, extraHint: "Artifact a-1 was uploaded; retry with --artifact-id a-1.");
-
-        Assert.That(exception!.Hint, Is.EqualTo("The available aliases are: dev, stage, live, flex1. Artifact a-1 was uploaded; retry with --artifact-id a-1."));
-    }
-
-    [Test]
     public async Task NoEnvironments_SaysSo()
     {
         Returns();
@@ -153,6 +145,6 @@ public class EnvironmentAliasExplainerTests
             .Setup(x => x.ListEnvironmentsAsync(Credentials, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProjectEnvironmentList { ProjectId = ProjectId, Environments = environments });
 
-    private Task<UsageException?> ExplainAsync(string alias, bool deploying, string? extraHint = null)
-        => new EnvironmentAliasExplainer(_cloudApi.Object, _reporter.Object).ExplainAsync(Credentials, alias, deploying, CancellationToken.None, extraHint);
+    private Task<UsageException?> ExplainAsync(string alias, bool deploying)
+        => new EnvironmentAliasExplainer(_cloudApi.Object, _reporter.Object).ExplainAsync(Credentials, alias, deploying, CancellationToken.None);
 }

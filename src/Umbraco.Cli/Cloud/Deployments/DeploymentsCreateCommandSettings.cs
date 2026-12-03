@@ -1,5 +1,3 @@
-using Umbraco.Cli.Cloud.Artifacts;
-
 namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
@@ -10,16 +8,14 @@ internal sealed record DeploymentsCreateCommandSettings
     public string? ProjectId { get; init; }
 
     /// <summary>
-    /// Gets the <c>umbraco-cloud.json</c> (or a folder containing it) to read the project ID from; defaults to the uploaded directory.
+    /// Gets the <c>umbraco-cloud.json</c> (or a folder containing it) to read the project ID from; defaults to the one of the Umbraco project in the repository.
     /// </summary>
     public string? Config { get; init; }
 
     /// <summary>
-    /// Gets the Artifact to deploy; when not set, <see cref="Source" /> is uploaded first.
+    /// Gets the uploaded Artifact to deploy.
     /// </summary>
-    public string? ArtifactId { get; init; }
-
-    public ArtifactSource? Source { get; init; }
+    public required string ArtifactId { get; init; }
 
     public required string Environment { get; init; }
 

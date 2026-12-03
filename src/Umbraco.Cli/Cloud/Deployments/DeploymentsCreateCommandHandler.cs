@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using Umbraco.Cli.Cloud.Api;
-using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Cloud.Environments;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
@@ -10,7 +9,7 @@ using Umbraco.Cli.Infrastructure.Processes;
 namespace Umbraco.Cli.Cloud.Deployments;
 
 /// <summary>
-/// <c>umbraco cloud deployments create</c>: starts a Deployment (uploading the Artifact first when needed) and waits for it.
+/// <c>umbraco cloud deployments create</c>: starts a Deployment of an uploaded Artifact and waits for it.
 /// </summary>
 internal sealed class DeploymentsCreateCommandHandler
 {
@@ -24,7 +23,6 @@ internal sealed class DeploymentsCreateCommandHandler
 
     private readonly IEnvironment _environment;
     private readonly ICloudApiClient _cloudApiClient;
-    private readonly ArtifactUploader _uploader;
     private readonly DeploymentWaiter _waiter;
     private readonly EnvironmentAliasExplainer _explainer;
     private readonly IGit _git;
@@ -35,7 +33,6 @@ internal sealed class DeploymentsCreateCommandHandler
     public DeploymentsCreateCommandHandler(
         IEnvironment environment,
         ICloudApiClient cloudApiClient,
-        ArtifactUploader uploader,
         DeploymentWaiter waiter,
         EnvironmentAliasExplainer explainer,
         IGit git,
@@ -45,7 +42,6 @@ internal sealed class DeploymentsCreateCommandHandler
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
-        _uploader = uploader;
         _waiter = waiter;
         _explainer = explainer;
         _git = git;
@@ -56,21 +52,7 @@ internal sealed class DeploymentsCreateCommandHandler
 
     public async Task<int> HandleAsync(DeploymentsCreateCommandSettings settings, CancellationToken cancellationToken)
     {
-        ArtifactSource? source = settings.ArtifactId is null ? settings.Source!.WithFullPaths(_environment.CurrentDirectory) : null;
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source?.Directory);
-
-        string? uploadedArtifactId = null;
-        string artifactId;
-        if (settings.ArtifactId is not null)
-        {
-            artifactId = settings.ArtifactId;
-        }
-        else
-        {
-            ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source!, requireDotUmbraco: settings.SkipPreserveUmbracoCloudJson is false, cancellationToken);
-            _reporter.Info(ArtifactText.Uploaded(artifact, includeSize: false));
-            artifactId = uploadedArtifactId = artifact.ArtifactId;
-        }
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
 
         string commitMessage = settings.Message
             ?? await _git.GetHeadSubjectAsync(_environment.CurrentDirectory, cancellationToken)
@@ -84,7 +66,7 @@ internal sealed class DeploymentsCreateCommandHandler
 
         var request = new StartDeploymentRequest
         {
-            ArtifactId = artifactId,
+            ArtifactId = settings.ArtifactId,
             TargetEnvironmentAlias = settings.Environment,
             CommitMessage = commitMessage,
             NoBuildAndRestore = settings.NoBuildAndRestore,
@@ -108,8 +90,7 @@ internal sealed class DeploymentsCreateCommandHandler
         catch (CloudApiException exception) when (EnvironmentAliasExplainer.MayBeTheAlias(exception.StatusCode))
         {
             // Only now are the environments looked up, to say when the alias is what's wrong
-            string? retry = uploadedArtifactId is null ? null : $"Artifact {uploadedArtifactId} was uploaded; retry with --artifact-id {uploadedArtifactId}.";
-            if (await _explainer.ExplainAsync(credentials, settings.Environment, deploying: true, cancellationToken, retry) is { } explained)
+            if (await _explainer.ExplainAsync(credentials, settings.Environment, deploying: true, cancellationToken) is { } explained)
             {
                 // The explanation replaces the API's error, which --verbose keeps in case the alias wasn't the whole story
                 _reporter.Verbose(exception.Message);
@@ -128,7 +109,7 @@ internal sealed class DeploymentsCreateCommandHandler
 
         bool? changes = await DeploymentChanges.GetAsync(_cloudApiClient, credentials, deployment, _reporter, cancellationToken);
         return DeploymentResultWriter.Write(
-            deployment with { ArtifactId = uploadedArtifactId ?? deployment.ArtifactId },
+            deployment,
             changes,
             _output,
             _reporter,

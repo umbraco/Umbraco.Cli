@@ -176,36 +176,6 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_FileWithDescriptionAndVersion_SendsThemWithTheUpload()
-    {
-        string zip = Path.Combine(_directory, "site.zip");
-        await File.WriteAllTextAsync(zip, "zip");
-        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
-
-        CliResult result = await RunAsync(
-            "cloud", "deployments", "create", "--file", zip, "--description", "Build 42", "--version", "42", "--environment", "dev", "--no-wait");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        JsonNode body = JsonNode.Parse(_handler.Requests[0].BodyText)!;
-        Assert.That(body["description"]!.GetValue<string>(), Is.EqualTo("Build 42"));
-        Assert.That(body["version"]!.GetValue<string>(), Is.EqualTo("42"));
-        Assert.That(result.Stderr, Does.Contain("Artifact a-1 uploaded (version 42): \"Build 42\"."));
-    }
-
-    [TestCase("--description", "Build 42")]
-    [TestCase("--version", "42")]
-    [TestCase("--type", "git")]
-    public async Task DeploymentsCreate_UploadOptionWithArtifactId_ReturnsUsageExitCode(string option, string value)
-    {
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--artifact-id", "a-1", option, value, "--environment", "dev");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"{option} can't be used with --artifact-id."));
-        Assert.That(_handler.Requests, Is.Empty);
-    }
-
-    [Test]
     public async Task ArtifactsCreate_ApiKeyOption_DoesNotExist()
     {
         string zip = Path.Combine(_directory, "site.zip");
@@ -258,21 +228,6 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_SourceWithoutDotUmbraco_FailsBeforeUploading()
-    {
-        string source = Path.Combine(_directory, "src");
-        Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "Site.csproj"), "<Project />");
-        _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(["Site.csproj"]);
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--path", source, "--environment", "dev");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("--skip-preserve-umbraco-cloud-json"));
-        Assert.That(_handler.Requests, Is.Empty);
-    }
-
-    [Test]
     public async Task ArtifactsCreate_PublishedOutput_UsesTheProjectIdFromUmbracoCloudJson()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
@@ -312,20 +267,6 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_PathWithoutProjectId_ReturnsUsageExitCodeWithHint()
-    {
-        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
-        string publish = Directory.CreateDirectory(Path.Combine(_directory, "publish")).FullName;
-        await File.WriteAllTextAsync(Path.Combine(publish, "Umbraco.Core.dll"), "dll");
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--path", publish, "--environment", "dev");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"set Deploy:Project:Id in '{publish}'"));
-        Assert.That(_handler.Requests, Is.Empty);
-    }
-
-    [Test]
     public async Task DeploymentsCreate_ArtifactIdWithConfig_UsesTheProjectIdFromTheFile()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
@@ -352,6 +293,29 @@ public class CloudCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000006/deployments/d0000000-0000-0000-0000-000000000001"));
         Assert.That(missing.ExitCode, Is.EqualTo(ExitCodes.Usage), missing.ToString());
+    }
+
+    [Test]
+    public async Task DeploymentsCreate_NoArtifactId_ReturnsUsageExitCode()
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "create", "-e", "dev");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--artifact-id"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [TestCase("--file", "x.zip")]
+    [TestCase("--path", ".")]
+    [TestCase("--type", "git")]
+    [TestCase("--description", "d")]
+    [TestCase("--version", "1")]
+    public async Task DeploymentsCreate_RemovedUploadOption_ReturnsUsageExitCode(string option, string value)
+    {
+        CliResult result = await RunAsync("cloud", "deployments", "create", option, value, "--artifact-id", "a-1", "-e", "dev");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(_handler.Requests, Is.Empty);
     }
 
     [Test]
@@ -444,59 +408,6 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_File_UploadsFirstAndIncludesArtifactIdInJson()
-    {
-        string zip = Path.Combine(_directory, "site.zip");
-        await File.WriteAllTextAsync(zip, "zip");
-        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending" }""");
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--file", zip, "--environment", "dev", "--no-wait", "-o", "json");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(JsonNode.Parse(result.Stdout)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
-        Assert.That(result.Stderr, Does.Contain("Artifact a-9 uploaded."));
-        Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
-        Assert.That(JsonNode.Parse(_handler.Requests[3].BodyText)!["commitMessage"]!.GetValue<string>(), Is.EqualTo(DeploymentsCreateCommandHandler.DefaultCommitMessage));
-    }
-
-    [Test]
-    public async Task DeploymentsCreate_File_TextResultIncludesTheArtifactId()
-    {
-        string zip = Path.Combine(_directory, "site.zip");
-        await File.WriteAllTextAsync(zip, "zip");
-        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "dev", "deploymentState": "Pending" }""");
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--file", zip, "--environment", "dev", "--no-wait");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout.Trim(), Is.EqualTo("Deployment d0000000-0000-0000-0000-000000000001 of artifact a-9 to dev: Pending."));
-    }
-
-    [TestCase("--artifact-id", "a-1", "--file", "x.zip")]
-    [TestCase("--file", "x.zip", "--path", ".")]
-    public async Task DeploymentsCreate_SeveralSources_ReturnsUsageExitCode(params string[] sourceArguments)
-    {
-        CliResult result = await RunAsync(["cloud", "deployments", "create", "--environment", "dev", .. sourceArguments]);
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Specify only one of --artifact-id, --file or --path."));
-    }
-
-    [Test]
-    public async Task DeploymentsCreate_NoSourceInAGitDeploymentRepository_ReturnsUsageExitCode()
-    {
-        _environment.CurrentDirectory = CreateRepository(dotUmbraco: true);
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "-e", "dev");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Specify one of --artifact-id, --file or --path."));
-        Assert.That(_handler.Requests, Is.Empty);
-    }
-
-    [Test]
     public async Task ArtifactsCreate_NoSourceInAGitDeploymentRepository_ReturnsUsageExitCode()
     {
         _environment.CurrentDirectory = CreateRepository(dotUmbraco: true);
@@ -511,7 +422,6 @@ public class CloudCommandsTests
     [TestCase("cloud", "artifacts", "create", "--path", "")]
     [TestCase("cloud", "artifacts", "create", "--path", "   ")]
     [TestCase("cloud", "artifacts", "create", "--file", "")]
-    [TestCase("cloud", "deployments", "create", "-e", "dev", "--path", "")]
     [TestCase("cloud", "deployments", "create", "-e", "dev", "--artifact-id", "")]
     public async Task Create_EmptySource_ReturnsUsageExitCodeWithoutUploading(params string[] args)
     {
@@ -532,23 +442,6 @@ public class CloudCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("Specify only one of --file or --path."));
         Assert.That(_handler.Requests, Is.Empty);
-    }
-
-    [Test]
-    public async Task DeploymentsCreate_DotPathAtTheRepositoryRoot_UploadsAGitDeploymentWithTheProjectIdOfItsProject()
-    {
-        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
-        string repository = CreateRepository(dotUmbraco: true);
-        _environment.CurrentDirectory = repository;
-        _git.Setup(x => x.ListFilesAsync(repository, It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj", "src/Site/umbraco-cloud.json"]);
-        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "environmentAlias": "dev", "deploymentState": "Pending" }""");
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--path", ".", "-e", "dev", "-m", "m", "--no-wait");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain($"Zipping '{repository}' for a Git deployment"));
-        Assert.That(_handler.Requests[0].Uri.AbsolutePath, Is.EqualTo("/v3/projects/00000000-0000-0000-0000-000000000008/deployments/artifacts/upload-url"));
     }
 
     [Test]
@@ -782,20 +675,6 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_File_JsonKeepsTheUploadedArtifactId()
-    {
-        string zip = Path.Combine(_directory, "site.zip");
-        await File.WriteAllTextAsync(zip, "zip");
-        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
-            .Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending", "artifactId": "a-other" }""");
-
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--file", zip, "--environment", "dev", "--no-wait", "-o", "json");
-
-        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(JsonNode.Parse(result.Stdout)!["artifactId"]!.GetValue<string>(), Is.EqualTo("a-9"));
-    }
-
-    [Test]
     public async Task DeploymentsCreate_ArtifactId_JsonIncludesTheArtifactIdFromTheApi()
     {
         _handler.Respond(HttpStatusCode.Created, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Pending", "artifactId": "a-1", "commitMessage": "m" }""");
@@ -892,18 +771,17 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsCreate_File_UnknownEnvironment_SaysTheArtifactWasUploaded()
+    public async Task DeploymentsCreate_ArtifactId_UnknownEnvironment_DoesNotHintAtARetry()
     {
-        string zip = Path.Combine(_directory, "site.zip");
-        await File.WriteAllTextAsync(zip, "zip");
-        RespondToUpload("""{ "artifactId": "a-9", "fileSize": 3 }""", artifactId: "a-9")
+        _handler
             .Respond(HttpStatusCode.NotFound, """{ "title": "Not Found" }""")
             .Respond(HttpStatusCode.OK, CloudEnvironments.DevAndLive);
 
-        CliResult result = await RunAsync("cloud", "deployments", "create", "--file", zip, "-e", "test", "-m", "m");
+        CliResult result = await RunAsync("cloud", "deployments", "create", "--artifact-id", "a-9", "-e", "test", "-m", "m");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("Artifact a-9 was uploaded; retry with --artifact-id a-9."));
+        Assert.That(result.Stderr, Does.Contain("has no environment 'test'").And.Contain("The available aliases are"));
+        Assert.That(result.Stderr, Does.Not.Contain("retry"));
     }
 
     [Test]

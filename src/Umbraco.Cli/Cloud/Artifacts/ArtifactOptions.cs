@@ -24,10 +24,10 @@ internal sealed class ArtifactOptions
     public Option<string> Version { get; } = new("--version") { Description = "A version stored with the artifact." };
 
     /// <summary>
-    /// Adds these options to <paramref name="command" />, which then needs exactly one source: <c>--file</c>, <c>--path</c>
-    /// or, when <paramref name="artifactId" /> is given, that option. There's no default source, so a pipeline never uploads whatever directory it runs in.
+    /// Adds these options to <paramref name="command" />, which then needs exactly one source: <c>--file</c> or <c>--path</c>.
+    /// There's no default source, so a pipeline never uploads whatever directory it runs in.
     /// </summary>
-    public void AddTo(Command command, Option<string>? artifactId = null)
+    public void AddTo(Command command)
     {
         command.Options.Add(File);
         command.Options.Add(Path);
@@ -35,10 +35,10 @@ internal sealed class ArtifactOptions
         command.Options.Add(Description);
         command.Options.Add(Version);
 
-        string names = artifactId is null ? "--file or --path" : "--artifact-id, --file or --path";
+        const string names = "--file or --path";
         command.Validators.Add(result =>
         {
-            Option<string>[] given = new[] { artifactId, File, Path }.OfType<Option<string>>().Where(option => result.GetValue(option) is not null).ToArray();
+            Option<string>[] given = new[] { File, Path }.Where(option => result.GetValue(option) is not null).ToArray();
 
             // An empty value (such as an unset variable in a pipeline) would otherwise be the current directory
             foreach (Option<string> option in given.Where(option => string.IsNullOrWhiteSpace(result.GetValue(option))))

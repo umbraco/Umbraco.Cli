@@ -24,7 +24,7 @@ internal sealed class ArtifactsCreateCommandHandler
     {
         ArtifactSource source = settings.Source.WithFullPaths(_environment.CurrentDirectory);
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source.Directory);
-        ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, requireDotUmbraco: false, cancellationToken);
+        ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, cancellationToken);
 
         _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true));
         return ExitCodes.Success;

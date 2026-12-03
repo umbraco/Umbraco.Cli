@@ -1,7 +1,6 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Microsoft.Extensions.DependencyInjection;
-using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Infrastructure;
 
 namespace Umbraco.Cli.Cloud.Deployments;
@@ -23,10 +22,13 @@ internal static class DeploymentsCommands
 
     private static Command CreateCreateCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: true);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: true);
-        var artifactId = new Option<string>("--artifact-id") { Description = "The ID of an uploaded artifact to deploy." };
-        ArtifactOptions artifact = new();
+        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
+        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        var artifactId = new Option<string>("--artifact-id")
+        {
+            Description = "The ID of the artifact to deploy, from umbraco cloud artifacts create or artifacts list.",
+            Required = true,
+        };
         var environment = new Option<string>("--environment", "-e")
         {
             Description = "The alias of the target environment (the left-most or a flexible environment, or any environment when the Cloud project allows deploying to any target, as artifact deployments do).",
@@ -47,7 +49,7 @@ internal static class DeploymentsCommands
         var noWait = new Option<bool>("--no-wait") { Description = "Return as soon as the deployment has started." };
         Option<TimeSpan> timeout = CreateTimeoutOption();
 
-        var command = new Command("create", "Deploy an artifact to an environment, uploading it first when a file or directory is given.")
+        var command = new Command("create", "Deploy an uploaded artifact to an environment.")
         {
             projectId,
             config,
@@ -63,19 +65,12 @@ internal static class DeploymentsCommands
             noWait,
             timeout,
         };
-        artifact.AddTo(command, artifactId);
         command.Validators.Add(result =>
         {
-            if (result.GetValue(artifactId) is not null)
+            // A pipeline variable that isn't set would otherwise reach the API as an empty ID
+            if (result.GetResult(artifactId) is not null && string.IsNullOrWhiteSpace(result.GetValue(artifactId)))
             {
-                // These only apply to an upload, so they'd be silently ignored when deploying an uploaded artifact
-                foreach (Option option in new Option[] { artifact.Type, artifact.Description, artifact.Version })
-                {
-                    if (result.GetResult(option) is not null)
-                    {
-                        result.AddError($"{option.Name} can't be used with --artifact-id.");
-                    }
-                }
+                result.AddError("--artifact-id can't be empty.");
             }
 
             if (result.GetResult(maxSwapWait) is not null && result.GetValue(slot) is false)
@@ -90,8 +85,7 @@ internal static class DeploymentsCommands
             {
                 ProjectId = parseResult.GetValue(projectId),
                 Config = parseResult.GetValue(config),
-                ArtifactId = parseResult.GetValue(artifactId),
-                Source = parseResult.GetValue(artifactId) is null ? artifact.GetSource(parseResult) : null,
+                ArtifactId = parseResult.GetRequiredValue(artifactId),
                 Environment = parseResult.GetRequiredValue(environment),
                 Message = parseResult.GetValue(message),
                 NoBuildAndRestore = parseResult.GetValue(noBuildAndRestore),
