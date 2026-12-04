@@ -1,4 +1,4 @@
-# An Artifact deployment with the Umbraco CLI: publish and upload once, then deploy the same artifact to each environment.
+# An Artifact deployment with the Umbraco CLI: publish and upload once with the CLI, then deploy the same artifact to each environment.
 name: Deploy to Umbraco Cloud
 
 on:
@@ -13,7 +13,7 @@ concurrency:
 
 env:
   UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
-  # Needed in the deploy jobs, which don't check out the repository to find umbraco-cloud.json
+  # Required: a pipeline has no connected project, so the project ID is never looked up from the repository
   UMBRACO_CLOUD_PROJECT_ID: ${{ vars.UMBRACO_CLOUD_PROJECT_ID }}
 
 jobs:
@@ -29,19 +29,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Publish
-        run: dotnet publish src/MySite --configuration Release --output publish
-
       - name: Install the Umbraco CLI
         run: dotnet tool install --global Umbraco.Cli --prerelease
 
+      # artifacts create publishes src/MySite with dotnet publish, zips it and uploads it.
       # The result goes to stdout (JSON with -o json) and progress goes to stderr, so the artifact ID can be passed on to the next jobs.
       # An explicit "shell: bash" turns on pipefail, so a failed upload fails the step instead of passing "null" on.
       - name: Upload
         id: upload
         shell: bash
         run: |
-          artifactId=$(umbraco cloud artifacts create --path publish --version "${{ github.run_number }}" --no-progress -o json | jq -r .artifactId)
+          artifactId=$(umbraco cloud artifacts create --project src/MySite --version "${{ github.run_number }}" --no-progress -o json | jq -r .artifactId)
           echo "artifactId=$artifactId" >> "$GITHUB_OUTPUT"
 
   deploy-development:

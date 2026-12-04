@@ -5,7 +5,7 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// Describes an uploaded Artifact in text output, shared by the <c>upload</c> and <c>deploy</c> commands.
+/// Describes an uploaded Artifact in text output, used by <c>artifacts create</c>.
 /// </summary>
 internal static partial class ArtifactText
 {
@@ -41,6 +41,12 @@ internal static partial class ArtifactText
 
         return text + ".";
     }
+
+    /// <summary>
+    /// Gets how to deploy the uploaded Artifact to an environment.
+    /// </summary>
+    public static string DeployHint(string artifactId)
+        => $"Deploy it with: umbraco cloud deployments create --artifact-id {artifactId} --environment <alias>";
 
     // Also keeps a stored value from writing terminal escape sequences (ESC is a control character)
     private static string OneLine(string value) => WhitespaceOrControlPattern().Replace(value, " ").Trim();

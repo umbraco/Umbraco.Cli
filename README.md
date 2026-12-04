@@ -57,7 +57,7 @@ It refuses to run in a directory that already contains a project file, or files 
 - It restores and builds the project afterwards (`--no-build` to skip the build).
 - For an Umbraco Cloud project in an interactive terminal, it connects to the Umbraco Cloud project before anything is written (see [ADR 0016](docs/adr/0016-umbraco-new-connects-to-the-cloud-project.md)), right after the Cloud question and before the Products question. The project ID is `--project-id`, else `UMBRACO_CLOUD_PROJECT_ID`, else asked ("leave empty to set it up later"). The CI/CD API key is `UMBRACO_CLOUD_API_KEY`, else the key already saved for that project, else asked ("leave empty to set it up later"; it's never an option, and never printed). The project ID and key are checked with Umbraco Cloud; when they aren't accepted, they are asked again, three checks at most. Connected, it sets the project's `UserSecretsId` to `umbraco-cloud-<project-id>` (commit the project file), pulls the local development configuration into those user secrets (see below), as `umbraco cloud configuration connect` does, and saves a typed key in the CLI's credentials file (`credentialsFile` in the `-o json` result, which a reused saved key sets too; a key from `UMBRACO_CLOUD_API_KEY` is never saved).
 - When it isn't connected (an empty project ID or key, a project ID and key that aren't accepted after three checks, a rejected `UMBRACO_CLOUD_API_KEY` (checked once), an unreadable credentials file, an invalid `UMBRACO_CLOUD_PROJECT_ID`, or another failure such as Umbraco Cloud not being reachable), the project is still created, restored and built, with a warning but no `UserSecretsId`, nothing saved and nothing pulled; the next steps say to run `umbraco cloud configuration connect --project ...`. Do this before you run the site locally: the Umbraco ID values come from the configuration, so without it the site runs but you can't log in to the backoffice. A failed pull, or a project file whose `UserSecretsId` can't be set, only gives a warning too. For a project that isn't for Umbraco Cloud, a set `UMBRACO_CLOUD_PROJECT_ID` is ignored, with a warning.
-- Without prompts (`--non-interactive`, or redirected input) it asks nothing and makes no request to Umbraco Cloud: `--project-id` (or `UMBRACO_CLOUD_PROJECT_ID`) sets the `UserSecretsId`, and with `UMBRACO_CLOUD_API_KEY` too the configuration is pulled. Nothing is saved, and without the key the next steps say to set it and run `umbraco cloud configuration pull`.
+- Without prompts (`--non-interactive`, or redirected input) it asks nothing and makes no request to Umbraco Cloud: `--project-id` (or `UMBRACO_CLOUD_PROJECT_ID`) sets the `UserSecretsId`, and with `UMBRACO_CLOUD_API_KEY` too the configuration is pulled. Nothing is saved, so without the key, or when the pull fails, the next steps say to run `umbraco cloud configuration connect --project ...`, which saves the key and pulls.
 - For an Umbraco Cloud project, run the project locally once before publishing it, so Umbraco installs and Umbraco Deploy writes the schema (`umbraco/Deploy/Revision`) that is deployed, and then optionally run `umbraco deploy init` to configure the environments to transfer content between.
 - The result with `-o json` has a `cloud` property that says whether the project is for Umbraco Cloud, and a `credentialsFile` property with the credentials file the key was saved in when it was.
 
@@ -77,7 +77,7 @@ umbraco cloud configuration connect --project-id <project-id>
 - It saves the API key in the CLI's own credentials file (`credentials/<project-id>.json` in `%LOCALAPPDATA%\Umbraco.Cli` on Windows, else `$XDG_DATA_HOME/umbraco-cli` or `~/.local/share/umbraco-cli`, readable only by you on Unix), never in the user secrets, because the site must not load a key that can deploy to every environment. The file also lists the names of the keys the last pull wrote.
 - It then pulls the configuration of the project's default environment into the user secrets (`--no-pull` to skip that). A failed pull only gives a warning. Only the names of the values are printed, never the values or the API key.
 - Run it again to enter a new API key (after it's regenerated in the Portal) or to switch the repository to another project. With `--non-interactive` it never asks, and uses the saved key.
-- The other Cloud commands (`environments list`, `deployments ...`) find the project ID and the key the same way when run in the repository, so they need no options. Variables set in the environment take precedence over the saved key (as in CI/CD pipelines). `umbraco deploy init` and `umbraco deploy schema` only read the environment.
+- The other Cloud commands (`environments list`, `deployments ...`, `artifacts ...`) use the project connected this way, found from the current directory, so they need no options; a project that isn't connected on this machine is an error that says to run this command ([ADR 0019](docs/adr/0019-cloud-commands-only-use-a-connected-project.md)). Variables set in the environment take precedence over the saved key (as in CI/CD pipelines). `umbraco deploy init` and `umbraco deploy schema` only read the environment.
 - Run `umbraco cloud configuration pull` to update the values. It fails if the web project doesn't have the project's `UserSecretsId` (run `configuration connect`), and never edits the project file. It replaces the keys of its last pull (and names the ones it removed because Umbraco Cloud no longer has them) and keeps your own user secrets. Values you've set yourself under the same key are overwritten.
 - The configuration is per environment. Without `-e`, Umbraco Cloud picks the leftmost mainline environment (usually Development), so a project without a mainline environment needs `-e`. To work against another environment, such as a flexible environment (which isn't connected for Umbraco Deploy content transfer), pull its configuration:
 
@@ -96,7 +96,7 @@ These commands use the [Umbraco Cloud CI/CD API](https://docs.umbraco.com/umbrac
 | `--project-id` | `UMBRACO_CLOUD_PROJECT_ID` |
 | | `UMBRACO_CLOUD_API_KEY` |
 
-When neither gives the project ID, it's read from `Deploy:Project:Id` in `umbraco-cloud.json` (`umbraco deploy init --project-id` sets it): `--config` points at the file or a folder containing it, and defaults to the uploaded `--path` (at its root for published output, or in the Umbraco project that its `.umbraco` file points at for source code). Otherwise it's read from the `UserSecretsId` of the web project of the git repository you run the command in (`umbraco-cloud-<project-id>`, set by `umbraco cloud configuration connect`), else from the repository's `umbraco-cloud.json` (found from the current directory up to the repository root, or as the single project with an `umbraco-cloud.json` below it). So in the repository of your site, the project ID never needs to be given.
+The project ID is never guessed. Without `--project-id` and `UMBRACO_CLOUD_PROJECT_ID`, a command uses the project that `umbraco cloud configuration connect` set up: the web project with the fixed `UserSecretsId` (`umbraco-cloud-<project-id>`), found from the current directory, that also has a credentials file on this machine. With `artifacts create --project`, it's the published project's own connection, wherever you run the command. With `artifacts create --path`, it's the connected project of the uploaded directory when that directory is outside the current directory (`--path ../siteA`), otherwise of the current directory (`--path publish`). With `artifacts create --file`, it's found from the current directory, as a zip carries no project. Without a connected project, the command fails with a usage error that says to run `connect` (or to use `--project-id`). So on your machine, in the repository of your site, the project ID never needs to be given. A pipeline has no credentials file, so it sets both `UMBRACO_CLOUD_PROJECT_ID` and `UMBRACO_CLOUD_API_KEY` (the `umbraco-cloud.json` of the repository is no longer read for the project ID, see [ADR 0019](docs/adr/0019-cloud-commands-only-use-a-connected-project.md)).
 
 `umbraco cloud environments list` lists the environments of the project in promotion order (for example `dev`, `stage`, `live`, then the flexible ones), with the alias that `--environment` takes, whether a deployment can target it, and the latest artifact deployed to it through the CI/CD API. For environments with a deployment slot (artifact deployments only), the `Slot` column, next to the latest deployment, says whether it's `empty` or shows the artifact of the deployment in it and its state (`WarmingUp`, `AwaitingSwap` with when it expires, or `Swapping`), so you can see which artifact a swap puts live; with `-o json`, `deploymentSlot` also has the slot's `previewUrl`. In a pipeline, `-o json` gives the same list:
 
@@ -104,52 +104,58 @@ When neither gives the project ID, it's read from `Deploy:Project:Id` in `umbrac
 umbraco cloud environments list -o json | jq -r '.environments[] | select(.canTarget) | .alias'
 ```
 
-Deploy source code (a Git deployment) or published output (an Artifact deployment) in one step, waiting until the deployment completes or fails. Say what to deploy with exactly one of `--path`, `--file` or `--artifact-id`; there's no default, so a pipeline never deploys whatever directory it happens to run in (see [ADR 0017](docs/adr/0017-uploads-and-deployments-need-an-explicit-source.md)):
+Deploying is two steps: upload an artifact once, then deploy that artifact to each environment in turn (see [ADR 0018](docs/adr/0018-artifacts-are-created-once-and-deployments-only-deploy-them.md)). `artifacts create` needs exactly one source, so a pipeline never uploads whatever directory it happens to run in (see [ADR 0017](docs/adr/0017-uploads-and-deployments-need-an-explicit-source.md)). `deployments create` only deploys an uploaded artifact, with `--artifact-id`, and waits until the deployment completes or fails. Results are written to stdout (progress and errors to stderr), so `-o json` gives one JSON object to read the artifact ID from:
 
 ```sh
-# Source code, from the repository root (which has the .umbraco file of your Umbraco Cloud repository)
-umbraco cloud deployments create --path . --environment dev
+# Published output (an Artifact deployment): publishes the project, zips and uploads it
+artifactId=$(umbraco cloud artifacts create --project src/MySite -o json | jq -r .artifactId)
 
-# Published output
-dotnet publish src/MySite --configuration Release --output publish
-umbraco cloud deployments create --path publish --environment dev
+# Source code (a Git deployment), from the repository root (which has the .umbraco file of your Umbraco Cloud repository)
+artifactId=$(umbraco cloud artifacts create --path . -o json | jq -r .artifactId)
+
+umbraco cloud deployments create --artifact-id "$artifactId" --environment dev
+umbraco cloud deployments create --artifact-id "$artifactId" --environment live
 ```
 
-Or upload first and deploy later, for example in separate pipeline jobs. Results are written to stdout (progress and errors to stderr), so `-o json` gives one JSON object to read the artifact ID from:
+In text output, `artifacts create` prints the artifact ID and the command to deploy it. Deploying is a separate command, so it can also run in a later pipeline job:
 
 ```sh
 # BUILD_NUMBER is a placeholder for your CI's build number, for example $GITHUB_RUN_NUMBER on GitHub Actions or $(Build.BuildNumber) in Azure Pipelines
-artifactId=$(umbraco cloud artifacts create --path publish --version "$BUILD_NUMBER" -o json | jq -r .artifactId)
+artifactId=$(umbraco cloud artifacts create --project src/MySite --version "$BUILD_NUMBER" -o json | jq -r .artifactId)
 umbraco cloud deployments create --artifact-id "$artifactId" --environment stage --no-wait
 umbraco cloud deployments status --wait
 ```
+
+- `--project` takes a project file, or a directory with exactly one, and runs `dotnet publish` to a temporary folder (`-c`/`--configuration` sets the build configuration, `Release` by default). It zips the output, uploads it, and removes the folder. The output of `dotnet publish` is shown with `--verbose`; when it fails, the command shows the build's errors. To publish with other options, or to upload output that was built elsewhere, use `--path publish` (a folder with `Umbraco.Core.dll` at its root) or `--file` (a zip).
+- A project with a `.umbraco` file is a Git deployment, which Umbraco Cloud builds from source: `--project` refuses it before building, and says to upload the source code with `--path` instead.
+- The CI/CD API key and the project ID are checked before the build starts. `dotnet publish` never sees the API key.
 
 - `deployments list` lists the deployments started through the CI/CD API, newest first (to the environment of `--environment`, when given), with the artifact each one deployed.
 - `artifacts list` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time, which is also the most `--take` allows; `--skip` pages further, and the text output says which `--skip` shows the next page.
 - `deployments status` shows the latest deployment (to the environment of `--environment`, when given), including one in progress or awaiting a swap, unless you pass `--deployment-id`.
 - When a command fails because of its `--environment` alias (here and in `configuration pull`), the error names the aliases the project has, or, when `deployments create` targets an environment it can't deploy to, the ones it can. The environments are only looked up after a failure, so a command that works makes no extra request.
 - For a project with Git deployments, `deployments list` (in a `Changes` column), `deployments status` and `deployments create` say whether a completed deployment changed the environment, for example when it deployed a commit that was already there. Umbraco Cloud only reports this for Git deployments, so it isn't shown for artifact deployments. With `-o json`, it's `cloudRepositoryUpdated`.
-- `--path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
+- `artifacts create --path` zips a directory. The deployment type is detected like Umbraco Cloud does: `Umbraco.Core.dll` at the root means published output (all files are included), a project or solution file means source code (the files git would commit are included, so `.gitignore` is honoured). Use `--type git|artifact` to override.
 - Some files are never deployed, also when git would commit them: environment files (`.env`, `.env.*`), local SQLite databases (`*.sqlite.db`), and Umbraco's logs and temporary files (`umbraco/Logs`, `umbraco/Data/TEMP`). The files left out are listed.
-- A Git deployment needs the `.umbraco` file of your Umbraco Cloud repository at its root, unless you deploy with `--skip-preserve-umbraco-cloud-json`.
+- A Git deployment needs the `.umbraco` file of your Umbraco Cloud repository at its root: `artifacts create --path` warns when it's missing (add the file, or deploy with `deployments create --skip-preserve-umbraco-cloud-json` to overwrite `umbraco-cloud.json` on Umbraco Cloud instead).
 - Artifacts can be at most 2 GiB. A zip given with `--file` is checked before anything is uploaded, and zipping a directory stops as soon as the zip passes the limit.
 - The artifact is uploaded straight to Umbraco Cloud's storage in Azure Blob Storage, not through the CI/CD API: the API gives a short-lived URL to upload it to (by default valid for 60 minutes), and checks the uploaded artifact against its MD5 checksum before it can be deployed. So a pipeline whose network only allows the CI/CD API (`api.cloud.umbraco.com`) must also allow HTTPS to the storage. The upload URL carries its own credential, so the CLI never shows it, and the CI/CD API key is never sent to the storage. A large artifact is uploaded in blocks of 8 MiB, each retried on its own after a network failure.
-- `--description` and `--version` are stored with the uploaded artifact (by `artifacts create`, and by `deployments create` when it uploads), to tell artifacts apart, for example by build number. The result shows what Umbraco Cloud stored. They can't be used with `--artifact-id`, as that artifact is already uploaded.
+- `--description` and `--version` are stored with the uploaded artifact (by `artifacts create`), to tell artifacts apart, for example by build number. The result shows what Umbraco Cloud stored.
 - The commit message defaults to the subject of the current git `HEAD` commit; use `--message` to set it.
-- The target must be the left-most or a flexible environment, unless the Cloud project allows deploying to any target (artifact deployments always do). The result shows the artifact ID, so the same artifact can be deployed to another environment with `--artifact-id`:
+- The target must be the left-most or a flexible environment, unless the Cloud project allows deploying to any target (artifact deployments always do). The same artifact can be deployed to another environment by running `deployments create --artifact-id` again with its alias:
 
   ```sh
-  umbraco cloud deployments create --path publish --type artifact --environment dev
-  umbraco cloud deployments create --artifact-id <artifact-id> --environment live
+  umbraco cloud deployments create --artifact-id "$artifactId" --environment dev
+  umbraco cloud deployments create --artifact-id "$artifactId" --environment live
   ```
 - Other options: `--no-build-and-restore`, `--skip-version-check`, `--skip-preserve-umbraco-cloud-json`, `--no-schema-extraction`, `--timeout <duration>` (default `15m`).
 
 ### Deploy without downtime
 
-Deploy to the environment's deployment slot instead of production, check the site there, and then swap it into production or reject it:
+Deploy an uploaded artifact (`$artifactId`, from `artifacts create`) to the environment's deployment slot instead of production, check the site there, and then swap it into production or reject it:
 
 ```sh
-umbraco cloud deployments create --path publish --environment live --slot
+umbraco cloud deployments create --artifact-id "$artifactId" --environment live --slot
 # Deployment … to live: AwaitingSwap.
 #   Check it at: https://…
 #   Expires:     2026-11-20 14:00 (in 2h)
@@ -166,7 +172,7 @@ umbraco cloud deployments swap -e live     # or: umbraco cloud deployments rejec
 In a pipeline, read the deployment ID and the slot URL from `-o json`, check the site, and pass the ID to `swap` or `reject` with `--deployment-id`. It then only acts on that deployment, so nothing that wasn't checked goes live, and a re-run of the step gets the same exit code once it has been carried out:
 
 ```sh
-result=$(umbraco cloud deployments create --path publish --environment live --slot -o json)
+result=$(umbraco cloud deployments create --artifact-id "$artifactId" --environment live --slot -o json)
 deploymentId=$(echo "$result" | jq -r .deploymentId)
 slotUrl=$(echo "$result" | jq -r .slotUrl)
 

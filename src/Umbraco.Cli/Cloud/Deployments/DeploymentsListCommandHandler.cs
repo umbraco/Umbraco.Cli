@@ -28,7 +28,7 @@ internal sealed class DeploymentsListCommandHandler
 
     public async Task<int> HandleAsync(DeploymentsListCommandSettings settings, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         DeploymentPage page = await _cloudApiClient.ListDeploymentsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, settings.Environment, includeActive: false, cancellationToken);
 
         // No deployments at all to an alias the project doesn't have is a typo, not an empty history (an empty alias is no filter)

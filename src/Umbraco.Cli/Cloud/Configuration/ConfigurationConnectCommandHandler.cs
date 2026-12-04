@@ -60,7 +60,7 @@ internal sealed class ConfigurationConnectCommandHandler
         _reporter.Info("Checking the project ID and CI/CD API key with Umbraco Cloud.");
         await _cloudApiClient.GetLatestDeploymentIdAsync(credentials, environmentAlias: null, includeActive: false, cancellationToken);
 
-        LocalConfigurationPuller.SetUpResult setUp = await _puller.SetUpAsync(resolvedProjectId, credentials.ApiKey, csprojPath, saveApiKey: true, pull: noPull is false, cancellationToken);
+        LocalConfigurationPuller.SetUpResult setUp = await _puller.SetUpAsync(resolvedProjectId, credentials.ApiKey, csprojPath, saveApiKey: true, pull: noPull is false, retryHint: null, cancellationToken);
 
         var result = new ConfigurationConnectResult
         {

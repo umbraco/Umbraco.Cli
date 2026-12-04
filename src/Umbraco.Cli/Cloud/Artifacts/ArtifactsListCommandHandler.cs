@@ -23,7 +23,7 @@ internal sealed class ArtifactsListCommandHandler
 
     public async Task<int> HandleAsync(ArtifactsListCommandSettings settings, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         ArtifactPage page = await _cloudApiClient.ListArtifactsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, cancellationToken);
 
         _output.Write(page, CliJsonContext.Default.ArtifactPage, result => FormatText(result, settings.Paging));

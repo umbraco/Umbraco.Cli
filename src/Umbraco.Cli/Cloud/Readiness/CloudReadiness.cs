@@ -81,10 +81,11 @@ internal sealed class CloudReadiness(
     /// </summary>
     /// <param name="projectPath">The full path of the project file.</param>
     /// <param name="connection">The project ID and key resolved by <see cref="CloudConnector" />, or <c>null</c> when the project isn't connected.</param>
+    /// <param name="pullRetryHint">The hint of the warning when the pull fails, or <c>null</c> for <see cref="LocalConfigurationPuller.PullRetryHint" />.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public async Task<CloudSetUpOutcome> SetUpUserSecretsAsync(string projectPath, CloudConnection? connection, CancellationToken cancellationToken)
+    public async Task<CloudSetUpOutcome> SetUpUserSecretsAsync(string projectPath, CloudConnection? connection, string? pullRetryHint, CancellationToken cancellationToken)
     {
-        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await TrySetUpUserSecretsAsync(projectPath, connection, cancellationToken);
+        (LocalConfigurationPuller.SetUpResult? setUp, bool failed) = await TrySetUpUserSecretsAsync(projectPath, connection, pullRetryHint, cancellationToken);
         string? credentialsFile = connection is { SaveApiKey: true, ApiKey: not null } && failed is false
             ? new CloudCredentialsStore(environment.DataDirectory).PathFor(connection.ProjectId)
             : null;
@@ -104,7 +105,7 @@ internal sealed class CloudReadiness(
     /// connection says so. A failure only warns, like a failed pull: the project is ready without it, and <c>umbraco cloud configuration connect</c> can set it up later.
     /// </summary>
     /// <returns>What was done, or <c>null</c> when there's no connection, or the set-up failed (<c>Failed</c>).</returns>
-    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> TrySetUpUserSecretsAsync(string projectPath, CloudConnection? connection, CancellationToken cancellationToken)
+    private async Task<(LocalConfigurationPuller.SetUpResult? SetUp, bool Failed)> TrySetUpUserSecretsAsync(string projectPath, CloudConnection? connection, string? pullRetryHint, CancellationToken cancellationToken)
     {
         if (connection is null)
         {
@@ -119,6 +120,7 @@ internal sealed class CloudReadiness(
                 projectPath,
                 connection.SaveApiKey,
                 pull: true,
+                pullRetryHint,
                 cancellationToken), false);
         }
         catch (Exception exception) when (exception is CliException or IOException or UnauthorizedAccessException)

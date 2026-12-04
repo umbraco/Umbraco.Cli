@@ -10,13 +10,12 @@ internal static class EnvironmentsCommands
 {
     public static Command Create(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
 
-        var list = new Command("list", "List the environments of the Umbraco Cloud project, in promotion order, with whether a deployment can target them.") { projectId, config };
+        var list = new Command("list", "List the environments of the Umbraco Cloud project, in promotion order, with whether a deployment can target them.") { projectId };
         list.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<EnvironmentsListCommandHandler>()
-            .HandleAsync(parseResult.GetValue(projectId), parseResult.GetValue(config), cancellationToken));
+            .HandleAsync(parseResult.GetValue(projectId), cancellationToken));
 
         return new Command("environments", "Work with the environments of an Umbraco Cloud project.") { list };
     }

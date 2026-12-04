@@ -30,10 +30,10 @@ internal sealed class EnvironmentAliasExplainer
 
     /// <summary>
     /// Gets the error to report instead when the project has no Environment with <paramref name="environmentAlias" /> (or, when <paramref name="deploying" />,
-    /// one a Deployment can't target), with <paramref name="extraHint" /> appended to its hint; <see langword="null" /> when the alias isn't the problem
+    /// one a Deployment can't target); <see langword="null" /> when the alias isn't the problem
     /// or the Environments couldn't be looked up, so the original error stands.
     /// </summary>
-    public async Task<UsageException?> ExplainAsync(CloudCredentials credentials, string environmentAlias, bool deploying, CancellationToken cancellationToken, string? extraHint = null)
+    public async Task<UsageException?> ExplainAsync(CloudCredentials credentials, string environmentAlias, bool deploying, CancellationToken cancellationToken)
     {
         IReadOnlyList<ProjectEnvironment> environments;
         try
@@ -52,7 +52,7 @@ internal sealed class EnvironmentAliasExplainer
         {
             return new UsageException(
                 $"Umbraco Cloud project {credentials.ProjectId} has no environment '{environmentAlias}'.",
-                Hint(environments.Count == 0 ? "The project has no environments." : $"The available aliases are: {EnvironmentOrder.JoinAliases(environments)}.", extraHint));
+                environments.Count == 0 ? "The project has no environments." : $"The available aliases are: {EnvironmentOrder.JoinAliases(environments)}.");
         }
 
         if (deploying && environment.CanTarget is false)
@@ -60,11 +60,9 @@ internal sealed class EnvironmentAliasExplainer
             ProjectEnvironment[] targets = [.. environments.Where(environment => environment.CanTarget)];
             return new UsageException(
                 $"Environment '{TextTable.Cell(environment.Alias)}' of Umbraco Cloud project {credentials.ProjectId} can't be deployed to.",
-                Hint(targets.Length == 0 ? "No environment of this project can be deployed to." : $"Deploy to one of: {EnvironmentOrder.JoinAliases(targets)}.", extraHint));
+                targets.Length == 0 ? "No environment of this project can be deployed to." : $"Deploy to one of: {EnvironmentOrder.JoinAliases(targets)}.");
         }
 
         return null;
     }
-
-    private static string Hint(string hint, string? extraHint) => extraHint is null ? hint : $"{hint} {extraHint}";
 }

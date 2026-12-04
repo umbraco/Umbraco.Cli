@@ -50,6 +50,14 @@ internal sealed class DotnetCli : IDotnetCli
         return result;
     }
 
+    public Task<ProcessResult> PublishAsync(string projectPath, string configuration, string outputDirectory, Action<string> onOutputLine, CancellationToken cancellationToken)
+        => _processRunner.RunAsync(
+            "dotnet",
+            ["publish", projectPath, "--configuration", configuration, "--output", outputDirectory, "--nologo"],
+            Path.GetDirectoryName(projectPath)!,
+            onOutputLine,
+            cancellationToken);
+
     private static string FirstNonEmpty(params string[] values)
         => values.Select(value => value.Trim()).FirstOrDefault(value => value.Length > 0) ?? "no output";
 }

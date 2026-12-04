@@ -1,3 +1,5 @@
+> Superseded in part by [ADR 0018](0018-artifacts-are-created-once-and-deployments-only-deploy-them.md): `deployments create` now only deploys an uploaded artifact (`--artifact-id`), and `artifacts create` also takes `--project`.
+
 # Uploads and deployments need an explicit source
 
 `umbraco cloud deployments deploy` and `umbraco cloud deployments upload` zipped the repository they ran in when no source was given and the repository had a `.umbraco` file at its root, which is how a Git deployment's source code is recognised. When the Cloud commands were restructured into `deployments create` and `artifacts create`, that default went away:
