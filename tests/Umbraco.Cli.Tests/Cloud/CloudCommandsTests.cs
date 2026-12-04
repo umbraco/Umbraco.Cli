@@ -1188,6 +1188,18 @@ public class CloudCommandsTests
         Assert.That(_handler.Requests, Is.Empty);
     }
 
+    [TestCase(".")]
+    [TestCase("..")]
+    public async Task ArtifactsShow_DotSegmentArtifactId_IsAUsageError(string artifactId)
+    {
+        // The URL would drop the segment and reach the list of artifacts or deployments, which would be shown as an empty artifact
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", artifactId);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--artifact-id can't be '.' or '..'."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
     [Test]
     public async Task ArtifactsShow_UnknownArtifact_SaysHowToFindTheIds()
     {

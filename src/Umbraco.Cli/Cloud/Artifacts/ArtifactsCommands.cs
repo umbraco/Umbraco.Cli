@@ -44,12 +44,18 @@ internal static class ArtifactsCommands
 
         var command = new Command("show", "Show the details of an artifact uploaded to the Umbraco Cloud project.") { artifactId, projectId, config };
 
-        // An empty value (such as an unset variable in a pipeline) would otherwise request the list of artifacts
+        // An empty value (such as an unset variable in a pipeline) would otherwise request the list of artifacts, and '.' or '..' are dropped
+        // from the URL as dot segments, which reaches the list of artifacts or deployments: both would be shown as an empty artifact
         command.Validators.Add(result =>
         {
-            if (result.GetValue(artifactId) is string value && string.IsNullOrWhiteSpace(value))
+            string? value = result.GetValue(artifactId);
+            if (value is not null && string.IsNullOrWhiteSpace(value))
             {
                 result.AddError($"{artifactId.Name} can't be empty.");
+            }
+            else if (value is "." or "..")
+            {
+                result.AddError($"{artifactId.Name} can't be '.' or '..'.");
             }
         });
 
