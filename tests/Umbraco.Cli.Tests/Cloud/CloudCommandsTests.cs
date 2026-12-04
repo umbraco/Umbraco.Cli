@@ -326,6 +326,22 @@ public class CloudCommandsTests
         Assert.That(_handler.Requests, Is.Empty);
     }
 
+    [Test]
+    public async Task ArtifactsCreate_MissingPathOutsideTheCurrentDirectory_SaysItDoesNotExist()
+    {
+        // A mistyped --path ../siteA (as the .umbraco refusal hint suggests) must stay a usage error, not an error from looking for its project
+        _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);
+        _environment.Variables.Remove(CloudCredentialsResolver.ApiKeyVariable);
+        _environment.CurrentDirectory = CreateRepository(dotUmbraco: false);
+        string missing = Path.Combine(_directory, "sitA");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", missing);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"The directory '{missing}' does not exist."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
     [TestCase("cloud", "deployments", "list")]
     [TestCase("cloud", "deployments", "status")]
     [TestCase("cloud", "deployments", "create", "--artifact-id", "a-1", "-e", "dev")]

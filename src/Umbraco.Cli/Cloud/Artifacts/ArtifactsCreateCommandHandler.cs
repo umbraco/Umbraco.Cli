@@ -30,6 +30,12 @@ internal sealed class ArtifactsCreateCommandHandler
             source = source with { Project = ArtifactProject.Resolve(source.Project, _environment.CurrentDirectory) };
         }
 
+        if (source.Directory is not null)
+        {
+            // Before its connected project is looked for, so a mistyped --path is a usage error
+            ArtifactZipBuilder.ThrowIfMissing(source.Directory);
+        }
+
         // The connected project is the published project's own (--project), or found from the uploaded directory (--path) when it's outside the current directory
         // (so --path ../siteA uses site A's). A directory inside it (--path publish, also without a repository) and a zip (--file), which carries no project,
         // use the current directory's
