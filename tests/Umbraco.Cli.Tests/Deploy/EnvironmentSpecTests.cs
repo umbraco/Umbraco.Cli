@@ -35,6 +35,7 @@ public class EnvironmentSpecTests
     [TestCase("Name=Live;Type=live;Url=https://example.com;Id=nope", "is not a GUID")]
     [TestCase("Name=Live;Type=live;Url=https://example.com;Colour=blue", "'Colour' is not one of")]
     [TestCase("Live", "is not a key=value pair")]
+    [TestCase("=Live;Type=live;Url=https://example.com", "is not a key=value pair")]
     public void Parse_Invalid_ThrowsUsageException(string value, string reason)
     {
         UsageException exception = Assert.Throws<UsageException>(() => EnvironmentSpec.Parse(value))!;

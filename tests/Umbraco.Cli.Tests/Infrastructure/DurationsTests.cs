@@ -28,6 +28,7 @@ public class DurationsTests
 
     [TestCase(90, "1m 30s")]
     [TestCase(900, "15m")]
+    [TestCase(3600, "1h")]
     [TestCase(5400, "1h 30m")]
     [TestCase(0, "0s")]
     public void Format_ReturnsCompactText(int seconds, string expected)
