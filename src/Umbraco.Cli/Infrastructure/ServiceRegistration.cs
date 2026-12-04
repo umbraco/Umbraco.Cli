@@ -73,6 +73,7 @@ internal static class ServiceRegistration
         services.AddTransient<SlotDecisionCommandHandler>();
         services.AddTransient<DeploymentsListCommandHandler>();
         services.AddTransient<ArtifactsListCommandHandler>();
+        services.AddTransient<ArtifactsShowCommandHandler>();
         services.AddTransient<EnvironmentsListCommandHandler>();
         services.AddTransient<EnvironmentAliasExplainer>();
 

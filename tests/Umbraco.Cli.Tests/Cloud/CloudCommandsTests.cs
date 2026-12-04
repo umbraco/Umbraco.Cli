@@ -1097,6 +1097,122 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsShow_ShowsTheArtifactAsDetails()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "artifactId": "a-2", "fileName": "site.zip", "blobUrl": "https://blob/a-2?sig=secret", "fileSize": 2097152, "createdUtc": "2026-11-19T09:14:00Z",
+              "description": "Release\n1.4\u001b[2J", "version": "1.4.0", "detectedDeploymentType": "ArtifactDeployment" }
+            """);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", "a-2");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.PathAndQuery, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/a-2"));
+        Assert.That(result.Stdout.ReplaceLineEndings("\n").Trim(), Is.EqualTo("""
+            ID             a-2
+            Created (UTC)  19-11-2026 09:14
+            File name      site.zip
+            Size           2.0 MB
+            Type           artifact
+            Version        1.4.0
+            Description    Release 1.4[2J
+            """.ReplaceLineEndings("\n")));
+        Assert.That(result.Stdout, Does.Not.Contain("secret"));
+        // Not Does.Contain: its culture-sensitive comparison ignores control characters
+        Assert.That(result.Stdout.Where(character => char.IsControl(character) && character is not '\n' and not '\r'), Is.Empty);
+    }
+
+    [Test]
+    public async Task ArtifactsShow_MissingValues_ShowADash()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileSize": 512 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", "a-1");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.ReplaceLineEndings("\n").Trim(), Is.EqualTo("""
+            ID             a-1
+            Created (UTC)  -
+            File name      -
+            Size           512 B
+            Type           -
+            Version        -
+            Description    -
+            """.ReplaceLineEndings("\n")));
+    }
+
+    [Test]
+    public async Task ArtifactsShow_Json_WritesTheArtifactWithoutItsBlobUrl()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-3", "blobUrl": "https://blob/a-3?sig=secret", "fileSize": 3, "version": "3" }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", "a-3", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        JsonNode json = JsonNode.Parse(result.Stdout)!;
+        Assert.That(json["artifactId"]!.GetValue<string>(), Is.EqualTo("a-3"));
+        Assert.That(json["fileSize"]!.GetValue<long>(), Is.EqualTo(3));
+        Assert.That(json["version"]!.GetValue<string>(), Is.EqualTo("3"));
+        Assert.That(result.Stdout, Does.Not.Contain("blobUrl").And.Not.Contain("secret"));
+    }
+
+    [Test]
+    public async Task ArtifactsShow_UsesTheProjectIdOption()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1" }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", "a-1", "--project-id", "00000000-0000-0000-0000-000000000002");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000002/deployments/artifacts/a-1"));
+    }
+
+    [Test]
+    public async Task ArtifactsShow_WithoutArtifactId_IsAUsageError()
+    {
+        CliResult result = await RunAsync("cloud", "artifacts", "show");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--artifact-id"));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase("   ")]
+    public async Task ArtifactsShow_EmptyArtifactId_IsAUsageError(string artifactId)
+    {
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", artifactId);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--artifact-id can't be empty."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task ArtifactsShow_UnknownArtifact_SaysHowToFindTheIds()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Not Found" }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", "a-9");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("No completed artifact a-9 was found in Umbraco Cloud project 00000000-0000-0000-0000-000000000001"));
+        Assert.That(result.Stderr, Does.Contain("umbraco cloud artifacts list"));
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
+    [Test]
+    public async Task ArtifactsShow_Unauthorized_ReturnsAuthenticationExitCode()
+    {
+        _handler.Respond(HttpStatusCode.Unauthorized);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "show", "--artifact-id", "a-1");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
+        Assert.That(result.Stderr, Does.Not.Contain("key-1"));
+    }
+
+    [Test]
     public async Task DeploymentsList_ListsTheDeploymentsAsATable()
     {
         _handler.Respond(HttpStatusCode.OK, """

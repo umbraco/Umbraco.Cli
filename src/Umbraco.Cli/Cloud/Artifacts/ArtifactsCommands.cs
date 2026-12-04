@@ -4,14 +4,15 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// Defines <c>umbraco cloud artifacts list|create</c>.
+/// Defines <c>umbraco cloud artifacts list|show|create</c>.
 /// </summary>
 internal static class ArtifactsCommands
 {
     public static Command Create(Func<IServiceProvider> services)
-        => new("artifacts", "Upload artifacts to Umbraco Cloud and list them.")
+        => new("artifacts", "Upload artifacts to Umbraco Cloud, list them and show their details.")
         {
             CreateListCommand(services),
+            CreateShowCommand(services),
             CreateCreateCommand(services),
         };
 
@@ -27,6 +28,34 @@ internal static class ArtifactsCommands
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<ArtifactsListCommandHandler>()
             .HandleAsync(new ArtifactsListCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), paging.GetSettings(parseResult)), cancellationToken));
+
+        return command;
+    }
+
+    private static Command CreateShowCommand(Func<IServiceProvider> services)
+    {
+        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
+        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        var artifactId = new Option<string>("--artifact-id")
+        {
+            Description = "The ID of the artifact, as shown by artifacts list or when it was uploaded.",
+            Required = true,
+        };
+
+        var command = new Command("show", "Show the details of an artifact uploaded to the Umbraco Cloud project.") { artifactId, projectId, config };
+
+        // An empty value (such as an unset variable in a pipeline) would otherwise request the list of artifacts
+        command.Validators.Add(result =>
+        {
+            if (result.GetValue(artifactId) is string value && string.IsNullOrWhiteSpace(value))
+            {
+                result.AddError($"{artifactId.Name} can't be empty.");
+            }
+        });
+
+        command.SetAction((parseResult, cancellationToken) => services()
+            .GetRequiredService<ArtifactsShowCommandHandler>()
+            .HandleAsync(new ArtifactsShowCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), parseResult.GetRequiredValue(artifactId)), cancellationToken));
 
         return command;
     }
