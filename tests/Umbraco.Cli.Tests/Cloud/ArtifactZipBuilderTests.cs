@@ -51,6 +51,18 @@ public class ArtifactZipBuilderTests
     }
 
     [Test]
+    public async Task ListAndZip_SourceCode_GitignoreListedByGit_IsZippedOnce()
+    {
+        WriteFiles("Site.csproj", ".umbraco", ".gitignore");
+        _git.Setup(x => x.ListFilesAsync(Path.GetFullPath(_directory), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["Site.csproj", ".umbraco", ".gitignore"]);
+
+        using ArtifactPackage package = await ListAndZipAsync(type: null);
+
+        Assert.That(ReadEntries(package), Is.EquivalentTo(new[] { "Site.csproj", ".umbraco", ".gitignore" }));
+    }
+
+    [Test]
     public async Task ListAndZip_PublishedOutput_LeavesOutExcludedFilesAndReportsThem()
     {
         WriteFiles("Umbraco.Core.dll", "appsettings.json", ".env", "umbraco/Data/Umbraco.sqlite.db", "umbraco/Logs/log.json", "umbraco/Data/TEMP/x.tmp");
@@ -83,6 +95,8 @@ public class ArtifactZipBuilderTests
     [TestCase(".git", true)]
     [TestCase("umbraco/Data/Umbraco.sqlite.db-wal", true)]
     [TestCase("src/Site/umbraco/Logs/UmbracoTraceLog.json", true)]
+    [TestCase("backup.git/config", false)]
+    [TestCase("my-umbraco/Logs/log.json", false)]
     [TestCase(".environment", false)]
     [TestCase("my.env", false)]
     [TestCase("umbraco/Data/Umbraco.sqlite.db.bak", false)]

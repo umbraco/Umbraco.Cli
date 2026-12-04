@@ -39,6 +39,22 @@ dotnet pack src/Umbraco.Cli --output artifacts
 dotnet tool update --global Umbraco.Cli --add-source artifacts --prerelease
 ```
 
+### Mutation testing
+
+[Stryker.NET](https://stryker-mutator.io/docs/stryker-net/introduction/) checks how well the unit tests catch changes to the code: it makes small changes (mutants) to `src/Umbraco.Cli` and runs the tests against each one. A mutant that no test fails on has survived, which points at a gap in the tests. It's too slow for pull requests, so [devops/mutation-testing.yml](devops/mutation-testing.yml) runs it on `develop` every night instead: each run is named after its score and has a Mutation Report tab. It never fails a build.
+
+```sh
+dotnet tool restore
+cd tests/Umbraco.Cli.Tests
+dotnet stryker                                  # whole project; takes a while
+dotnet stryker --mutate "**/Releases/**/*.cs"   # only one folder
+dotnet stryker --since:develop                  # only code changed since develop
+```
+
+The settings are in [tests/Umbraco.Cli.Tests/stryker-config.json](tests/Umbraco.Cli.Tests/stryker-config.json): it runs the unit tests only (not `Integration` or `Smoke`) and skips the generated Umbraco Cloud API client. The HTML report is written to `StrykerOutput/` (ignored by git).
+
+String literals aren't mutated: most are help texts and messages, which no test should fail on when they're reworded. A string that decides behaviour (a file or folder name, an environment variable, a configuration key, a `dotnet` argument, a value in the JSON output) needs a test of its own, because mutation testing won't point out that it has none.
+
 ## Making changes
 
 - Branch from `develop` and target `develop` with your pull request. Name the branch after the change, such as `feature/deploy-schema-timeout` or `bugfix/deploy-schema-exit-code`.

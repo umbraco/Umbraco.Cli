@@ -74,6 +74,34 @@ internal sealed class WebProjectLocatorTests
     }
 
     [Test]
+    public void FindProject_SingleCsprojNextToOtherFiles_ReturnsIt()
+    {
+        string csproj = Csproj("Web.csproj", null);
+        File.WriteAllText(Path.Combine(_root, "Program.cs"), "");
+
+        Assert.That(WebProjectLocator.FindProject(_root), Is.EqualTo(csproj));
+    }
+
+    [Test]
+    public void IsInside_TheBoundaryItselfOrItsParent_IsOutside()
+    {
+        Assert.That(WebProjectLocator.IsInside(_root, _root), Is.False);
+        Assert.That(WebProjectLocator.IsInside(_temp, _root), Is.False);
+        Assert.That(WebProjectLocator.IsInside(Path.Combine(_root, "Web.csproj"), _root), Is.True);
+    }
+
+    [Test]
+    public void FindCloudProject_ProjectInTheCurrentDirectory_IsNearerThanOneBelowIt()
+    {
+        // Two project files in the current directory, so FindProject doesn't pick one, and one below it that sorts first
+        string near = Csproj("Z1.csproj", $"umbraco-cloud-{IdA}");
+        Csproj("Z2.csproj", $"umbraco-cloud-{IdA}");
+        Csproj("A/Below.csproj", $"umbraco-cloud-{IdA}");
+
+        Assert.That(WebProjectLocator.FindCloudProject(_root)!.CsprojPath, Is.EqualTo(near));
+    }
+
+    [Test]
     public void FindProject_SeveralCsprojsInCurrentDirectory_ReturnsNull()
     {
         Csproj("A.csproj", null);
@@ -232,6 +260,8 @@ internal sealed class WebProjectLocatorTests
         Csproj("src/Other/Other.csproj", "random");
         string web = Csproj("src/Web/Web.csproj", $"Umbraco-Cloud-{IdA.ToUpperInvariant()}");
         Csproj("src/Web/bin/Debug/Copy.csproj", $"umbraco-cloud-{IdB}");
+        Csproj("src/Web/obj/Copy.csproj", $"umbraco-cloud-{IdB}");
+        Csproj("src/Web/node_modules/package/Copy.csproj", $"umbraco-cloud-{IdB}");
 
         WebProject? project = WebProjectLocator.FindCloudProject(_root);
 

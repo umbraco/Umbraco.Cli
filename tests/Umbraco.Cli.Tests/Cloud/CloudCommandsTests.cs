@@ -243,6 +243,32 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsCreate_TypeGitOnPublishedOutput_ZipsAGitDeployment()
+    {
+        string publish = Directory.CreateDirectory(Path.Combine(_directory, "publish")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(publish, "Umbraco.Core.dll"), "dll");
+        _git.Setup(x => x.ListFilesAsync(publish, It.IsAny<CancellationToken>())).ReturnsAsync(["Umbraco.Core.dll"]);
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", publish, "--type", "git");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("for a Git deployment (source code)"));
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_TypeArtifactOnSourceCode_ZipsAnArtifactDeployment()
+    {
+        string repository = CreateRepository(dotUmbraco: true);
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", repository, "--type", "artifact");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("for an Artifact deployment (published output)"));
+    }
+
+    [Test]
     public async Task ArtifactsCreate_SourceCode_UsesTheConnectedProjectUnlessTheProjectIdIsGiven()
     {
         _environment.Variables.Remove(CloudCredentialsResolver.ProjectIdVariable);

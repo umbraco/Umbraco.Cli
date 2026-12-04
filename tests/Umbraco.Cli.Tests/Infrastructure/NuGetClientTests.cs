@@ -59,6 +59,18 @@ public class NuGetClientTests
     }
 
     [Test]
+    public async Task GetVersionsAsync_RegistrationsBaseUrlWithoutTrailingSlash_AddsIt()
+    {
+        _handler
+            .Respond(HttpStatusCode.OK, """{ "resources": [ { "@id": "https://api.test/registration", "@type": "RegistrationsBaseUrl/3.6.0" } ] }""")
+            .Respond(HttpStatusCode.OK, """{ "items": [] }""");
+
+        await CreateClient().GetVersionsAsync("Umbraco.Forms", CancellationToken.None);
+
+        Assert.That(_handler.Requests[1].Uri.ToString(), Is.EqualTo("https://api.test/registration/umbraco.forms/index.json"));
+    }
+
+    [Test]
     public async Task GetVersionsAsync_CachesPerPackage()
     {
         _handler.Respond(HttpStatusCode.OK, ServiceIndex).Respond(HttpStatusCode.OK, """{ "items": [] }""");

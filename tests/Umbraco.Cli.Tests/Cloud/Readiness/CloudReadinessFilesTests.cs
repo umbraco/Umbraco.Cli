@@ -64,6 +64,28 @@ public class CloudReadinessFilesTests
     }
 
     [Test]
+    public void DotUmbracoFile_Ensure_WritesAtTheRootOfAWorktree()
+    {
+        File.WriteAllText(Path.Combine(_directory, ".git"), "gitdir: /elsewhere/.git/worktrees/site");
+        string project = CreateProject("src/Web/Web.csproj");
+
+        string? written = DotUmbracoFile.Ensure(project, _ => Assert.Fail("No warning expected"));
+
+        Assert.That(written, Is.EqualTo(Path.Combine(_directory, ".umbraco")));
+    }
+
+    [Test]
+    public void DotUmbracoFile_Ensure_ProjectAtTheGitRoot_UsesDotAsTheBase()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, ".git"));
+        string project = CreateProject("Web.csproj");
+
+        string? written = DotUmbracoFile.Ensure(project, _ => Assert.Fail("No warning expected"));
+
+        Assert.That(File.ReadAllText(written!), Is.EqualTo(DotUmbracoFile.Create(".", "Web.csproj")));
+    }
+
+    [Test]
     public void DotUmbracoFile_FindRoot_WithoutGitUsesTheSolutionDirectoryElseTheProject()
     {
         string project = CreateProject("src/Web/Web.csproj");

@@ -10,7 +10,7 @@
   <!-- Third-party packages (aligned with Umbraco CMS) -->
   <ItemGroup>
     <PackageVersion Include="Moq" Version="4.21.0" />
-    <PackageVersion Include="NUnit" Version="3.14.0" />
+    <PackageVersion Include="NUnit" Version="4.6.1" />
     <PackageVersion Include="NUnit3TestAdapter" Version="6.3.0" />
   </ItemGroup>
 </Project>
