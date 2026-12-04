@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Threading;
 using System;
 using Umbraco.Cli.Cloud.Api.Generated.Models;
+using Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.Item;
 namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts
 {
     /// <summary>
@@ -17,6 +18,18 @@ namespace Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts
     [global::System.CodeDom.Compiler.GeneratedCode("Kiota", "1.0.0")]
     internal partial class ArtifactsRequestBuilder : BaseRequestBuilder
     {
+        /// <summary>Gets an item from the Umbraco.Cli.Cloud.Api.Generated.v2.projects.item.deployments.artifacts.item collection</summary>
+        /// <param name="position">Unique identifier of the item</param>
+        /// <returns>A <see cref="global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.Item.WithArtifactItemRequestBuilder"/></returns>
+        public global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.Item.WithArtifactItemRequestBuilder this[string position]
+        {
+            get
+            {
+                var urlTplParams = new Dictionary<string, object>(PathParameters);
+                urlTplParams.Add("artifactId", position);
+                return new global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.Item.WithArtifactItemRequestBuilder(urlTplParams, RequestAdapter);
+            }
+        }
         /// <summary>
         /// Instantiates a new <see cref="global::Umbraco.Cli.Cloud.Api.Generated.V2.Projects.Item.Deployments.Artifacts.ArtifactsRequestBuilder"/> and sets the default values.
         /// </summary>
