@@ -202,6 +202,27 @@ internal sealed class CloudApiClient : ICloudApiClient
         return CloudApiMapping.ToArtifactPage(page);
     }
 
+    public async Task<ArtifactResponse> GetArtifactAsync(CloudCredentials credentials, string artifactId, CancellationToken cancellationToken)
+    {
+        // Safe to retry: getting an Artifact changes nothing. The API answers 404 alike for an unknown project, an unknown Artifact and an uncompleted upload
+        ProjectDeploymentArtifactModel artifact = await SendIdempotentAsync(
+            () => Project(credentials).Deployments.Artifacts[artifactId].ToGetRequestInformation(),
+            credentials,
+            ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue,
+            "getting the artifact",
+            RequestTimeout,
+            (statusCode, problem, _) => statusCode == HttpStatusCode.NotFound
+                ? new CloudApiException(
+                    statusCode,
+                    $"No completed artifact {artifactId} was found in Umbraco Cloud project {credentials.ProjectId}{FormatProblem(problem)}.",
+                    $"Run 'umbraco cloud artifacts list' to see the IDs of the project's artifacts, and check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable}).")
+                : null,
+            cancellationToken);
+
+        // The blob URL is left out: the public API returns it without a SAS token, so it can't be used to download the Artifact
+        return CloudApiMapping.ToArtifact(artifact) with { BlobUrl = null };
+    }
+
     public async Task<DeploymentResponse> StartDeploymentAsync(CloudCredentials credentials, StartDeploymentRequest request, CancellationToken cancellationToken)
     {
         RequestInformation requestInformation = Project(credentials).Deployments.ToPostRequestInformation(CloudApiMapping.ToBody(request));

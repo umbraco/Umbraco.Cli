@@ -124,6 +124,68 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task GetArtifactAsync_GetsTheArtifactWithoutItsBlobUrl()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1", "fileName": "site.zip", "blobUrl": "https://blob/a-1", "fileSize": 11, "version": "1.4.0", "detectedDeploymentType": "ArtifactDeployment" }""");
+
+        ArtifactResponse artifact = await CreateClient().GetArtifactAsync(Credentials, "a-1", CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
+        Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/a-1"));
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
+        Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(artifact.FileName, Is.EqualTo("site.zip"));
+        Assert.That(artifact.FileSize, Is.EqualTo(11));
+        Assert.That(artifact.Version, Is.EqualTo("1.4.0"));
+        Assert.That(artifact.BlobUrl, Is.Null);
+    }
+
+    [TestCase("a b/c", "a%20b%2Fc")]
+    [TestCase("x?take=1", "x%3Ftake%3D1")]
+    public async Task GetArtifactAsync_EscapesTheArtifactId(string artifactId, string expectedSegment)
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a-1" }""");
+
+        await CreateClient().GetArtifactAsync(Credentials, artifactId, CancellationToken.None);
+
+        Uri uri = _handler.Requests.Single().Uri;
+        Assert.That(uri.AbsoluteUri, Is.EqualTo($"https://api.test/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/{expectedSegment}"));
+        Assert.That(uri.Query, Is.Empty);
+    }
+
+    [Test]
+    public void GetArtifactAsync_NotFound_NamesTheArtifactAndProjectAndPointsToTheList()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Not Found", "detail": "Artifact 'a-9' was not found." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetArtifactAsync(Credentials, "a-9", CancellationToken.None))!;
+
+        Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Error));
+        Assert.That(exception.Message, Is.EqualTo("No completed artifact a-9 was found in Umbraco Cloud project 00000000-0000-0000-0000-000000000001 (Artifact 'a-9' was not found)."));
+        Assert.That(exception.Hint, Is.EqualTo("Run 'umbraco cloud artifacts list' to see the IDs of the project's artifacts, and check the project ID (--project-id or UMBRACO_CLOUD_PROJECT_ID)."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task GetArtifactAsync_RetriesTransientFailures()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadGateway)
+            .Throw(new HttpRequestException("Connection reset"))
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a-1" }""");
+
+        ArtifactResponse artifact = await TimeAdvancer.RunAsync(
+            CreateClient().GetArtifactAsync(Credentials, "a-1", CancellationToken.None),
+            _timeProvider,
+            TimeSpan.FromSeconds(1));
+
+        Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(3));
+    }
+
+    [Test]
     public void CompleteArtifactUploadAsync_Conflict_SaysToUploadAgain()
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "The artifact upload 'a-1' can no longer be completed - the upload window closed." }""");
