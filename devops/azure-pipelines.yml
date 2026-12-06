@@ -41,7 +41,7 @@ variables:
     value: true
 
   # Access to NuGet feeds (MyGet_Prereleases_FeedUri, MyGet_Prereleases_ApiKey and Nuget_UmbracoCloud_ApiKey).
-  # Shared with this project and authorised for this pipeline.
+  # The Umbraco CLI project's own copy of Cloud Team's group: variable groups can't be shared between projects.
   - group: ArtifactFeeds
 
   # The tool's project, and its name in Dependency-Track
