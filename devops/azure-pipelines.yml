@@ -40,8 +40,9 @@ variables:
   - name: DOTNET_CLI_TELEMETRY_OPTOUT
     value: true
 
-  # Access to NuGet feeds (MyGet_Prereleases_FeedUri, MyGet_Prereleases_ApiKey and Nuget_UmbracoCloud_ApiKey).
-  # The Umbraco CLI project's own copy of Cloud Team's group: variable groups can't be shared between projects.
+  # Access to NuGet feeds (MyGet_Prereleases_FeedUri, MyGet_Prereleases_ApiKey, Nuget_UmbracoCloud_Url and
+  # Nuget_UmbracoCloud_ApiKey). The Umbraco CLI project's own copy of Cloud Team's group: variable groups can't be
+  # shared between projects. To be replaced by DXP team's shared NuGet and MyGet service connections.
   - group: ArtifactFeeds
 
   # The tool's project, and its name in Dependency-Track
@@ -217,9 +218,10 @@ stages:
                       artifact: nupkg
 
                     # Push
-                    - script: dotnet nuget push "$(Pipeline.Workspace)/nupkg/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
+                    - script: dotnet nuget push "$(Pipeline.Workspace)/nupkg/*.nupkg" --source "$NUGET_FEED_URI" --api-key "$NUGET_API_KEY" --skip-duplicate
                       displayName: Release to NuGet
                       env:
+                        NUGET_FEED_URI: $(Nuget_UmbracoCloud_Url)
                         # A secret in the ArtifactFeeds variable group, with a NuGet API key scoped to the Umbraco.* packages
                         NUGET_API_KEY: $(Nuget_UmbracoCloud_ApiKey)
 
