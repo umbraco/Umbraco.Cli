@@ -1,0 +1,51 @@
+parameters:
+  # The tool's project: the test projects aren't shipped, so they stay out of the SBOM and the licence policy
+  - name: ProjectFile
+    type: string
+
+stages:
+  - stage: Sbom
+    displayName: Generate SBOM
+    # Needs nothing from Build, so it runs alongside it. Prerelease waits for both, so a licence that
+    # isn't allowed stops the push to MyGet (and with it the release to nuget.org).
+    dependsOn: []
+    jobs:
+      - job: GenerateSbom
+        displayName: Generate SBOM
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 1
+
+          - task: UseDotNet@2
+            displayName: Use .NET SDK version from global.json
+            inputs:
+              useGlobalJson: true
+
+          # umbraco-sbom reads the restore output (obj/project.assets.json), not the build output
+          - script: dotnet restore ${{ parameters.ProjectFile }}
+            displayName: Restore
+
+          # Installed every run, so the centrally maintained licence overrides are current (as in umbraco/Umbraco.Build).
+          # Run from the temp directory, so the repository's nuget.config and global.json don't apply.
+          - script: dotnet tool install --global Umbraco.Internal.Sbom
+            displayName: Install umbraco-sbom
+            workingDirectory: $(Agent.TempDirectory)
+
+          # Exit code 10 means some licences are unknown but the SBOM was still written: a warning.
+          # Anything else, such as 50 for a licence that isn't allowed, fails the job.
+          - script: |
+              rc=0
+              umbraco-sbom "${{ parameters.ProjectFile }}" --output-file "$(Build.ArtifactStagingDirectory)/sbom/sbom.xml" || rc=$?
+              if [ "$rc" -eq 10 ]; then
+                echo "##vso[task.logissue type=warning]umbraco-sbom exited 10: some licences are unknown, the SBOM was still written."
+              elif [ "$rc" -ne 0 ]; then
+                echo "##vso[task.logissue type=error]umbraco-sbom failed with exit code $rc (50 is a licence that isn't allowed)."
+                exit "$rc"
+              fi
+            displayName: Generate SBOM and check licences
+
+          - publish: $(Build.ArtifactStagingDirectory)/sbom
+            displayName: Publish SBOM
+            artifact: SBOM

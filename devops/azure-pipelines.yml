@@ -43,7 +43,7 @@ variables:
   # Access to NuGet feeds (MyGet_Prereleases_FeedUri and MyGet_Prereleases_ApiKey)
   - group: ArtifactFeeds
 
-  # Dependency tracking
+  # The tool's project, and its name in Dependency-Track
   - name: ProjectName
     value: Umbraco.Cli
   - name: ProjectFile
@@ -139,10 +139,16 @@ stages:
             artifact: nupkg
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
+  # Stage: Software Bill of Materials, made and licence-checked on every build, alongside Build
+  - template: stages/generate-sbom.yaml
+    parameters:
+      ProjectFile: "${{ variables.ProjectFile }}"
+
   - stage: Prerelease
     displayName: Pre-release
     dependsOn:
       - Build
+      - Sbom
     jobs:
       # A pull request build is only pushed when someone approves it (an opt-in); other builds are pushed straight away
       - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
@@ -219,13 +225,11 @@ stages:
                         # A secret in the NuGet variable group, with a NuGet API key scoped to the Umbraco.Cli package
                         NUGET_API_KEY: $(Nuget_UmbracoCli_ApiKey)
 
-  # Stage: Track dependencies with Software Bill of Materials
+  # Stage: Upload the SBOM to Dependency-Track, only for release tags (so other builds don't need the variable group)
   - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/tags/release-') }}:
       - template: stages/track-dependencies.yaml
         parameters:
           ProjectName: "${{ variables.ProjectName }}"
-          ProjectFile: "${{ variables.ProjectFile }}"
           DependsOn:
             - Release
-          SbomConfigurationVariableGroupPrefix: "sbom-configuration"
-          EnvironmentName: "live" # use 'dev' for experimenting with the tool
+          VariableGroup: sbom-configuration-live # use sbom-configuration-dev for experimenting

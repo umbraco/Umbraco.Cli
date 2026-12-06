@@ -104,5 +104,6 @@ Releases are made by the maintainers. Versions are calculated by [Nerdbank.GitVe
 The build and release pipeline runs in Umbraco's Azure DevOps ([devops/azure-pipelines.yml](devops/azure-pipelines.yml)):
 
 - Pull requests are built and tested on Linux and Windows.
+- Every build, pull requests included, makes an SBOM of the tool with `umbraco-sbom` and checks its dependencies' licences ([ADR 0018](docs/adr/0018-the-sbom-is-made-on-every-build-and-uploaded-on-release.md)). A licence that isn't allowed stops the push to MyGet and NuGet. To check before you push: `dotnet tool install --global Umbraco.Internal.Sbom`, then `umbraco-sbom src/Umbraco.Cli/Umbraco.Cli.csproj`.
 - Every build of `develop`, `release/*` and `main` (and their `v*/` variants) is pushed to the Umbraco pre-releases feed on MyGet.
-- Publishing a GitHub release creates its `release-<version>` tag. The pipeline checks that the tag matches the version, and after an approval pushes the package to NuGet and uploads the SBOM to Dependency-Track.
+- Publishing a GitHub release creates its `release-<version>` tag. The pipeline checks that the tag matches the version, and after an approval pushes the package to NuGet and uploads the SBOM to Dependency-Track, as project `Umbraco.Cli v<major>`. A failed upload fails the run: rerun the Track dependencies stage once it's fixed.

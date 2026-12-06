@@ -1,85 +1,59 @@
 parameters:
+  # The Dependency-Track project is "<ProjectName> v<major>", one per major, as in umbraco/Umbraco.Build
   - name: ProjectName
-    type: string
-  - name: ProjectFile
     type: string
   - name: DependsOn
     type: object
     default: []
-  - name: SbomConfigurationVariableGroupPrefix
+  # Holds SBOM_API_URL (the BOM upload URL, ending in /api/v1/bom) and SBOM_API_KEY. Created in this
+  # project by Terraform in Umbraco.Cloud.Stamp (infrastructure/global/main/sbom.tf), open to all its pipelines.
+  - name: VariableGroup
     type: string
-  - name: EnvironmentName
-    type: string
-    default: live
 
 stages:
   - stage: TrackDependencies
-    displayName: 🔗 Track Dependencies
+    displayName: Track dependencies
     dependsOn: ${{ parameters.DependsOn }}
-    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
     variables:
-      - group: "${{ parameters.SbomConfigurationVariableGroupPrefix }}-${{ parameters.EnvironmentName }}"
-
+      - group: ${{ parameters.VariableGroup }}
     jobs:
-      - job: GenerateSbom
+      - job: UploadSbom
+        displayName: Upload SBOM to Dependency-Track
         pool:
-          vmImage: 'ubuntu-latest'
-        displayName: Generate SBOM
-        continueOnError: true
-
+          vmImage: ubuntu-latest
         steps:
-          - task: UseDotNet@2
-            displayName: 'Install version .NET from global.json'
-            inputs:
-              useGlobalJson: true
+          - checkout: none
 
-          - script: dotnet tool install -g CycloneDX --ignore-failed-sources
-            displayName: 'Install CycloneDX .NET Tool'
+          # The SBOM from the Sbom stage of this run, so the released package and its SBOM come from the same commit
+          - download: current
+            displayName: Download SBOM
+            artifact: SBOM
 
-          # The SBOM of the tool's project: the test projects aren't shipped
-          - script: dotnet restore ${{ parameters.ProjectFile }}
-            displayName: Restore
+          # Uploaded as project "<ProjectName> v<major>", version the release, flagged as that project's latest.
+          # The Build stage has checked that the tag matches the package version. Any failure fails the job, so
+          # a release whose SBOM isn't tracked is visible: rerun this stage once the cause is fixed.
+          - script: |
+              set -eu
+              # An undefined variable is passed on as the literal text $(NAME)
+              case "$DT_URL" in ''|\$\(*) echo "##vso[task.logissue type=error]SBOM_API_URL isn't set: is the ${{ parameters.VariableGroup }} variable group in this project? It's created by Terraform in Umbraco.Cloud.Stamp."; exit 1 ;; esac
+              case "$DT_API_KEY" in ''|\$\(*) echo "##vso[task.logissue type=error]SBOM_API_KEY isn't set: is the ${{ parameters.VariableGroup }} variable group in this project? It's created by Terraform in Umbraco.Cloud.Stamp."; exit 1 ;; esac
 
-          - script: dotnet CycloneDX ${{ parameters.ProjectFile }} --enable-github-licenses --disable-package-restore --github-bearer-token $(GITHUB_TOKEN) --spec-version 1.5
-            displayName: 'Generate NuGet SBOM'
+              version="${BUILD_SOURCEBRANCH#refs/tags/release-}"
+              project="${{ parameters.ProjectName }} v${version%%.*}"
+              echo "Uploading the SBOM to Dependency-Track: project=$project version=$version"
 
-          - publish: bom.xml
-            artifact: SBOM-NUGET
-            displayName: 'Publish NuGet SBOM Artifact'
-
-          - task: Bash@3
-            displayName: 'Upload SBOM to Dependency-Track'
-            inputs:
-              targetType: 'inline'
-              script: |
-                for sbom in ./*.xml; do
-                  echo "→ Uploading $sbom as project: ${{ parameters.ProjectName }}"
-
-                  # Base64 encode and save in a file
-                  b64file=$(mktemp)
-                  base64 -w0 "$sbom" > "$b64file"
-
-                  # Create payload with jq using --rawfile to avoid too long arguments
-                  payloadfile=$(mktemp)
-                  jq -n --rawfile bom "$b64file" \
-                  --arg projectName "${{ parameters.ProjectName }}" \
-                  --arg projectVersion "main" \
-                  '{
-                      projectName: $projectName,
-                      projectVersion: $projectVersion,
-                      autoCreate: true,
-                      bom: $bom
-                    }' > "$payloadfile"
-
-                  # delete the temp file
-                  rm "$b64file"
-
-                  curl -X PUT "$(SBOM_API_URL)" \
-                    -H "X-Api-Key: $(SBOM_API_KEY)" \
-                    -H "Content-Type: application/json" \
-                    -d @"$payloadfile"
-
-                  rm "$payloadfile"
-
-                  echo "✔ uploaded $(basename "$sbom")"
-                done
+              curl --fail-with-body --retry 3 --retry-delay 5 --retry-all-errors \
+                -w "\nHTTP %{http_code}\n" \
+                -X POST "$DT_URL" \
+                -H "X-Api-Key: $DT_API_KEY" \
+                -H "accept: application/json" \
+                -F "autoCreate=true" \
+                -F "projectName=$project" \
+                -F "projectVersion=$version" \
+                -F "isLatest=true" \
+                -F "bom=@$(Pipeline.Workspace)/SBOM/sbom.xml"
+            displayName: Upload SBOM to Dependency-Track
+            env:
+              DT_URL: $(SBOM_API_URL)
+              # A secret, so it's only available to the script through env
+              DT_API_KEY: $(SBOM_API_KEY)
