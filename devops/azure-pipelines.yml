@@ -40,7 +40,8 @@ variables:
   - name: DOTNET_CLI_TELEMETRY_OPTOUT
     value: true
 
-  # Access to NuGet feeds (MyGet_Prereleases_FeedUri and MyGet_Prereleases_ApiKey)
+  # Access to NuGet feeds (MyGet_Prereleases_FeedUri, MyGet_Prereleases_ApiKey and Nuget_UmbracoCloud_ApiKey).
+  # Shared with this project and authorised for this pipeline.
   - group: ArtifactFeeds
 
   # The tool's project, and its name in Dependency-Track
@@ -194,14 +195,11 @@ stages:
                     MYGET_FEED_URI: $(MyGet_Prereleases_FeedUri)
                     MYGET_API_KEY: $(MyGet_Prereleases_ApiKey)
 
-  # Stage: Release to nuget.org, only for release tags (so other builds don't need the NuGet variable group or environment)
+  # Stage: Release to nuget.org, only for release tags (so other builds don't need the NuGet - Release environment)
   - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/tags/release-') }}:
       - stage: Release
         dependsOn: Prerelease
         condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
-        variables:
-          # Access to nuget.org (Nuget_UmbracoCli_ApiKey), only loaded by this stage
-          - group: NuGet
         jobs:
           - deployment:
             displayName: Push to release NuGet feed
@@ -222,8 +220,8 @@ stages:
                     - script: dotnet nuget push "$(Pipeline.Workspace)/nupkg/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY" --skip-duplicate
                       displayName: Release to NuGet
                       env:
-                        # A secret in the NuGet variable group, with a NuGet API key scoped to the Umbraco.Cli package
-                        NUGET_API_KEY: $(Nuget_UmbracoCli_ApiKey)
+                        # A secret in the ArtifactFeeds variable group, with a NuGet API key scoped to the Umbraco.* packages
+                        NUGET_API_KEY: $(Nuget_UmbracoCloud_ApiKey)
 
   # Stage: Upload the SBOM to Dependency-Track, only for release tags (so other builds don't need the variable group)
   - ${{ if startsWith(variables['Build.SourceBranch'], 'refs/tags/release-') }}:
