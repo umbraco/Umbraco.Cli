@@ -24,12 +24,16 @@ stages:
               useGlobalJson: true
 
           # umbraco-sbom reads the restore output (obj/project.assets.json), not the build output
-          - script: dotnet restore ${{ parameters.ProjectFile }}
+          - script: dotnet restore "${{ parameters.ProjectFile }}"
             displayName: Restore
 
-          # Installed every run, so the centrally maintained licence overrides are current (as in umbraco/Umbraco.Build).
-          # Run from the temp directory, so the repository's nuget.config and global.json don't apply.
-          - script: dotnet tool install --global Umbraco.Internal.Sbom
+          # Installed every run, so the centrally maintained licence overrides are current (as in Umbraco's shared build
+          # templates). Run from the temp directory, so the repository's nuget.config and global.json don't apply. The
+          # installed version is logged, so a build that suddenly fails can be traced to a new release of the tool.
+          - script: |
+              set -eu
+              dotnet tool install --global Umbraco.Internal.Sbom
+              dotnet tool list --global
             displayName: Install umbraco-sbom
             workingDirectory: $(Agent.TempDirectory)
 
