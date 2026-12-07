@@ -124,6 +124,81 @@ public class CloudApiClientTests
     }
 
     [Test]
+    public async Task GetArtifactAsync_GetsTheArtifactWithoutItsBlobUrl()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a1a1a1a1-0000-0000-0000-000000000001", "fileName": "site.zip", "blobUrl": "https://blob/a-1", "fileSize": 11, "version": "1.4.0", "detectedDeploymentType": "ArtifactDeployment" }""");
+
+        ArtifactResponse artifact = await CreateClient().GetArtifactAsync(Credentials, "a1a1a1a1-0000-0000-0000-000000000001", CancellationToken.None);
+
+        RecordedRequest request = _handler.Requests.Single();
+        Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
+        Assert.That(request.Uri.ToString(), Is.EqualTo("https://api.test/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/a1a1a1a1-0000-0000-0000-000000000001"));
+        Assert.That(request.Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("secret-key"));
+        Assert.That(artifact.ArtifactId, Is.EqualTo("a1a1a1a1-0000-0000-0000-000000000001"));
+        Assert.That(artifact.FileName, Is.EqualTo("site.zip"));
+        Assert.That(artifact.FileSize, Is.EqualTo(11));
+        Assert.That(artifact.Version, Is.EqualTo("1.4.0"));
+        Assert.That(artifact.BlobUrl, Is.Null);
+    }
+
+    [Test]
+    public async Task GetArtifactAsync_TrimsTheArtifactId()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a1a1a1a1-0000-0000-0000-000000000001" }""");
+
+        await CreateClient().GetArtifactAsync(Credentials, " a1a1a1a1-0000-0000-0000-000000000001 ", CancellationToken.None);
+
+        Assert.That(_handler.Requests.Single().Uri.AbsolutePath, Is.EqualTo("/v2/projects/00000000-0000-0000-0000-000000000001/deployments/artifacts/a1a1a1a1-0000-0000-0000-000000000001"));
+    }
+
+    // An empty value, '.' or '..' would otherwise be dropped from the URL and reach the list of artifacts or deployments
+    [TestCase("")]
+    [TestCase("   ")]
+    [TestCase(".")]
+    [TestCase("..")]
+    [TestCase("a b/c")]
+    [TestCase("x?take=1")]
+    public void GetArtifactAsync_InvalidArtifactId_IsAUsageErrorWithoutARequest(string artifactId)
+    {
+        UsageException exception = Assert.ThrowsAsync<UsageException>(() => CreateClient().GetArtifactAsync(Credentials, artifactId, CancellationToken.None))!;
+
+        Assert.That(exception.Message, Is.EqualTo($"'{artifactId}' isn't a valid artifact ID: Umbraco Cloud IDs are GUIDs."));
+        Assert.That(exception.Hint, Is.EqualTo("Run 'umbraco cloud artifacts list' to see the IDs of the project's artifacts."));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public void GetArtifactAsync_NotFound_NamesTheArtifactAndProjectAndPointsToTheList()
+    {
+        _handler.Respond(HttpStatusCode.NotFound, """{ "title": "Not Found", "detail": "Artifact 'a1a1a1a1-0000-0000-0000-000000000009' was not found." }""");
+
+        CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().GetArtifactAsync(Credentials, "a1a1a1a1-0000-0000-0000-000000000009", CancellationToken.None))!;
+
+        Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+        Assert.That(exception.ExitCode, Is.EqualTo(ExitCodes.Error));
+        Assert.That(exception.Message, Is.EqualTo("No completed artifact a1a1a1a1-0000-0000-0000-000000000009 was found in Umbraco Cloud project 00000000-0000-0000-0000-000000000001 (Artifact 'a1a1a1a1-0000-0000-0000-000000000009' was not found)."));
+        Assert.That(exception.Hint, Is.EqualTo("Run 'umbraco cloud artifacts list' to see the IDs of the project's artifacts. Check the project ID (--project-id or UMBRACO_CLOUD_PROJECT_ID)."));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task GetArtifactAsync_RetriesTransientFailures()
+    {
+        _handler
+            .Respond(HttpStatusCode.BadGateway)
+            .Throw(new HttpRequestException("Connection reset"))
+            .Respond(HttpStatusCode.OK, """{ "artifactId": "a1a1a1a1-0000-0000-0000-000000000001" }""");
+
+        ArtifactResponse artifact = await TimeAdvancer.RunAsync(
+            CreateClient().GetArtifactAsync(Credentials, "a1a1a1a1-0000-0000-0000-000000000001", CancellationToken.None),
+            _timeProvider,
+            TimeSpan.FromSeconds(1));
+
+        Assert.That(artifact.ArtifactId, Is.EqualTo("a1a1a1a1-0000-0000-0000-000000000001"));
+        Assert.That(_handler.Requests, Has.Count.EqualTo(3));
+    }
+
+    [Test]
     public void CompleteArtifactUploadAsync_Conflict_SaysToUploadAgain()
     {
         _handler.Respond(HttpStatusCode.Conflict, """{ "title": "Could not complete artifact upload", "detail": "The artifact upload 'a-1' can no longer be completed - the upload window closed." }""");

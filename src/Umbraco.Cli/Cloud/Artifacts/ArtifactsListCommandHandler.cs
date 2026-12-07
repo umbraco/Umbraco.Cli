@@ -46,20 +46,10 @@ internal sealed class ArtifactsListCommandHandler
                     artifact.ArtifactId,
                     CloudText.FormatUtc(artifact.CreatedUtc),
                     ByteSize.Format(artifact.FileSize),
-                    FormatType(artifact.DetectedDeploymentType),
+                    ArtifactText.FormatType(artifact.DetectedDeploymentType),
                     TextTable.Cell(artifact.Version),
                     TextTable.Cell(artifact.Description),
                 }))
             + Paging.Describe(paging, page.Artifacts.Count, page.TotalItems, "artifact", "artifacts");
     }
-
-    /// <summary>
-    /// Shows the detected deployment type with the values of <c>--type</c>.
-    /// </summary>
-    private static string FormatType(string? detectedDeploymentType) => detectedDeploymentType switch
-    {
-        DeploymentTypes.Artifact => "artifact",
-        DeploymentTypes.Git => "git",
-        _ => TextTable.Cell(detectedDeploymentType),
-    };
 }

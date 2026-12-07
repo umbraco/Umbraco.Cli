@@ -5,10 +5,35 @@ using Umbraco.Cli.Infrastructure.Output;
 namespace Umbraco.Cli.Cloud.Artifacts;
 
 /// <summary>
-/// Describes an uploaded Artifact in text output, used by <c>artifacts create</c>.
+/// Describes an uploaded Artifact in text output, shared by <c>artifacts create</c>, <c>artifacts list</c> and <c>artifacts show</c>.
 /// </summary>
 internal static partial class ArtifactText
 {
+    /// <summary>
+    /// Gets the details of an Artifact, one label and value per line, for <c>artifacts show</c>. The labels match the columns of <c>artifacts list</c>,
+    /// and the values are formatted the same way (stored text on one line without control characters, and <c>-</c> when missing).
+    /// </summary>
+    public static string Details(ArtifactResponse artifact) => TextTable.FormatDetails(
+    [
+        ("ID", TextTable.Cell(artifact.ArtifactId)),
+        ("Created (UTC)", CloudText.FormatUtc(artifact.CreatedUtc)),
+        ("File name", TextTable.Cell(artifact.FileName)),
+        ("Size", ByteSize.Format(artifact.FileSize)),
+        ("Type", FormatType(artifact.DetectedDeploymentType)),
+        ("Version", TextTable.Cell(artifact.Version)),
+        ("Description", TextTable.Cell(artifact.Description)),
+    ]);
+
+    /// <summary>
+    /// Shows the detected deployment type with the values of <c>--type</c>.
+    /// </summary>
+    public static string FormatType(string? detectedDeploymentType) => detectedDeploymentType switch
+    {
+        DeploymentTypes.Artifact => "artifact",
+        DeploymentTypes.Git => "git",
+        _ => TextTable.Cell(detectedDeploymentType),
+    };
+
     /// <summary>
     /// Gets <c>Artifact {id} uploaded (size, version {version}): "{description}".</c>, leaving out the size when <paramref name="includeSize" /> isn't set,
     /// and the version and description when Umbraco Cloud stored none (or only whitespace), as the text shows what was stored, not what was passed.

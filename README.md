@@ -7,7 +7,7 @@ umbraco new
 umbraco cloud configuration connect|pull
 umbraco cloud environments list
 umbraco cloud deployments list|status|create|swap|reject
-umbraco cloud artifacts list|create
+umbraco cloud artifacts list|show|create
 umbraco deploy init
 umbraco deploy schema deploy|show
 ```
@@ -132,6 +132,7 @@ umbraco cloud deployments status --wait
 
 - `deployments list` lists the deployments started through the CI/CD API, newest first (to the environment of `--environment`, when given), with the artifact each one deployed.
 - `artifacts list` lists the uploaded artifacts, for example to find an earlier upload to deploy again with `--artifact-id`. Their blob URLs are left out. Both listings show 20 at a time, which is also the most `--take` allows; `--skip` pages further, and the text output says which `--skip` shows the next page.
+- `artifacts show --artifact-id <id>` shows the details of one uploaded artifact: when it was uploaded, its file name, size, deployment type, version and description. Its blob URL is left out. An unknown ID, or an artifact whose upload wasn't completed, is an error.
 - `deployments status` shows the latest deployment (to the environment of `--environment`, when given), including one in progress or awaiting a swap, unless you pass `--deployment-id`.
 - When a command fails because of its `--environment` alias (here and in `configuration pull`), the error names the aliases the project has, or, when `deployments create` targets an environment it can't deploy to, the ones it can. The environments are only looked up after a failure, so a command that works makes no extra request.
 - For a project with Git deployments, `deployments list` (in a `Changes` column), `deployments status` and `deployments create` say whether a completed deployment changed the environment, for example when it deployed a commit that was already there. Umbraco Cloud only reports this for Git deployments, so it isn't shown for artifact deployments. With `-o json`, it's `cloudRepositoryUpdated`.

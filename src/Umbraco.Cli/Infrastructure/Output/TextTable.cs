@@ -27,6 +27,22 @@ internal static class TextTable
     }
 
     /// <summary>
+    /// Formats the details of one thing, one line per label and value (ending with a line break), with the values aligned after the longest label.
+    /// </summary>
+    public static string FormatDetails(IReadOnlyList<(string Label, string Value)> rows)
+    {
+        int width = rows.Max(row => row.Label.Length);
+
+        var text = new StringBuilder();
+        foreach ((string label, string value) in rows)
+        {
+            text.Append(label.PadRight(width)).Append("  ").AppendLine(value);
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
     /// Gets a value as a single-line cell: whitespace (including line breaks) is collapsed, other control characters are dropped, and a missing value is <see cref="Empty" />.
     /// </summary>
     /// <remarks>
