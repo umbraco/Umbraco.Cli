@@ -204,9 +204,13 @@ internal sealed class CloudApiClient : ICloudApiClient
 
     public async Task<ArtifactResponse> GetArtifactAsync(CloudCredentials credentials, string artifactId, CancellationToken cancellationToken)
     {
+        // Umbraco Cloud mints Artifact IDs as GUIDs, and the endpoint only accepts one. Parsing it also keeps an empty value, '.' or '..' out of the URL,
+        // where they'd reach the list of artifacts or deployments
+        Guid id = ParseId(artifactId, "artifact ID", ArtifactIdHint);
+
         // Safe to retry: getting an Artifact changes nothing. The API answers 404 alike for an unknown project, an unknown Artifact and an uncompleted upload
         ProjectDeploymentArtifactModel artifact = await SendIdempotentAsync(
-            () => Project(credentials).Deployments.Artifacts[artifactId].ToGetRequestInformation(),
+            () => Project(credentials).Deployments.Artifacts[id.ToString()].ToGetRequestInformation(),
             credentials,
             ProjectDeploymentArtifactModel.CreateFromDiscriminatorValue,
             "getting the artifact",
@@ -214,8 +218,8 @@ internal sealed class CloudApiClient : ICloudApiClient
             (statusCode, problem, _) => statusCode == HttpStatusCode.NotFound
                 ? new CloudApiException(
                     statusCode,
-                    $"No completed artifact {artifactId} was found in Umbraco Cloud project {credentials.ProjectId}{FormatProblem(problem)}.",
-                    $"Run 'umbraco cloud artifacts list' to see the IDs of the project's artifacts, and check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable}).")
+                    $"No completed artifact {id} was found in Umbraco Cloud project {credentials.ProjectId}{FormatProblem(problem)}.",
+                    $"{ArtifactIdHint} Check the project ID (--project-id or {CloudCredentialsResolver.ProjectIdVariable}).")
                 : null,
             cancellationToken);
 
@@ -435,6 +439,8 @@ internal sealed class CloudApiClient : ICloudApiClient
         DeploymentResponseV2 deployment = await ReadAsync(response, DeploymentResponseV2.CreateFromDiscriminatorValue, cancellationToken);
         return CloudApiMapping.ToDeployment(deployment);
     }
+
+    private const string ArtifactIdHint = "Run 'umbraco cloud artifacts list' to see the IDs of the project's artifacts.";
 
     private static Guid ParseId(string value, string name, string hint)
         => Guid.TryParse(value, out Guid id) ? id : throw new UsageException($"'{value}' isn't a valid {name}: Umbraco Cloud IDs are GUIDs.", hint);
