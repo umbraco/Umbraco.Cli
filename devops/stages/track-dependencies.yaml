@@ -1,12 +1,13 @@
 parameters:
-  # The Dependency-Track project is "<ProjectName> v<major>", one per major, as in umbraco/Umbraco.Build
+  # The Dependency-Track project is "<ProjectName> v<major>", one per major, as in Umbraco's shared build templates
   - name: ProjectName
     type: string
   - name: DependsOn
     type: object
     default: []
-  # Holds SBOM_API_URL (the BOM upload URL, ending in /api/v1/bom) and SBOM_API_KEY. Created in this
-  # project by Terraform in Umbraco.Cloud.Stamp (infrastructure/global/main/sbom.tf), open to all its pipelines.
+  # Holds SBOM_API_URL (the BOM upload URL, ending in /api/v1/bom) and SBOM_API_KEY. Created in this project by
+  # Umbraco's infrastructure configuration, open to all its pipelines. The stage is only part of release-* runs, and
+  # Azure DevOps doesn't start a run whose variable group is missing: without the group, nothing is released.
   - name: VariableGroup
     type: string
 
@@ -35,8 +36,8 @@ stages:
           - script: |
               set -eu
               # An undefined variable is passed on as the literal text $(NAME)
-              case "$DT_URL" in ''|\$\(*) echo "##vso[task.logissue type=error]SBOM_API_URL isn't set: is the ${{ parameters.VariableGroup }} variable group in this project? It's created by Terraform in Umbraco.Cloud.Stamp."; exit 1 ;; esac
-              case "$DT_API_KEY" in ''|\$\(*) echo "##vso[task.logissue type=error]SBOM_API_KEY isn't set: is the ${{ parameters.VariableGroup }} variable group in this project? It's created by Terraform in Umbraco.Cloud.Stamp."; exit 1 ;; esac
+              case "$DT_URL" in ''|\$\(*) echo "##vso[task.logissue type=error]SBOM_API_URL isn't set: is the ${{ parameters.VariableGroup }} variable group in this project?"; exit 1 ;; esac
+              case "$DT_API_KEY" in ''|\$\(*) echo "##vso[task.logissue type=error]SBOM_API_KEY isn't set: is the ${{ parameters.VariableGroup }} variable group in this project?"; exit 1 ;; esac
 
               version="${BUILD_SOURCEBRANCH#refs/tags/release-}"
               project="${{ parameters.ProjectName }} v${version%%.*}"
