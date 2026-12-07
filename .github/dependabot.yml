@@ -1,0 +1,34 @@
+# Dependabot version updates: a weekly PR for each outdated NuGet package.
+# Security alerts and security updates are repository settings, not part of this file.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    # Covers Directory.Packages.props, tests/Directory.Packages.props and dotnet-tools.json
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    # Only the dependencies label (release.yml groups it in the release notes), not Dependabot's own .NET label
+    labels:
+      - dependencies
+    groups:
+      # The Kiota packages are released together, at the same version
+      kiota:
+        patterns:
+          - Microsoft.Kiota.*
+      microsoft-extensions:
+        patterns:
+          - Microsoft.Extensions.*
+        exclude-patterns:
+          - Microsoft.Extensions.TimeProvider.Testing
+    ignore:
+      # Updating the Kiota generator means regenerating the API client (see CONTRIBUTING.md and ADR 0011)
+      - dependency-name: microsoft.openapi.kiota
+      # Test packages are updated by hand, aligned with Umbraco CMS (see tests/Directory.Packages.props).
+      # An unattended update could also bring in a licence change, as FluentAssertions 8 did.
+      - dependency-name: Microsoft.Extensions.TimeProvider.Testing
+      - dependency-name: Microsoft.Testing.Extensions.TrxReport
+      - dependency-name: Moq
+      - dependency-name: NUnit
+      - dependency-name: NUnit3TestAdapter
