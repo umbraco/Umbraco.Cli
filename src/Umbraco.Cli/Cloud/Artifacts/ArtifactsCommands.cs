@@ -33,19 +33,18 @@ internal static class ArtifactsCommands
 
     private static Command CreateShowCommand(Func<IServiceProvider> services)
     {
-        Option<string> projectId = CloudCommands.CreateProjectIdOption(fromPath: false);
-        Option<string> config = CloudCommands.CreateConfigOption(fromPath: false);
+        Option<string> projectId = CloudCommands.CreateProjectIdOption();
         var artifactId = new Option<string>("--artifact-id")
         {
             Description = "The ID of the artifact, as shown by artifacts list or when it was uploaded.",
             Required = true,
         };
 
-        var command = new Command("show", "Show the details of an artifact uploaded to the Umbraco Cloud project.") { artifactId, projectId, config };
+        var command = new Command("show", "Show the details of an artifact uploaded to the Umbraco Cloud project.") { artifactId, projectId };
 
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<ArtifactsShowCommandHandler>()
-            .HandleAsync(new ArtifactsShowCommandSettings(parseResult.GetValue(projectId), parseResult.GetValue(config), parseResult.GetRequiredValue(artifactId)), cancellationToken));
+            .HandleAsync(new ArtifactsShowCommandSettings(parseResult.GetValue(projectId), parseResult.GetRequiredValue(artifactId)), cancellationToken));
 
         return command;
     }

@@ -22,7 +22,7 @@ internal sealed class ArtifactsShowCommandHandler
 
     public async Task<int> HandleAsync(ArtifactsShowCommandSettings settings, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         ArtifactResponse artifact = await _cloudApiClient.GetArtifactAsync(credentials, settings.ArtifactId, cancellationToken);
 
         _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, ArtifactText.Details);
