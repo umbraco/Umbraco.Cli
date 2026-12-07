@@ -53,36 +53,122 @@ internal sealed class CloudCredentialsResolverTests
     }
 
     [Test]
-    public void Resolve_PathGiven_WinsOverTheRepositoryId()
+    public void Resolve_FixedIdWithoutStoredFile_IsNotConnected()
     {
         Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
-        string publish = Directory.CreateDirectory(Path.Combine(_root, "publish")).FullName;
-        File.WriteAllText(Path.Combine(publish, UmbracoCloudJsonProjectId.FileName), $$"""{ "Deploy": { "Project": { "Id": "{{IdB}}" } } }""");
+
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Web.csproj isn't connected to Umbraco Cloud on this machine."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
+    }
+
+    [Test]
+    public void Resolve_FixedIdWithoutStoredFileButApiKeyVariable_IsNotConnected()
+    {
+        Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
+        _environment.Variables[CloudCredentialsResolver.ApiKeyVariable] = "variable-key";
+
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Web.csproj isn't connected to Umbraco Cloud on this machine."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
+    }
+
+    [Test]
+    public void Resolve_UmbracoCloudJsonOnly_IsNotUsed()
+    {
+        File.WriteAllText(Path.Combine(_root, UmbracoCloudJsonProjectId.FileName), $$"""{ "Deploy": { "Project": { "Id": "{{IdA}}" } } }""");
+        Store(IdA, "key-a");
+
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
+
+        Assert.That(exception.Message, Is.EqualTo("No connected Umbraco Cloud project was found."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
+    }
+
+    [Test]
+    public void Resolve_SeveralCloudProjects_ThrowsTheLocatorsError()
+    {
+        Csproj("a/A.csproj", $"umbraco-cloud-{IdA}");
+        Csproj("b/B.csproj", $"umbraco-cloud-{IdB}");
         Store(IdA, "key-a");
         Store(IdB, "key-b");
 
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(null, _environment, uploadDirectory: publish);
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
+
+        Assert.That(exception.Message, Does.Contain("Several Umbraco Cloud projects").And.Not.Contain("No connected"));
+    }
+
+    [Test]
+    public void Resolve_ProjectFile_UsesItsOwnConnection()
+    {
+        Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
+        Store(IdA, "key-a");
+        string other = Csproj("other/Other.csproj", $"umbraco-cloud-{IdB}");
+        Store(IdB, "key-b");
+
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(null, _environment, other);
 
         Assert.That(credentials, Is.EqualTo(new CloudCredentials(IdB, "key-b")));
     }
 
     [Test]
-    public void Resolve_SeveralWebProjects_FallsBackToUmbracoCloudJson()
+    public void Resolve_ProjectFileNotConnected_IsNotConnected()
     {
-        Csproj("a/A.csproj", $"umbraco-cloud-{IdA}");
-        Csproj("b/B.csproj", $"umbraco-cloud-{IdB}");
-        File.WriteAllText(Path.Combine(_root, UmbracoCloudJsonProjectId.FileName), $$"""{ "Deploy": { "Project": { "Id": "{{IdB}}" } } }""");
+        Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
+        Store(IdA, "key-a");
+        string other = Csproj("other/Other.csproj", "some-other-id");
+
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment, other))!;
+
+        Assert.That(exception.Message, Is.EqualTo($"{Path.Combine("other", "Other.csproj")} isn't connected to Umbraco Cloud on this machine."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
+    }
+
+    [Test]
+    public void Resolve_SearchDirectory_UsesItsConnectedProject()
+    {
+        Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
+        Store(IdA, "key-a");
+        string other = Path.Combine(_root, "other");
+        Directory.CreateDirectory(Path.Combine(other, ".git"));
+        Csproj("other/src/Other/Other.csproj", $"umbraco-cloud-{IdB}");
         Store(IdB, "key-b");
 
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(null, _environment);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(null, _environment, searchDirectory: other);
 
         Assert.That(credentials, Is.EqualTo(new CloudCredentials(IdB, "key-b")));
+    }
+
+    [Test]
+    public void Resolve_ProjectWithoutFixedIdInCurrentDirectory_IsNotConnected()
+    {
+        Csproj("Site.csproj", "some-other-id");
+
+        UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Site.csproj isn't connected to Umbraco Cloud on this machine."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
+    }
+
+    [Test]
+    public void Resolve_ProjectIdVariable_WinsOverTheProjectFile()
+    {
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = IdA;
+        Store(IdA, "key-a");
+        string other = Csproj("other/Other.csproj", $"umbraco-cloud-{IdB}");
+        Store(IdB, "key-b");
+
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(null, _environment, other);
+
+        Assert.That(credentials, Is.EqualTo(new CloudCredentials(IdA, "key-a")));
     }
 
     [Test]
     public void Resolve_NoStoredKey_HintNamesConfigurationConnect()
     {
-        Csproj("Web.csproj", $"umbraco-cloud-{IdA}");
+        _environment.Variables[CloudCredentialsResolver.ProjectIdVariable] = IdA;
 
         UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
 
@@ -95,7 +181,8 @@ internal sealed class CloudCredentialsResolverTests
     {
         UsageException exception = Assert.Throws<UsageException>(() => CloudCredentialsResolver.Resolve(null, _environment))!;
 
-        Assert.That(exception.Hint, Does.StartWith("Run 'umbraco cloud configuration connect'"));
+        Assert.That(exception.Message, Is.EqualTo("No connected Umbraco Cloud project was found."));
+        Assert.That(exception.Hint, Is.EqualTo(CloudCredentialsResolver.ConnectHint));
     }
 
     [Test]
@@ -109,10 +196,11 @@ internal sealed class CloudCredentialsResolverTests
     private void Store(string projectId, string apiKey)
         => new CloudCredentialsStore(_environment.DataDirectory).Write(new CloudCredentialsFile { ProjectId = projectId, ApiKey = apiKey });
 
-    private void Csproj(string relativePath, string userSecretsId)
+    private string Csproj(string relativePath, string userSecretsId)
     {
         string path = Path.GetFullPath(Path.Combine(_root, relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><UserSecretsId>{userSecretsId}</UserSecretsId></PropertyGroup></Project>");
+        return path;
     }
 }

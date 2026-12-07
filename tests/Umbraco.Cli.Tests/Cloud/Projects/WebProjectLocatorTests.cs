@@ -26,6 +26,36 @@ internal sealed class WebProjectLocatorTests
     public void TearDown() => Directory.Delete(_temp, recursive: true);
 
     [Test]
+    public void FindDotUmbraco_AtTheRepositoryRoot_IsFoundFromAProjectBelowIt()
+    {
+        string dotUmbraco = Path.Combine(_root, ".umbraco");
+        File.WriteAllText(dotUmbraco, DotUmbracoText("src/Web", "Web.csproj"));
+        string project = Directory.CreateDirectory(Path.Combine(_root, "src", "Web")).FullName;
+
+        Assert.That(WebProjectLocator.FindDotUmbraco(project), Is.EqualTo(dotUmbraco));
+    }
+
+    [Test]
+    public void FindDotUmbraco_AboveTheRepositoryRoot_IsNotFound()
+    {
+        File.WriteAllText(Path.Combine(_temp, ".umbraco"), DotUmbracoText("repository", "Web.csproj"));
+        string project = Directory.CreateDirectory(Path.Combine(_root, "src", "Web")).FullName;
+
+        Assert.That(WebProjectLocator.FindDotUmbraco(project), Is.Null);
+    }
+
+    [Test]
+    public void FindDotUmbraco_OutsideARepository_OnlyChecksTheDirectory()
+    {
+        string outside = Directory.CreateDirectory(Path.Combine(_temp, "plain")).FullName;
+        string project = Directory.CreateDirectory(Path.Combine(outside, "src")).FullName;
+        File.WriteAllText(Path.Combine(outside, ".umbraco"), DotUmbracoText("src", "Web.csproj"));
+
+        Assert.That(WebProjectLocator.FindDotUmbraco(project), Is.Null);
+        Assert.That(WebProjectLocator.FindDotUmbraco(outside), Is.EqualTo(Path.Combine(outside, ".umbraco")));
+    }
+
+    [Test]
     public void FindProject_DotUmbraco_ReturnsItsCsproj()
     {
         string csproj = Csproj("src/Web/Web.csproj", null);

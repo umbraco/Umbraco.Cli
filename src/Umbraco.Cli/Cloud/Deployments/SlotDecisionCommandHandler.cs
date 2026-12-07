@@ -40,7 +40,7 @@ internal sealed class SlotDecisionCommandHandler
 
     public async Task<int> HandleAsync(SlotDecisionCommandSettings settings, SlotDecision decision, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         string? guard = settings.DeploymentId;
 
         // Swapping changes production, so without --deployment-id it says what goes live and sends that deployment as the guard:

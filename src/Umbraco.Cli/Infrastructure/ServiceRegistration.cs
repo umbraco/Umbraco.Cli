@@ -65,6 +65,7 @@ internal static class ServiceRegistration
         // Artifacts are uploaded straight to storage, to the URL the API gives (the Azure Storage SDK times out and retries each request itself)
         services.AddHttpClient<IArtifactStorageClient, ArtifactStorageClient>(client => client.Timeout = Timeout.InfiniteTimeSpan);
         services.AddSingleton<ArtifactZipBuilder>();
+        services.AddSingleton<ArtifactPublisher>();
         services.AddTransient<ArtifactUploader>();
         services.AddTransient<DeploymentWaiter>();
         services.AddTransient<ArtifactsCreateCommandHandler>();

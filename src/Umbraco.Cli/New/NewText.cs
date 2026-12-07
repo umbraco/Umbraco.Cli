@@ -1,5 +1,4 @@
 using System.Text;
-using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Releases;
 
@@ -116,11 +115,9 @@ internal static class NewText
         int first = step;
         if (result.Configuration == "not-configured" && result.UserSecretsId is not null)
         {
-            // The UserSecretsId is set, only the CI/CD API key was missing
-            text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud into the user secrets: set {CloudCredentialsResolver.ApiKeyVariable} to the project's CI/CD API key");
-            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow), and run:");
-            text.AppendLine("       umbraco cloud configuration pull");
-            text.AppendLine("     Or save the key for this repository and pull with:");
+            // The UserSecretsId is set, only the CI/CD API key was missing. Pull needs a saved key, so connect saves it and pulls
+            text.AppendLine($"  {step++}. Save the project's CI/CD API key (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository,");
+            text.AppendLine("     and pull the configuration from Umbraco Cloud into the user secrets. Run:");
             text.AppendLine($"       umbraco cloud configuration connect --project \"{projectPath}\"");
         }
         else if (result.Configuration != "pulled" && result.UserSecretsId is null)
@@ -132,8 +129,10 @@ internal static class NewText
         }
         else if (result.Configuration == "failed")
         {
-            text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud:");
-            text.AppendLine("       umbraco cloud configuration pull");
+            // A key from UMBRACO_CLOUD_API_KEY isn't saved, so pull could fail without it: connect saves the key and pulls
+            text.AppendLine($"  {step++}. Pull the configuration from Umbraco Cloud into the user secrets, and save the project's CI/CD API key");
+            text.AppendLine("     (Umbraco Cloud Portal: Configuration > CI/CD Flow) for this repository. Run:");
+            text.AppendLine($"       umbraco cloud configuration connect --project \"{projectPath}\"");
         }
 
         if (step > first)
@@ -149,15 +148,16 @@ internal static class NewText
     {
         if (result.DeploymentType == "git")
         {
-            text.AppendLine($"  {step}. Deploy the source code to Umbraco Cloud (a Git deployment, which needs a git work tree):");
-            text.AppendLine($"       umbraco cloud deployments create --path \"{repositoryRoot}\" --environment <alias>");
+            text.AppendLine($"  {step}. Upload the source code and deploy it to Umbraco Cloud (a Git deployment, which needs a git work tree):");
+            text.AppendLine($"       umbraco cloud artifacts create --path \"{repositoryRoot}\"");
         }
         else
         {
-            text.AppendLine($"  {step}. Deploy the published output to Umbraco Cloud (an Artifact deployment):");
-            text.AppendLine($"       dotnet publish \"{projectPath}\" --configuration Release --output publish");
-            text.AppendLine("       umbraco cloud deployments create --path publish --environment <alias>");
+            text.AppendLine($"  {step}. Publish, upload and deploy the site to Umbraco Cloud (an Artifact deployment):");
+            text.AppendLine($"       umbraco cloud artifacts create --project \"{projectPath}\"");
         }
+
+        text.AppendLine("       umbraco cloud deployments create --artifact-id <artifact-id> --environment <alias>");
     }
 
     private static string FormatHeadline(NewResult result, bool dotUmbracoLeftUnchanged, string projectPath)

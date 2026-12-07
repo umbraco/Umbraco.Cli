@@ -138,7 +138,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain("umbraco deploy init --project").And.Contain("Run the project locally first").And.Contain("dotnet publish"));
+        Assert.That(result.Stdout, Does.Contain("umbraco deploy init --project").And.Contain("Run the project locally first").And.Contain("umbraco cloud artifacts create --project").And.Contain("--artifact-id").And.Not.Contain("dotnet publish"));
     }
 
     [Test]
@@ -219,7 +219,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
             $"       dotnet run --project \"{project}\"",
             "  2. Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):",
             $"       umbraco deploy init --project \"{project}\"",
-            "  3. Deploy the published output")));
+            "  3. Publish, upload and deploy the site")));
     }
 
     [Test]
@@ -233,7 +233,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
             "  1. Run the project locally, so Umbraco installs:",
             $"       dotnet run --project \"{project}\"",
-            "  2. Deploy the published output")));
+            "  2. Publish, upload and deploy the site")));
         Assert.That(text, Does.Not.Contain("umbraco deploy init"));
     }
 
@@ -277,8 +277,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         UseSubdirectory("g");
         CliResult git = await RunAsync("new", "--name", "MySite", "--deployment-type", "git", "--no-build");
 
-        Assert.That(artifact.Stdout, Does.Contain("dotnet publish").And.Not.Contain("Git deployment"));
-        Assert.That(git.Stdout, Does.Contain("Git deployment").And.Not.Contain("dotnet publish"));
+        Assert.That(artifact.Stdout, Does.Contain("umbraco cloud artifacts create --project").And.Contain("--artifact-id").And.Not.Contain("Git deployment").And.Not.Contain("dotnet publish"));
+        Assert.That(git.Stdout, Does.Contain("Git deployment").And.Contain("artifacts create --path").And.Contain("--artifact-id").And.Not.Contain("dotnet publish"));
     }
 
     [Test]
@@ -980,7 +980,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         UseSubdirectory("other");
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Set the project's UserSecretsId, save its CI/CD API key"));
-        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration connect").And.Contain("4. Deploy"));
+        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration connect").And.Contain("4. Publish, upload and deploy the site"));
         Assert.That(text.Stdout, Does.Contain("Do this before you run the site locally: without the configuration, the site runs but you can't log in to the backoffice."));
     }
 
@@ -1006,7 +1006,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.ExitCode, Is.EqualTo(ExitCodes.Success), text.ToString());
         Assert.That(text.Stdout, Does.Not.Contain("Set the project's UserSecretsId"));
-        Assert.That(text.Stdout, Does.Contain(CloudCredentialsResolver.ApiKeyVariable).And.Contain("umbraco cloud configuration pull").And.Contain("umbraco cloud configuration connect"));
+        Assert.That(text.Stdout, Does.Contain("1. Save the project's CI/CD API key").And.Contain("umbraco cloud configuration connect --project \"src"));
+        Assert.That(text.Stdout, Does.Not.Contain("umbraco cloud configuration pull"), "without a saved key, pull fails");
     }
 
     [Test]
@@ -1085,7 +1086,10 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration").And.Contain("umbraco cloud configuration pull"));
+        // A key from UMBRACO_CLOUD_API_KEY isn't saved, so the retry is connect, like the next step
+        Assert.That(result.Stderr, Does.Contain("Couldn't pull the configuration")
+            .And.Contain($"Run 'umbraco cloud configuration connect --project \"{Path.Combine("src", "MySite", "MySite.csproj")}\"' to try again.")
+            .And.Not.Contain("umbraco cloud configuration pull"));
         JsonNode json = JsonNode.Parse(result.Stdout)!;
         Assert.That(json["configuration"]!.GetValue<string>(), Is.EqualTo("failed"));
         Assert.That(json["userSecretsId"]!.GetValue<string>(), Is.EqualTo(FixedId), "the UserSecretsId is set even when the pull fails");
@@ -1093,7 +1097,8 @@ internal class NewCommandTests : CloudProjectCommandTestBase
 
         UseSubdirectory("other");
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
-        Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud"));
+        Assert.That(text.Stdout, Does.Contain("1. Pull the configuration from Umbraco Cloud").And.Contain("umbraco cloud configuration connect --project \"src"));
+        Assert.That(text.Stdout, Does.Not.Contain("umbraco cloud configuration pull"), "a key from the environment variable isn't saved, so pull fails");
     }
 
     private void SetUpEmptyProjectId()

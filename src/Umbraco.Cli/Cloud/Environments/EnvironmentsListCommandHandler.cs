@@ -20,9 +20,9 @@ internal sealed class EnvironmentsListCommandHandler
         _output = output;
     }
 
-    public async Task<int> HandleAsync(string? projectId, string? config, CancellationToken cancellationToken)
+    public async Task<int> HandleAsync(string? projectId, CancellationToken cancellationToken)
     {
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(projectId, _environment, config);
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(projectId, _environment);
         ProjectEnvironmentList list = await _cloudApiClient.ListEnvironmentsAsync(credentials, cancellationToken);
         list = list with { Environments = EnvironmentOrder.Sort(list.Environments) };
 

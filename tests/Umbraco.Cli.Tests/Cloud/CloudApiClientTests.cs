@@ -273,7 +273,7 @@ public class CloudApiClientTests
         CloudApiException exception = Assert.ThrowsAsync<CloudApiException>(() => CreateClient().CompleteArtifactUploadAsync(Credentials, Upload, "q83vEjRWeJA=", CancellationToken.None))!;
 
         Assert.That(exception.Message, Is.EqualTo("Umbraco Cloud refused the artifact, as it isn't the kind of deployment the project takes (The archive has no Umbraco.Core.dll at its root)."));
-        Assert.That(exception.Hint, Does.Contain("dotnet publish").And.Contain("Umbraco.Core.dll"));
+        Assert.That(exception.Hint, Does.Contain("artifacts create --project").And.Contain("Umbraco.Core.dll"));
         Assert.That(_handler.Requests, Has.Count.EqualTo(1));
     }
 

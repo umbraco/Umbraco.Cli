@@ -19,6 +19,11 @@ namespace Umbraco.Cli.Cloud.Configuration;
 internal sealed class LocalConfigurationPuller
 {
     /// <summary>
+    /// The hint of the warning when a pull fails, for a project whose CI/CD API key is saved, so <c>pull</c> can be run again.
+    /// </summary>
+    public const string PullRetryHint = "Run 'umbraco cloud configuration pull' to try again.";
+
+    /// <summary>
     /// The variables that are never pulled: the credentials the pull needs, which come from the Umbraco Cloud Portal, and the variables that are only read from
     /// the process environment: the API URL, which decides where the CI/CD API key is sent, and the Docker image tag, which decides which container image a deployment runs.
     /// </summary>
@@ -192,11 +197,12 @@ internal sealed class LocalConfigurationPuller
     /// <param name="csprojPath">The project file of the web project.</param>
     /// <param name="saveApiKey">Whether to save <paramref name="apiKey" /> in the credentials file.</param>
     /// <param name="pull">Whether to pull the values.</param>
+    /// <param name="retryHint">The hint of the warning when the pull fails, or <c>null</c> for <see cref="PullRetryHint" />.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What was done; the configuration is <c>skipped</c> when it wasn't pulled.</returns>
     /// <exception cref="UsageException"><paramref name="projectId" /> isn't a GUID, or the project file isn't valid XML or is a symbolic link.</exception>
     /// <exception cref="CliException">The user secrets or the credentials file can't be read.</exception>
-    public async Task<SetUpResult> SetUpAsync(string projectId, string? apiKey, string csprojPath, bool saveApiKey, bool pull, CancellationToken cancellationToken)
+    public async Task<SetUpResult> SetUpAsync(string projectId, string? apiKey, string csprojPath, bool saveApiKey, bool pull, string? retryHint, CancellationToken cancellationToken)
     {
         projectId = ProjectIds.Normalize(projectId);
         (CsprojUserSecretsId.EnsureResult id, int copied) = EnsureUserSecretsId(csprojPath, projectId);
@@ -221,7 +227,7 @@ internal sealed class LocalConfigurationPuller
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
         {
-            WarnPullFailed(exception);
+            WarnPullFailed(exception, retryHint ?? PullRetryHint);
             return new SetUpResult(id, copied, "failed", null, [], []);
         }
     }
@@ -230,8 +236,8 @@ internal sealed class LocalConfigurationPuller
         => exception is CliException or HttpRequestException or IOException or UnauthorizedAccessException
             || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false);
 
-    private void WarnPullFailed(Exception exception)
-        => _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", "Run 'umbraco cloud configuration pull' to try again.");
+    private void WarnPullFailed(Exception exception, string hint)
+        => _reporter.Warning($"Couldn't pull the configuration from Umbraco Cloud: {exception.Message}", hint);
 
     /// <summary>
     /// Fetches the values, then writes them to the user secrets of <paramref name="userSecretsId" /> in one edit (removing the keys of the previous pull that

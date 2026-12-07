@@ -179,7 +179,7 @@ internal sealed class CloudApiClient : ICloudApiClient
             "DeploymentTypeMismatch" => new CloudApiException(
                 statusCode,
                 $"Umbraco Cloud refused the artifact, as it isn't the kind of deployment the project takes{FormatProblem(problem)}.",
-                "A project that deploys published output needs the output of dotnet publish, with Umbraco.Core.dll at its root: deploy the publish folder with --path, or a zip of it with --file."),
+                "A project that deploys published output needs the output of dotnet publish, with Umbraco.Core.dll at its root: upload the project with artifacts create --project, the publish folder with --path, or a zip of it with --file."),
 
             _ => new CloudApiException(statusCode, $"Umbraco Cloud refused the uploaded artifact{FormatProblem(problem)}.", UploadAgainHint),
         };

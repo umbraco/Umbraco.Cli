@@ -22,16 +22,24 @@ internal sealed class ArtifactZipBuilder
     internal string TemporaryDirectory { get; init; } = Path.GetTempPath();
 
     /// <summary>
+    /// Throws a <see cref="UsageException" /> when <paramref name="directory" /> doesn't exist.
+    /// </summary>
+    public static void ThrowIfMissing(string directory)
+    {
+        if (Directory.Exists(Path.GetFullPath(directory)) is false)
+        {
+            throw new UsageException($"The directory '{directory}' does not exist.");
+        }
+    }
+
+    /// <summary>
     /// Finds the files of a directory to zip: all files for an Artifact deployment, or the files git would commit (never <c>.git</c>, always <c>.gitignore</c>)
     /// for a Git deployment, leaving out the <see cref="ArtifactExclusions" />. When <c>type</c> is <c>null</c>, it is detected like Umbraco Cloud does.
     /// </summary>
     public async Task<ArtifactFiles> ListAsync(string directory, DeploymentType? type, CancellationToken cancellationToken)
     {
+        ThrowIfMissing(directory);
         string root = Path.GetFullPath(directory);
-        if (Directory.Exists(root) is false)
-        {
-            throw new UsageException($"The directory '{directory}' does not exist.");
-        }
 
         IReadOnlyList<string> allFiles = EnumerateFiles(root);
         DeploymentType resolvedType = type ?? ArtifactClassifier.Classify(allFiles) ?? throw new UsageException(

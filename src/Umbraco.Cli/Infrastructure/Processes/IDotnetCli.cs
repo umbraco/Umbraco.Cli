@@ -20,4 +20,10 @@ internal interface IDotnetCli
     /// </summary>
     /// <exception cref="CliException">The command exits with a non-zero exit code (the message includes its output).</exception>
     Task<ProcessResult> RunAsync(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs <c>dotnet publish</c> for a project, passing each output line to <paramref name="onOutputLine" /> as it arrives.
+    /// </summary>
+    /// <returns>The result of the command. A non-zero exit code is not an error here: the caller interprets it.</returns>
+    Task<ProcessResult> PublishAsync(string projectPath, string configuration, string outputDirectory, Action<string> onOutputLine, CancellationToken cancellationToken);
 }

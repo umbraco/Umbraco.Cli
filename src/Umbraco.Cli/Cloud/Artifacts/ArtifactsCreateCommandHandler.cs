@@ -1,4 +1,5 @@
 using Umbraco.Cli.Cloud.Api;
+using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 
@@ -23,10 +24,26 @@ internal sealed class ArtifactsCreateCommandHandler
     public async Task<int> HandleAsync(ArtifactsCreateCommandSettings settings, CancellationToken cancellationToken)
     {
         ArtifactSource source = settings.Source.WithFullPaths(_environment.CurrentDirectory);
-        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, settings.Config, source.Directory);
-        ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, requireDotUmbraco: false, cancellationToken);
+        if (source.Project is not null)
+        {
+            // Local usage errors come before the credentials, and both before anything is built
+            source = source with { Project = ArtifactProject.Resolve(source.Project, _environment.CurrentDirectory) };
+        }
 
-        _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true));
+        if (source.Directory is not null)
+        {
+            // Before its connected project is looked for, so a mistyped --path is a usage error
+            ArtifactZipBuilder.ThrowIfMissing(source.Directory);
+        }
+
+        // The connected project is the published project's own (--project), or found from the uploaded directory (--path) when it's outside the current directory
+        // (so --path ../siteA uses site A's). A directory inside it (--path publish, also without a repository) and a zip (--file), which carries no project,
+        // use the current directory's
+        string? searchDirectory = source.Directory is not null && WebProjectLocator.IsInside(source.Directory, _environment.CurrentDirectory) is false ? source.Directory : null;
+        CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, projectFile: source.Project, searchDirectory: searchDirectory);
+        ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, cancellationToken);
+
+        _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true) + Environment.NewLine + ArtifactText.DeployHint(result.ArtifactId));
         return ExitCodes.Success;
     }
 }
