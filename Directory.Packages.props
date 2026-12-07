@@ -27,7 +27,7 @@
   </ItemGroup>
   <!-- NuGet packages (NuGet.Versioning only: NuGet.Protocol isn't trim-safe, see ADR 0005) -->
   <ItemGroup>
-    <PackageVersion Include="NuGet.Versioning" Version="7.9.0" />
+    <PackageVersion Include="NuGet.Versioning" Version="8.0.0" />
   </ItemGroup>
   <!-- Third-party packages -->
   <ItemGroup>
