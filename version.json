@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
-  "version": "0.3.0-alpha.{height}",
+  "version": "0.2.1-alpha.{height}",
   "assemblyVersion": {
     "precision": "build"
   },
@@ -19,6 +19,7 @@
   },
   "release": {
     "tagName": "release-{version}",
-    "branchName": "release/{version}"
+    "branchName": "release/{version}",
+    "versionIncrement": "build"
   }
 }
