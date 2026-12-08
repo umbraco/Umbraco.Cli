@@ -99,7 +99,9 @@ Without `CloudApiDocument`, it regenerates the client from the copy in `src/Umbr
 
 ## Releases
 
-Releases are made by the maintainers. Versions are calculated by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) from [version.json](version.json): releases are prepared on a `release/<version>` branch and tagged `release-<version>`. The version includes the number of commits since it was last changed (`{height}`), so every pre-release build has a higher version than the one before it (such as `0.1.1-alpha.12.g1a2b3c4`), and `dotnet tool update` installs the latest one. Change the version itself only for a new milestone, such as `0.1.1-beta.{height}` or `0.2.0-alpha.{height}`.
+Releases are made by the maintainers. Versions are calculated by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) from [version.json](version.json): releases are prepared on a `release/<version>` branch and tagged `release-<version>`. The version includes the number of commits since it was last changed (`{height}`), so every pre-release build has a higher version than the one before it (such as `0.1.1-alpha.12.g1a2b3c4`), and `dotnet tool update` installs the latest one. Change the version itself only for a new milestone, such as `0.3.0-alpha.{height}` or `1.0.0-alpha.{height}`.
+
+To release, run the **Prepare release** workflow on `develop`, or on the release branch for its next prerelease. On `develop` it creates `release/<version>` and moves `develop` on to the next minor version. A release branch's version has no `{height}`: the first beta is `0.2.0-beta` and the next `0.2.0-beta2`, the first release candidate `0.2.0-rc`, and *stable* gives `0.2.0`. To choose the label yourself, such as `beta1` or `rc1`, fill in *prerelease*. Builds of a release branch between two releases get the commit instead, such as `0.2.0-beta.g1a2b3c4`.
 
 The build and release pipeline runs in Umbraco's Azure DevOps ([devops/azure-pipelines.yml](devops/azure-pipelines.yml)):
 
