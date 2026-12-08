@@ -13,6 +13,11 @@ on:
           - rc
           - beta
           - stable
+      prerelease:
+        description: Optional. An exact prerelease label, such as 'beta1' or 'rc1', instead of the one from the type.
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -52,6 +57,7 @@ jobs:
       - name: Prepare release
         env:
           TYPE: ${{ inputs.type }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
 
@@ -61,15 +67,26 @@ jobs:
             currentTag=''
           fi
 
-          if [ "$TYPE" = stable ]; then
+          if [ -n "$PRERELEASE" ]; then
+            if [ "$TYPE" = stable ]; then
+              echo "::error::A stable release has no prerelease label, so leave 'prerelease' empty."
+              exit 1
+            fi
+            if ! printf '%s' "$PRERELEASE" | grep -qE '^[A-Za-z][0-9A-Za-z-]*$'; then
+              echo "::error::'$PRERELEASE' is not a prerelease label such as 'beta1' or 'rc1'."
+              exit 1
+            fi
+            releaseTag=$PRERELEASE
+          elif [ "$TYPE" = stable ]; then
             releaseTag=''
           elif [ "${currentTag%%[0-9]*}" = "$TYPE" ]; then
-            # Same label as the current one, so continue its numbering ('rc' counts as 'rc1')
+            # Same label as the current one, so continue its numbering ('rc' counts as 'rc1', so the next is 'rc2')
             number=${currentTag#"$TYPE"}
             # 10# so a padded counter such as rc008 is not read as octal
             releaseTag="$TYPE$(( 10#${number:-1} + 1 ))"
           else
-            releaseTag="${TYPE}1"
+            # The first of its kind has no number, such as 0.2.0-beta
+            releaseTag=$TYPE
           fi
 
           # nbgv names the release branch after the version without its prerelease tag
@@ -99,6 +116,18 @@ jobs:
           # Unquoted on purpose: a stable release must pass no argument at all
           # shellcheck disable=SC2086
           nbgv prepare-release $releaseTag
+
+          # nbgv keeps the development version's '.{height}', which would make the release 0.2.0-beta.1 rather than
+          # 0.2.0-beta. A release branch's version is set by each prepared release, so it doesn't need the height.
+          git checkout --quiet "$releaseBranch"
+          version=$(jq -r .version version.json)
+          releaseVersion=${version//.\{height\}/}
+          if [ "$releaseVersion" != "$version" ]; then
+            nbgv set-version "$releaseVersion"
+            git commit --quiet --all --message "Set version to '$releaseVersion'"
+          fi
+          git checkout --quiet "$GITHUB_REF_NAME"
+          echo "Release version: $releaseVersion"
 
           # Atomically, so a half-prepared release cannot be left behind
           if [ "$GITHUB_REF_NAME" = "$releaseBranch" ]; then
