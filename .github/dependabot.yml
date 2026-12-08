@@ -23,6 +23,11 @@ updates:
         exclude-patterns:
           - Microsoft.Extensions.TimeProvider.Testing
     ignore:
+      # We stay on .NET 10 (LTS): a new major of these packages is the next .NET release (such as 11.0.0 for .NET 11).
+      # Patch and minor updates of the 10.0.x packages still come through.
+      - dependency-name: Microsoft.Extensions.*
+        update-types:
+          - version-update:semver-major
       # Updating the Kiota generator means regenerating the API client (see CONTRIBUTING.md and ADR 0011)
       - dependency-name: microsoft.openapi.kiota
       # Test packages are updated by hand, aligned with Umbraco CMS (see tests/Directory.Packages.props).
