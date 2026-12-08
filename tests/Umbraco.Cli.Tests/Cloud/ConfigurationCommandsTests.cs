@@ -50,6 +50,8 @@ public class ConfigurationCommandsTests
 
     private string ComposerPath => Path.Combine(_directory, ComposerFileName);
 
+    private string GitignorePath => Path.Combine(_directory, ".gitignore");
+
     [SetUp]
     public void SetUp()
     {
@@ -448,18 +450,19 @@ public class ConfigurationCommandsTests
         CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(Directory.GetFileSystemEntries(_directory), Is.EquivalentTo(new[] { Csproj, ComposerPath }));
+        Assert.That(Directory.GetFileSystemEntries(_directory), Is.EquivalentTo(new[] { Csproj, ComposerPath, GitignorePath }));
         string composer = File.ReadAllText(ComposerPath);
         Assert.That(composer, Does.Contain("[ComposeBefore(typeof(UmbracoDeployCloudComposer))]"));
         Assert.That(composer, Does.Contain("GetSection(\"Umbraco:Cloud\")"));
-        Assert.That(composer, Does.Not.Contain("s3cr3t"), "the file is committed, so it never holds a value");
+        Assert.That(composer, Does.Not.Contain("s3cr3t"), "the file never holds a value");
+        Assert.That(Lines(File.ReadAllText(GitignorePath)), Does.Contain($"/{ComposerFileName}"));
         Assert.That(result.Stderr, Does.Contain($"Added {ComposerFileName}"));
-        Assert.That(result.Stderr, Does.Contain("Commit it."));
+        Assert.That(result.Stderr, Does.Contain($"Added /{ComposerFileName} to .gitignore"));
         Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(Csproj), "the JSON output is unchanged");
     }
 
     [Test]
-    public async Task Pull_ComposerAlreadyThere_LeavesIt()
+    public async Task Pull_ComposerAlreadyThere_LeavesItAndStillIgnoresIt()
     {
         File.WriteAllText(ComposerPath, "// mine");
         _handler.Respond(HttpStatusCode.OK, UmbracoCloudValues);
@@ -468,7 +471,20 @@ public class ConfigurationCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.ReadAllText(ComposerPath), Is.EqualTo("// mine"));
+        Assert.That(Lines(File.ReadAllText(GitignorePath)), Does.Contain($"/{ComposerFileName}"));
         Assert.That(result.Stderr, Does.Not.Contain($"Added {ComposerFileName}"));
+    }
+
+    [Test]
+    public async Task Pull_NoUmbracoCloudValues_LeavesTheGitignoreAlone()
+    {
+        _handler.Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Path.Exists(GitignorePath), Is.False);
+        Assert.That(Path.Exists(ComposerPath), Is.False);
     }
 
     [Test]
@@ -522,6 +538,7 @@ public class ConfigurationCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.Exists(ComposerPath), Is.True);
+        Assert.That(Lines(File.ReadAllText(GitignorePath)), Does.Contain($"/{ComposerFileName}"));
         Assert.That(result.Stderr, Does.Contain($"Added {ComposerFileName}"));
     }
 
