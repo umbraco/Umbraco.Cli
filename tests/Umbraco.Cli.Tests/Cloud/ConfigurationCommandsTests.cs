@@ -37,7 +37,7 @@ public class ConfigurationCommandsTests
 
     private const string ComposerFileName = "UmbracoCloudEnvironmentComposer.cs";
 
-    private const string NoDeployments ="""{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [], "totalItems": 0 }""";
+    private const string NoDeployments = """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [], "totalItems": 0 }""";
 
     private FakeEnvironment _environment = null!;
     private FakeHttpMessageHandler _handler = null!;
