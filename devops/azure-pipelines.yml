@@ -121,6 +121,9 @@ stages:
                 echo "##vso[task.logissue type=error]The package version $NBGV_NUGETPACKAGEVERSION doesn't match the tag $tag."
                 exit 1
               fi
+              # Name the run after the package: without '{height}' in the version, Nerdbank.GitVersioning's build number
+              # puts the height in a fourth field, such as 0.2.0.1-beta for 0.2.0-beta
+              echo "##vso[build.updatebuildnumber]$NBGV_NUGETPACKAGEVERSION"
             displayName: Check release version
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
 

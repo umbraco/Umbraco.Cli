@@ -68,7 +68,7 @@ internal sealed class LocalConfigurationPuller
             throw new UsageException($"{where} has no UserSecretsId for Umbraco Cloud project {projectId}.", "Run 'umbraco cloud configuration connect'.");
         }
 
-        Pulled pulled = await PullIntoAsync(credentials with { ProjectId = projectId }, environmentAlias, project.UserSecretsId, cancellationToken);
+        Pulled pulled = await PullIntoAsync(credentials with { ProjectId = projectId }, environmentAlias, project.UserSecretsId, project.CsprojPath, cancellationToken);
         return new ConfigurationPullResult
         {
             Project = project.CsprojPath,
@@ -222,7 +222,7 @@ internal sealed class LocalConfigurationPuller
         try
         {
             _reporter.Info("Pulling the configuration from Umbraco Cloud.");
-            Pulled pulled = await PullIntoAsync(new CloudCredentials(projectId, apiKey), environmentAlias: null, id.UserSecretsId, cancellationToken);
+            Pulled pulled = await PullIntoAsync(new CloudCredentials(projectId, apiKey), environmentAlias: null, id.UserSecretsId, csprojPath, cancellationToken);
             return new SetUpResult(id, copied, "pulled", pulled.Environment, pulled.Names, pulled.Removed);
         }
         catch (Exception exception) when (IsPullFailure(exception, cancellationToken))
@@ -242,8 +242,9 @@ internal sealed class LocalConfigurationPuller
     /// <summary>
     /// Fetches the values, then writes them to the user secrets of <paramref name="userSecretsId" /> in one edit (removing the keys of the previous pull that
     /// aren't pulled any more) and saves the names of the pulled keys in the credentials file. Nothing is written when the request fails.
+    /// When an <c>Umbraco:Cloud</c> value was pulled, the temporary <see cref="UmbracoCloudEnvironmentComposer" /> is added next to <paramref name="csprojPath" />.
     /// </summary>
-    private async Task<Pulled> PullIntoAsync(CloudCredentials credentials, string? environmentAlias, string userSecretsId, CancellationToken cancellationToken)
+    private async Task<Pulled> PullIntoAsync(CloudCredentials credentials, string? environmentAlias, string userSecretsId, string csprojPath, CancellationToken cancellationToken)
     {
         (string? environment, IReadOnlyDictionary<string, string> values) = await FetchAsync(credentials, environmentAlias, cancellationToken);
 
@@ -281,6 +282,9 @@ internal sealed class LocalConfigurationPuller
         store.Write(pulled with { PulledKeys = [.. saved.PulledKeys.Union(names, StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal)] });
         secrets.Save(secretsPath);
         store.Write(pulled with { PulledKeys = names });
+
+        // TEMPORARY until Umbraco Deploy reads Umbraco:Cloud from the app configuration (see UmbracoCloudEnvironmentComposer)
+        UmbracoCloudEnvironmentComposer.AddIfNeeded(csprojPath, names, _environment.CurrentDirectory, _reporter);
         return new Pulled(secretsPath, environment, names, [.. removed.Order(StringComparer.Ordinal)]);
     }
 

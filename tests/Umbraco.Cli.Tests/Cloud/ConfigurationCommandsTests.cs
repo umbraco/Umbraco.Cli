@@ -26,6 +26,17 @@ public class ConfigurationCommandsTests
           "environmentVariables": [ { "name": "UMBRACO_DEPLOY_API_SECRET", "value": "s3cr3t-value" }, { "name": "Umbraco__CMS__Identity__ClientSecret", "value": "other-s3cr3t" } ] }
         """;
 
+    /// <summary>
+    /// Configuration with an Umbraco:Cloud value, which Umbraco Deploy reads only from environment variables (so the temporary composer is added).
+    /// </summary>
+    private const string UmbracoCloudValues = """
+        { "environmentAlias": "development", "environmentVariables": [
+          { "name": "Umbraco__Cloud__Deploy__Settings__ApiKey", "value": "s3cr3t-key" },
+          { "name": "Umbraco__CMS__Global__Id", "value": "s3cr3t-id" } ] }
+        """;
+
+    private const string ComposerFileName = "UmbracoCloudEnvironmentComposer.cs";
+
     private const string NoDeployments = """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [], "totalItems": 0 }""";
 
     private FakeEnvironment _environment = null!;
@@ -36,6 +47,10 @@ public class ConfigurationCommandsTests
     private string _appData = null!;
 
     private string Csproj => Path.Combine(_directory, "Site.csproj");
+
+    private string ComposerPath => Path.Combine(_directory, ComposerFileName);
+
+    private string GitignorePath => Path.Combine(_directory, ".gitignore");
 
     [SetUp]
     public void SetUp()
@@ -428,6 +443,64 @@ public class ConfigurationCommandsTests
     }
 
     [Test]
+    public async Task Pull_UmbracoCloudValues_AddsTheTemporaryComposerNextToTheProject()
+    {
+        _handler.Respond(HttpStatusCode.OK, UmbracoCloudValues);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Directory.GetFileSystemEntries(_directory), Is.EquivalentTo(new[] { Csproj, ComposerPath, GitignorePath }));
+        string composer = File.ReadAllText(ComposerPath);
+        Assert.That(composer, Does.Contain("[ComposeBefore(typeof(UmbracoDeployCloudComposer))]"));
+        Assert.That(composer, Does.Contain("GetSection(\"Umbraco:Cloud\")"));
+        Assert.That(composer, Does.Not.Contain("s3cr3t"), "the file never holds a value");
+        Assert.That(Lines(File.ReadAllText(GitignorePath)), Does.Contain($"/{ComposerFileName}"));
+        Assert.That(result.Stderr, Does.Contain($"Added {ComposerFileName}"));
+        Assert.That(result.Stderr, Does.Contain($"Added /{ComposerFileName} to .gitignore"));
+        Assert.That(JsonNode.Parse(result.Stdout)!["project"]!.GetValue<string>(), Is.EqualTo(Csproj), "the JSON output is unchanged");
+    }
+
+    [Test]
+    public async Task Pull_ComposerAlreadyThere_LeavesItAndStillIgnoresIt()
+    {
+        File.WriteAllText(ComposerPath, "// mine");
+        _handler.Respond(HttpStatusCode.OK, UmbracoCloudValues);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(ComposerPath), Is.EqualTo("// mine"));
+        Assert.That(Lines(File.ReadAllText(GitignorePath)), Does.Contain($"/{ComposerFileName}"));
+        Assert.That(result.Stderr, Does.Not.Contain($"Added {ComposerFileName}"));
+    }
+
+    [Test]
+    public async Task Pull_NoUmbracoCloudValues_LeavesTheGitignoreAlone()
+    {
+        _handler.Respond(HttpStatusCode.OK, Values);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Path.Exists(GitignorePath), Is.False);
+        Assert.That(Path.Exists(ComposerPath), Is.False);
+    }
+
+    [Test]
+    public async Task Pull_ComposerPathIsADirectory_LeavesIt()
+    {
+        Directory.CreateDirectory(ComposerPath);
+        _handler.Respond(HttpStatusCode.OK, UmbracoCloudValues);
+
+        CliResult result = await RunAsync("cloud", "configuration", "pull");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(Directory.Exists(ComposerPath), Is.True);
+        Assert.That(result.Stderr, Does.Not.Contain($"Added {ComposerFileName}"));
+    }
+
+    [Test]
     public async Task Connect_AddsFixedIdSavesCredentialsAndPulls()
     {
         WriteCsproj(null);
@@ -454,6 +527,19 @@ public class ConfigurationCommandsTests
         Assert.That(Directory.GetFileSystemEntries(_directory), Is.EqualTo(new[] { Csproj }), "nothing is written in the repository except the csproj");
         Assert.That(_handler.Requests.Select(request => request.Uri.AbsolutePath), Is.EqualTo(new[] { $"/v2/projects/{ProjectId}/deployments", $"/v2/projects/{ProjectId}/configuration" }));
         Assert.That(result.ToString(), Does.Not.Contain("s3cr3t"));
+    }
+
+    [Test]
+    public async Task Connect_UmbracoCloudValues_AddsTheTemporaryComposer()
+    {
+        _handler.Respond(HttpStatusCode.OK, NoDeployments).Respond(HttpStatusCode.OK, UmbracoCloudValues);
+
+        CliResult result = await RunAsync("cloud", "configuration", "connect", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(ComposerPath), Is.True);
+        Assert.That(Lines(File.ReadAllText(GitignorePath)), Does.Contain($"/{ComposerFileName}"));
+        Assert.That(result.Stderr, Does.Contain($"Added {ComposerFileName}"));
     }
 
     [Test]

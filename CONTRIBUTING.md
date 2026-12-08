@@ -60,7 +60,7 @@ String literals aren't mutated: most are help texts and messages, which no test 
 - Branch from `develop` and target `develop` with your pull request. Name the branch after the change, such as `feature/deploy-schema-timeout` or `bugfix/deploy-schema-exit-code`.
 - Keep pull requests focused on one change, and fill in the pull request template, including how to test it.
 - Add or update tests for the change. Tests use NUnit and Moq, and fakes in `tests/Umbraco.Cli.Tests/TestHelpers` instead of real processes, the network or the system clock.
-- Update the [README](README.md) when you add or change a command or option.
+- Update the [command reference](docs/commands/README.md) when you add or change a command or option.
 - Follow the [command conventions](docs/command-conventions.md) when you add or change a command (names, options, prompts, output).
 
 ### Code style
@@ -101,7 +101,7 @@ Without `CloudApiDocument`, it regenerates the client from the copy in `src/Umbr
 
 Releases are made by the maintainers. Versions are calculated by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) from [version.json](version.json): releases are prepared on a `release/<version>` branch and tagged `release-<version>`. The version includes the number of commits since it was last changed (`{height}`), so every pre-release build has a higher version than the one before it (such as `0.1.1-alpha.12.g1a2b3c4`), and `dotnet tool update` installs the latest one. Change the version itself only for a new milestone, such as `0.3.0-alpha.{height}` or `1.0.0-alpha.{height}`.
 
-To release, run the **Prepare release** workflow on `develop`, or on the release branch for its next prerelease. On `develop` it creates `release/<version>` and moves `develop` on to the next minor version. A release branch's version has no `{height}`: the first beta is `0.2.0-beta` and the next `0.2.0-beta2`, the first release candidate `0.2.0-rc`, and *stable* gives `0.2.0`. To choose the label yourself, such as `beta1` or `rc1`, fill in *prerelease*. Builds of a release branch between two releases get the commit instead, such as `0.2.0-beta.g1a2b3c4`.
+To release, run the **Prepare release** workflow on `develop`, or on the release branch for its next prerelease. On `develop` it creates `release/<version>` and moves `develop` on to the next patch version (`versionIncrement` in version.json), such as `0.2.1-alpha.{height}` after `0.2.0`; a new minor or major version is a milestone, set by hand. A release branch's version has no `{height}`: the first beta is `0.2.0-beta` and the next `0.2.0-beta2`, the first release candidate `0.2.0-rc`, and *stable* gives `0.2.0`. To choose the label yourself, such as `beta1` or `rc1`, fill in *prerelease*. Builds of a release branch between two releases get the commit instead, such as `0.2.0-beta.g1a2b3c4`.
 
 The build and release pipeline runs in Umbraco's Azure DevOps ([devops/azure-pipelines.yml](devops/azure-pipelines.yml)):
 
