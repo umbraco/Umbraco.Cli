@@ -60,7 +60,7 @@ String literals aren't mutated: most are help texts and messages, which no test 
 - Branch from `develop` and target `develop` with your pull request. Name the branch after the change, such as `feature/deploy-schema-timeout` or `bugfix/deploy-schema-exit-code`.
 - Keep pull requests focused on one change, and fill in the pull request template, including how to test it.
 - Add or update tests for the change. Tests use NUnit and Moq, and fakes in `tests/Umbraco.Cli.Tests/TestHelpers` instead of real processes, the network or the system clock.
-- Update the [README](README.md) when you add or change a command or option.
+- Update the [command reference](docs/commands/README.md) when you add or change a command or option.
 - Follow the [command conventions](docs/command-conventions.md) when you add or change a command (names, options, prompts, output).
 
 ### Code style

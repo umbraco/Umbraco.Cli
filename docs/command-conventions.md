@@ -29,4 +29,4 @@ These are the target conventions. The `umbraco deploy` commands don't follow the
 3. Write the result through `IOutput`, with a type in `CliJsonContext`.
 4. Write the help text in sentence case, ending with a full stop.
 5. Add tests in `tests/Umbraco.Cli.Tests/{Area}/`.
-6. Add a section to the [README](../README.md).
+6. Document it in the [command reference](commands/README.md), and add it to the command list in the [README](../README.md).
