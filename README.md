@@ -1,5 +1,7 @@
 # Umbraco CLI
 
+> **Beta:** the Umbraco CLI is currently in beta. Breaking changes to its commands, options and output may happen between beta versions.
+
 A cross-platform command-line tool for Umbraco products and services in development and CI pipelines. Commands are grouped by product or service:
 
 ```
