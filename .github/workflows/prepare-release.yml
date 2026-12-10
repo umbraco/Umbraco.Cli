@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: prepare-release-${{ github.ref }}
@@ -36,8 +37,8 @@ jobs:
           case "$GITHUB_REF_NAME" in
             develop | v*/dev | release/*)
               ;;
-            main | v*/main)
-              echo "::error::Use 'Prepare patch release' on $GITHUB_REF_NAME."
+            release-*)
+              echo "::error::To patch a release, run 'Prepare patch release' on its tag, $GITHUB_REF_NAME."
               exit 1
               ;;
             *)
@@ -58,6 +59,7 @@ jobs:
         env:
           TYPE: ${{ inputs.type }}
           PRERELEASE: ${{ inputs.prerelease }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -129,9 +131,23 @@ jobs:
           git checkout --quiet "$GITHUB_REF_NAME"
           echo "Release version: $releaseVersion"
 
-          # Atomically, so a half-prepared release cannot be left behind
           if [ "$GITHUB_REF_NAME" = "$releaseBranch" ]; then
             git push origin "$GITHUB_REF_NAME"
-          else
-            git push --atomic origin "$GITHUB_REF_NAME" "$releaseBranch"
+            exit 0
+          fi
+
+          # The development branch is protected, so its next version goes through a pull request.
+          # Pushed atomically with the release branch, so a half-prepared release cannot be left behind.
+          nextVersion=$(jq -r .version version.json)
+          versionBranch="chore/prepare-release-${releaseBranch#release/}"
+          git push --atomic origin "$releaseBranch" "$GITHUB_REF_NAME:refs/heads/$versionBranch"
+          echo "Pushed $releaseBranch and $versionBranch"
+
+          title="Move $GITHUB_REF_NAME on to $nextVersion after creating $releaseBranch"
+          body="$releaseBranch was created for the release, so \`$GITHUB_REF_NAME\` moves on to the next version, \`$nextVersion\`. Until this is merged, builds of \`$GITHUB_REF_NAME\` keep the version $currentVersion.
+
+          Merge it with a **merge commit**, not a squash, so \`$GITHUB_REF_NAME\` keeps the history it shares with $releaseBranch."
+          if ! gh pr create --base "$GITHUB_REF_NAME" --head "$versionBranch" --title "$title" --body "$body"; then
+            echo "::error::$releaseBranch and $versionBranch are pushed, but the pull request could not be opened. Open it by hand: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$GITHUB_REF_NAME...$versionBranch?expand=1"
+            exit 1
           fi

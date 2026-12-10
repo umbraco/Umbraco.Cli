@@ -16,16 +16,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check branch
+      - name: Check tag
         run: |
-          case "$GITHUB_REF_NAME" in
-            main | v*/main)
-              ;;
-            *)
-              echo "::error::Run this on a released branch (main, v*/main), not $GITHUB_REF_NAME. Use 'Prepare release' to cut a minor release from a development branch."
-              exit 1
-              ;;
-          esac
+          if [ "$GITHUB_REF_TYPE" != tag ] || ! printf '%s' "$GITHUB_REF_NAME" | grep -qE '^release-[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Run this on a stable release tag, such as release-0.2.0, not $GITHUB_REF_NAME. Use 'Prepare release' to release from a development branch."
+            exit 1
+          fi
 
       - name: Checkout
         uses: actions/checkout@v7
@@ -41,7 +37,7 @@ jobs:
 
           currentVersion=$(jq -r '.version // empty' version.json)
 
-          # A released branch holds a plain <major>.<minor>.<patch>, and the branch this creates
+          # A release tag holds a plain <major>.<minor>.<patch>, and the branch this creates
           # is named from it, so validate before anything is pushed rather than after.
           if ! printf '%s' "$currentVersion" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::$GITHUB_REF_NAME is at version '${currentVersion:-<missing>}', but a patch release needs a released '<major>.<minor>.<patch>' version."
@@ -64,7 +60,7 @@ jobs:
 
           # Patches ship straight to a stable version, so no prerelease tag is applied here.
           # Run 'Prepare release' on the new branch if this one does need stabilising first.
-          git checkout -b "$releaseBranch"
+          git checkout --quiet -b "$releaseBranch"
           nbgv set-version "$nextVersion"
           git commit version.json --message "Set version to '$nextVersion'"
 

@@ -4,8 +4,6 @@ trigger:
       - develop
       - v*/dev
       - release/*
-      - main
-      - v*/main
   tags:
     include:
       - release-*
