@@ -121,9 +121,6 @@ stages:
                 echo "##vso[task.logissue type=error]The package version $NBGV_NUGETPACKAGEVERSION doesn't match the tag $tag."
                 exit 1
               fi
-              # Name the run after the package: without '{height}' in the version, Nerdbank.GitVersioning's build number
-              # puts the height in a fourth field, such as 0.2.0.1-beta for 0.2.0-beta
-              echo "##vso[build.updatebuildnumber]$NBGV_NUGETPACKAGEVERSION"
             displayName: Check release version
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
 
@@ -184,6 +181,13 @@ stages:
           runOnce:
             deploy:
               steps:
+                # Name a release run after the package, such as 0.2.0 (the Build stage checked that the tag matches it).
+                # Done here because Nerdbank.GitVersioning renames the run in every dotnet build and pack, to a build number
+                # with the height in a fourth field, such as 0.2.0.3.
+                - script: echo "##vso[build.updatebuildnumber]${BUILD_SOURCEBRANCH#refs/tags/release-}"
+                  displayName: Name the run after the release
+                  condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/release-'))
+
                 # Download
                 - download: current
                   displayName: Download NuGet packages
