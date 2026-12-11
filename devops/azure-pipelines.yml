@@ -69,6 +69,14 @@ stages:
             inputs:
               useGlobalJson: true
 
+          # The New integration tests create a project from the latest Umbraco templates, outside this repository's global.json,
+          # so they need an SDK for the framework it targets (Umbraco 19 targets net11.0)
+          - task: UseDotNet@2
+            displayName: Use .NET 11 SDK for new Umbraco projects
+            inputs:
+              packageType: sdk
+              version: 11.0.x
+
           # Build
           - script: dotnet build --configuration $(buildConfiguration) -warnaserror -p:ContinuousIntegrationBuild=true
             displayName: Run dotnet build
