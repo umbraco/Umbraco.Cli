@@ -25,6 +25,12 @@ internal sealed record NewSettings
 
     public string? Name { get; init; }
 
+    /// <summary>
+    /// Gets the directory to create the Umbraco project in (<c>--directory</c>), as given, or <c>null</c> when not given (it's then asked for in an
+    /// interactive terminal, and otherwise the current directory).
+    /// </summary>
+    public string? Directory { get; init; }
+
     public string? Version { get; init; }
 
     /// <summary>

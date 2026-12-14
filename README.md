@@ -33,10 +33,9 @@ dotnet tool update --global Umbraco.Cli --prerelease --add-source https://www.my
 
 ## Getting started
 
-Create a new Umbraco project in an empty directory. It asks whether the project will be hosted on Umbraco Cloud, and connects it to the Cloud project when it is:
+Create a new Umbraco project. It asks whether to create it in the current directory or a new one (`--directory`), and whether it will be hosted on Umbraco Cloud, and connects it to the Cloud project when it is:
 
 ```sh
-mkdir MySite && cd MySite
 umbraco new --name MySite
 ```
 

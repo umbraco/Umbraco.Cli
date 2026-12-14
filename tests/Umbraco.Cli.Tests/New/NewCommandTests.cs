@@ -22,6 +22,17 @@ internal class NewCommandTests : CloudProjectCommandTestBase
 
     private const string FixedId = "umbraco-cloud-" + ProjectId;
 
+    private const string DirectoryQuestion = "Where should the new Umbraco project be created?";
+
+    /// <summary>
+    /// Answers the directory question with the current directory (its first choice), so the tests that don't test it can ignore it.
+    /// </summary>
+    [SetUp]
+    public void AnswerTheDirectoryQuestionWithTheCurrentDirectory()
+        => _prompter
+            .Setup(x => x.SelectAsync(DirectoryQuestion, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyList<string> choices, CancellationToken _) => choices[0]);
+
     [Test]
     public async Task New_CreatesTheCloudScaffoldAndAddsPackages()
     {
@@ -393,6 +404,163 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
+    public async Task DirectoryOption_CreatesTheRepositoryInThatDirectory()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", Path.Combine("sites", "MySite"), "--no-build", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        string root = Path.Combine(_directory, "sites", "MySite");
+        Assert.That(JsonNode.Parse(result.Stdout)!["repositoryRoot"]!.GetValue<string>(), Is.EqualTo(root));
+        Assert.That(File.Exists(Path.Combine(root, "MySite.slnx")), Is.True);
+        Assert.That(File.Exists(Path.Combine(root, "src", "MySite", "appsettings.json")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_directory, "MySite.slnx")), Is.False);
+    }
+
+    [Test]
+    public async Task DirectoryOption_WithAProjectFile_ReturnsUsageExitCode()
+    {
+        string existing = Path.Combine(_directory, "existing");
+        Directory.CreateDirectory(existing);
+        File.WriteAllText(Path.Combine(existing, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", "existing");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{existing}' already contains a project (Library.csproj)."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task DirectoryOption_WithFilesItWouldCreate_ReturnsUsageExitCode()
+    {
+        string existing = Path.Combine(_directory, "existing");
+        Directory.CreateDirectory(existing);
+        File.WriteAllText(Path.Combine(existing, "MySite.slnx"), "x");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", "existing");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{existing}' already contains").And.Contain("MySite.slnx"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task DirectoryOption_CurrentDirectoryWithAProjectFile_IsAllowed()
+    {
+        File.WriteAllText(Path.Combine(_directory, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", "MySite", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(Path.Combine(_directory, "MySite", "MySite.slnx")), Is.True);
+    }
+
+    [Test]
+    public async Task DirectoryOption_IsAFile_ReturnsUsageExitCode()
+    {
+        File.WriteAllText(Path.Combine(_directory, "MySite"), "x");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", "MySite");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{Path.Combine(_directory, "MySite")}' is a file, not a directory."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [TestCase("")]
+    [TestCase(" ")]
+    public async Task DirectoryOption_Empty_ReturnsUsageExitCode(string directory)
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", directory);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("--directory needs a path."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task Interactive_InvalidName_FailsBeforeTheDirectoryQuestion()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+
+        // A new directory named after it would be outside the current directory
+        CliResult result = await RunAsync("new", "--name", "../MySite", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("'../MySite' is not a valid project name."));
+        Assert.That(_prompter.Invocations, Is.Empty);
+    }
+
+    [Test]
+    public async Task DirectoryOption_Interactive_SkipsTheDirectoryQuestion()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", "MySite", "--version", "18", "--cloud", "false", "--add", "none", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(Path.Combine(_directory, "MySite", "MySite.slnx")), Is.True);
+        _prompter.Verify(x => x.SelectAsync(DirectoryQuestion, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Test]
+    public async Task Interactive_CurrentDirectoryChoice_CreatesTheProjectInTheCurrentDirectory()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+
+        // The directory question is answered with its first choice by the fixture's set-up
+        CliResult result = await RunAsync("new", "--name", "MySite", "--version", "18", "--cloud", "false", "--add", "none", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(Path.Combine(_directory, "MySite.slnx")), Is.True);
+        _prompter.Verify(x => x.SelectAsync(DirectoryQuestion, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Interactive_NewDirectoryChoice_AfterTheName_CreatesTheProjectInADirectoryNamedAfterIt()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        var sequence = new MockSequence();
+        _prompter
+            .InSequence(sequence)
+            .Setup(x => x.AskAsync(It.Is<string>(question => question.EndsWith("Name of the new Umbraco project:")), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("MySite");
+        _prompter
+            .InSequence(sequence)
+            .Setup(x => x.SelectAsync(DirectoryQuestion, It.Is<IReadOnlyList<string>>(choices => choices.SequenceEqual(new[] { "In the current directory", "In a new directory named MySite" })), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("In a new directory named MySite");
+
+        CliResult result = await RunAsync("new", "--version", "18", "--cloud", "false", "--add", "none", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.Exists(Path.Combine(_directory, "MySite", "MySite.slnx")), Is.True);
+        Assert.That(File.Exists(Path.Combine(_directory, "MySite.slnx")), Is.False);
+    }
+
+    [Test]
+    public async Task Interactive_NewDirectoryWithFilesItWouldCreate_FailsBeforeTheOtherPrompts()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        Directory.CreateDirectory(Path.Combine(_directory, "MySite"));
+        File.WriteAllText(Path.Combine(_directory, "MySite", "Directory.Packages.props"), "x");
+        _prompter
+            .Setup(x => x.SelectAsync(DirectoryQuestion, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyList<string> choices, CancellationToken _) => choices[1]);
+
+        // Only the directory question is set up, so the strict mock fails the run if the version, Cloud or Products prompt is asked
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("already contains Directory.Packages.props"));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
     public async Task New_Interactive_PromptsForTheVersionAndProducts()
     {
         _environment.IsInputRedirected = false;
@@ -615,7 +783,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(JsonNode.Parse(result.Stdout)!["cloud"]!.GetValue<bool>(), Is.False);
-        _prompter.Verify(x => x.SelectAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _prompter.Verify(x => x.SelectAsync("Which Umbraco version?", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
         _prompter.Verify(x => x.ConfirmAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Once);
         _prompter.Verify(x => x.SelectManyAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -645,12 +813,12 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         // A conflict in either case: Directory.Packages.props is always created, .umbraco only for a Git deployment
         File.WriteAllText(Path.Combine(_directory, options.Length == 0 ? "Directory.Packages.props" : ".umbraco"), "x");
 
-        // Nothing is set up, so the strict mock fails the run if the version, Cloud or Products prompt is asked
+        // Only the directory question is set up, so the strict mock fails the run if the version, Cloud or Products prompt is asked
         CliResult result = await RunAsync(["new", "--name", "MySite", .. options, "--no-build", "--no-progress"]);
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
         Assert.That(result.Stderr, Does.Contain("already contains").And.Contain(options.Length == 0 ? "Directory.Packages.props" : ".umbraco"));
-        Assert.That(_prompter.Invocations, Is.Empty);
+        Assert.That(_prompter.Invocations.Select(invocation => invocation.Arguments[0]), Is.EqualTo(new[] { DirectoryQuestion }));
         Assert.That(_commands, Is.Empty);
     }
 
@@ -939,7 +1107,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         CliResult result = await RunAsync("new", "--help");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain("--name").And.Contain("--version").And.Contain("--development-mode").And.Contain("--exclude-gitignore").And.Contain("--allow-end-of-life"));
+        Assert.That(result.Stdout, Does.Contain("--name").And.Contain("--directory").And.Contain("--version").And.Contain("--development-mode").And.Contain("--exclude-gitignore").And.Contain("--allow-end-of-life"));
         Assert.That(result.Stdout, Does.Contain("--project-id").And.Not.Match("--project(?!-id)"));
         Assert.That(result.Stdout, Does.Contain("The format of the command result").And.Not.Contain("The repository root"));
     }
