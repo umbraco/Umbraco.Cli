@@ -1,5 +1,7 @@
 # CI/CD pipeline examples
 
+To start a pipeline for your own site, run `umbraco cloud pipelines create` in its repository: it writes a GitHub Actions workflow or an Azure Pipelines file fitted to your project's environments (see [Starter CI/CD pipeline](../commands/cloud.md#starter-cicd-pipeline)). For more scenarios, such as baseline projects and scheduled upgrades, see [Umbraco Cloud Samples](https://github.com/umbraco/Umbraco.Cloud.Samples).
+
 > [!NOTE]
 > These examples are a starting point and haven't been validated in a real pipeline yet. They install the CLI from NuGet with `--prerelease`, which works once a beta is published.
 

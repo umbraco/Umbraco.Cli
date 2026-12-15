@@ -1,6 +1,6 @@
 # Umbraco Cloud commands
 
-`umbraco cloud` connects a repository to its Umbraco Cloud project for local development, and lists, uploads and deploys to its environments.
+`umbraco cloud` connects a repository to its Umbraco Cloud project for local development, lists, uploads and deploys to its environments, and writes a starter pipeline that deploys to them.
 
 ## Local development configuration
 
@@ -131,3 +131,21 @@ fi
 Without `--deployment-id`, `swap` and `reject` exit with 1 when no deployment awaits a swap on the environment, or its swap is already underway.
 
 For complete pipelines, see the [CI/CD pipeline examples](../examples/README.md).
+
+## Starter CI/CD pipeline
+
+`umbraco cloud pipelines create` writes a pipeline that deploys the site to its Umbraco Cloud project, fitted to the project's environments. It's a starting point: run it once, then change the file as your project grows, for example its branches, checks and approvals.
+
+```sh
+umbraco cloud pipelines create --provider github         # writes .github/workflows/umbraco-cloud.yml
+umbraco cloud pipelines create --provider azure-devops   # writes azure-pipelines.yml
+```
+
+- A push to `main` runs a build job that publishes the site and uploads it once (`artifacts create --project`), then deploys the same artifact to each mainline environment in promotion order, all the way to the last. Each deploy job is named after the environment's alias, and runs in a GitHub or Azure DevOps environment of the same name, where you add required reviewers or approvals.
+- An environment with a deployment slot gets a rolling update: the pipeline deploys to the slot, runs a verification step for you to fill in with your own checks, then swaps it into production, or rejects it when a step fails or the run is cancelled.
+- The environments are listed from Umbraco Cloud when the command runs, so renamed environments are used as they are. Flexible environments aren't deployed to; the file names them in a comment.
+- The project ID is written into the file. The CI/CD API key is a secret of the CI system (`UMBRACO_CLOUD_API_KEY`), given only to the steps that run the CLI. The command ends by listing what to set up before the first run.
+- The pipeline installs the version of the CLI that wrote it, and the .NET SDK of the repository's `global.json` or the web project's target framework.
+- The web project is the one found from the current directory, as for the other Cloud commands, or the one given with `--project`. The file is written at the root of the git repository.
+- An existing file is only replaced with `--force`. `--dry-run` writes the pipeline to stdout instead.
+- It writes pipelines for Artifact deployments. For a project with Git deployments, see the [Git deployment example](../examples/github-actions/git-deployment.yml).

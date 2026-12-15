@@ -7,6 +7,7 @@ Every command also describes itself: run `umbraco <command> --help`, or a group 
 | `umbraco new` | [Creating a new Umbraco project](new.md) |
 | `umbraco cloud configuration connect\|pull` | [Local development configuration](cloud.md#local-development-configuration) |
 | `umbraco cloud environments list`<br>`umbraco cloud artifacts list\|show\|create`<br>`umbraco cloud deployments list\|status\|create\|swap\|reject` | [Umbraco Cloud deployments](cloud.md#umbraco-cloud-deployments) and [deploying without downtime](cloud.md#deploy-without-downtime) |
+| `umbraco cloud pipelines create` | [Starter CI/CD pipeline](cloud.md#starter-cicd-pipeline) |
 | `umbraco deploy init` | [Umbraco Deploy configuration](deploy.md#umbraco-deploy-configuration) and [Baseline connections](deploy.md#baseline-connections) |
 | `umbraco deploy schema deploy\|show` | [Umbraco Deploy schema deployments](deploy.md#umbraco-deploy-schema-deployments) |
 
