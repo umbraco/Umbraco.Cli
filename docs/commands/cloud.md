@@ -43,7 +43,7 @@ The project ID is never guessed. Without `--project-id` and `UMBRACO_CLOUD_PROJE
 umbraco cloud environments list -o json | jq -r '.environments[] | select(.canTarget) | .alias'
 ```
 
-Deploying is two steps: upload an artifact once, then deploy that artifact to each environment in turn (see [ADR 0018](../adr/0018-artifacts-are-created-once-and-deployments-only-deploy-them.md)). `artifacts create` needs exactly one source, so a pipeline never uploads whatever directory it happens to run in (see [ADR 0017](../adr/0017-uploads-and-deployments-need-an-explicit-source.md)). Without one, it fails, and when the current directory has exactly one project file it shows the command to run, with the options you gave. `deployments create` only deploys an uploaded artifact, with `--artifact-id`, and waits until the deployment completes or fails. Results are written to stdout (progress and errors to stderr), so `-o json` gives one JSON object to read the artifact ID from:
+Deploying is two steps: upload an artifact once, then deploy that artifact to each environment in turn (see [ADR 0018](../adr/0018-artifacts-are-created-once-and-deployments-only-deploy-them.md)). `artifacts create` needs exactly one source, so a pipeline never uploads whatever directory it happens to run in (see [ADR 0017](../adr/0017-uploads-and-deployments-need-an-explicit-source.md)). `deployments create` only deploys an uploaded artifact, with `--artifact-id`, and waits until the deployment completes or fails. Results are written to stdout (progress and errors to stderr), so `-o json` gives one JSON object to read the artifact ID from:
 
 ```sh
 # Published output (an Artifact deployment): publishes the project, zips and uploads it
