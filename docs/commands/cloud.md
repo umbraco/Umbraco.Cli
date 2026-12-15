@@ -56,7 +56,7 @@ umbraco cloud deployments create --artifact-id "$artifactId" --environment dev
 umbraco cloud deployments create --artifact-id "$artifactId" --environment live
 ```
 
-In text output, `artifacts create` prints the artifact ID and the command to deploy it, whatever the source. For source code without a `.umbraco` file, that command includes `--skip-preserve-umbraco-cloud-json`. Deploying is a separate command, so it can also run in a later pipeline job:
+In text output, `artifacts create` prints the artifact ID and the command to deploy it. Deploying is a separate command, so it can also run in a later pipeline job:
 
 ```sh
 # BUILD_NUMBER is a placeholder for your CI's build number, for example $GITHUB_RUN_NUMBER on GitHub Actions or $(Build.BuildNumber) in Azure Pipelines
