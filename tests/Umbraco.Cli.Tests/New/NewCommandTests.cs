@@ -1341,6 +1341,120 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(text.Stdout, Does.Not.Contain("umbraco cloud configuration pull"), "a key from the environment variable isn't saved, so pull fails");
     }
 
+    [Test]
+    public async Task Interactive_NuGetUnreachable_AsksToTryAgainAndKeepsTheAnswers()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _nuGet.FailNext("Umbraco.Templates");
+        _prompter.Setup(x => x.AskAsync(It.Is<string>(question => question.Contains("Name of the new Umbraco project")), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("MySite");
+        _prompter.Setup(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        CliResult result = await RunAsync("new", "--version", "18", "--cloud", "false", "--add", "none", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Could not reach nuget.org: No such host is known.").And.Contain("Check your internet connection."));
+        Assert.That(JsonNode.Parse(result.Stdout)!["projectPath"]!.GetValue<string>(), Does.EndWith("MySite.csproj"));
+        _prompter.Verify(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>()), Times.Once);
+
+        // The answers given before the failure aren't asked again
+        _prompter.Verify(x => x.AskAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _prompter.Verify(x => x.SelectAsync(DirectoryQuestion, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Interactive_NuGetUnreachable_NotTriedAgain_FailsWithTheNetworkErrorAndWritesNothing()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _nuGet.FailNext("Umbraco.Templates");
+        _prompter.Setup(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "false", "--add", "none", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Could not reach nuget.org: No such host is known."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task NuGetUnreachable_WithoutPrompts_FailsWithTheNetworkErrorWithoutAsking()
+    {
+        _nuGet.FailNext("Umbraco.Templates");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Error), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("Could not reach nuget.org: No such host is known."));
+        Assert.That(_prompter.Invocations, Is.Empty);
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task Interactive_NuGetUnreachableForAProductPackage_AsksToTryAgainAfterTheProducts()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        _nuGet.FailNext("Umbraco.Forms");
+        _prompter.Setup(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--version", "18", "--cloud", "false", "--add", "forms", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(PackageIds(JsonNode.Parse(result.Stdout)!), Does.Contain("Umbraco.Forms"));
+        _prompter.Verify(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_CheckUnreachable_AsksToTryAgainWithTheSameIdAndKey()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
+        _prompter.InSequence(sequence).Setup(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        SetUpProductsLast(sequence);
+        SetUpUnreachableCheckThenAccepted("key-1");
+        _cloudApi
+            .Setup(x => x.GetConfigurationAsync(It.Is<CloudCredentials>(credentials => credentials.ProjectId == ProjectId && credentials.ApiKey == "key-1"), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProjectConfiguration("development", new Dictionary<string, string> { ["UMBRACO_DEPLOY_API_SECRET"] = "s3cr3t" }));
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("pulled"));
+        Assert.That(result.Stderr, Does.Contain("No such host is known.").And.Contain("Check your internet connection."));
+        _prompter.Verify(x => x.AskOptionalSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _cloudApi.Verify(x => x.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.That(result.ToString(), Does.Not.Contain("key-1").And.Not.Contain("s3cr3t"));
+    }
+
+    [Test]
+    public async Task Interactive_Cloud_CheckUnreachable_NotTriedAgain_CreatesTheProjectWithoutConnecting()
+    {
+        MockSequence sequence = SetUpInteractiveSequenceUntilTheProjectId();
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(ProjectId);
+        _prompter.InSequence(sequence).Setup(x => x.AskOptionalSecretAsync(CloudConnector.ApiKeyOptionalQuestion, It.IsAny<CancellationToken>())).ReturnsAsync("key-1");
+        _prompter.InSequence(sequence).Setup(x => x.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        SetUpProductsLast(sequence);
+        SetUpUnreachableCheckThenAccepted("key-1");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!["configuration"]!.GetValue<string>(), Is.EqualTo("not-configured"));
+        Assert.That(result.Stderr, Does.Contain("umbraco cloud configuration connect"));
+        _cloudApi.Verify(x => x.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    private void SetUpUnreachableCheckThenAccepted(string key)
+    {
+        var unreachable = new HttpRequestException("No such host is known.");
+        _cloudApi
+            .SetupSequence(x => x.GetLatestDeploymentIdAsync(It.Is<CloudCredentials>(credentials => credentials.ApiKey == key), null, false, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CliException($"Umbraco Cloud failed getting the latest deployment ({unreachable.Message}).", ExitCodes.Error, innerException: unreachable))
+            .ReturnsAsync("deployment-1");
+    }
+
     private void SetUpEmptyProjectId()
         => _prompter.Setup(x => x.AskOptionalAsync(CloudConnector.ProjectIdQuestion, It.IsAny<CancellationToken>())).ReturnsAsync(string.Empty);
 

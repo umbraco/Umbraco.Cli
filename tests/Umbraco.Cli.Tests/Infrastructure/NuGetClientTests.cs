@@ -108,6 +108,62 @@ public class NuGetClientTests
     }
 
     [Test]
+    public void GetVersionsAsync_Unreachable_ThrowsANetworkErrorAfterRetries()
+    {
+        var timeProvider = new FakeTimeProvider();
+        for (int i = 0; i < 3; i++)
+        {
+            _handler.Throw(new HttpRequestException("No such host is known."));
+        }
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => TimeAdvancer.RunAsync(
+            CreateClient(timeProvider).GetVersionsAsync("Umbraco.Cms", CancellationToken.None),
+            timeProvider,
+            TimeSpan.FromSeconds(5)))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Could not reach nuget.org: No such host is known."));
+        Assert.That(NetworkRetry.IsNetworkFailure(exception, CancellationToken.None), Is.True);
+        Assert.That(_handler.Requests, Has.Count.EqualTo(3));
+    }
+
+    [Test]
+    public void GetVersionsAsync_Timeout_IsANetworkErrorNotACancellation()
+    {
+        var timeProvider = new FakeTimeProvider();
+        for (int i = 0; i < 3; i++)
+        {
+            // What HttpClient throws when its timeout elapses
+            _handler.Throw(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.", new TimeoutException()));
+        }
+
+        CliException exception = Assert.ThrowsAsync<CliException>(() => TimeAdvancer.RunAsync(
+            CreateClient(timeProvider).GetVersionsAsync("Umbraco.Cms", CancellationToken.None),
+            timeProvider,
+            TimeSpan.FromSeconds(5)))!;
+
+        Assert.That(exception.Message, Is.EqualTo("Could not reach nuget.org: no response within 100 seconds."));
+        Assert.That(NetworkRetry.IsNetworkFailure(exception, CancellationToken.None), Is.True);
+    }
+
+    [Test]
+    public async Task GetVersionsAsync_AfterAFailure_TriesAgain()
+    {
+        var timeProvider = new FakeTimeProvider();
+        for (int i = 0; i < 3; i++)
+        {
+            _handler.Throw(new HttpRequestException("No such host is known."));
+        }
+
+        _handler.Respond(HttpStatusCode.OK, ServiceIndex).Respond(HttpStatusCode.OK, """{ "items": [] }""");
+        NuGetClient client = CreateClient(timeProvider);
+        Assert.ThrowsAsync<CliException>(() => TimeAdvancer.RunAsync(client.GetVersionsAsync("Umbraco.Cms", CancellationToken.None), timeProvider, TimeSpan.FromSeconds(5)));
+
+        // The failure isn't cached, so trying again (as umbraco new offers) makes the requests again
+        Assert.That(await client.GetVersionsAsync("Umbraco.Cms", CancellationToken.None), Is.Empty);
+        Assert.That(_handler.Requests, Has.Count.EqualTo(5));
+    }
+
+    [Test]
     public void GetDependencies_PrefersNet10ThenOlderNetThenNetStandard()
     {
         static NuGetDependency Dependency(string id) => new(id, NuGet.Versioning.VersionRange.All);

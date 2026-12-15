@@ -1,10 +1,12 @@
 using System.Net;
 using Moq;
+using Moq.Language;
 using NUnit.Framework;
 using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Credentials;
+using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
 using Umbraco.Cli.Tests.TestHelpers;
 
@@ -201,9 +203,10 @@ public class CloudConnectorTests
     }
 
     [Test]
-    public async Task Interactive_NetworkFailure_WarnsAndReturnsNull()
+    public async Task Interactive_NetworkFailure_NotTriedAgain_WarnsAndReturnsNull()
     {
         SetUpAnswers(id: ProjectId, key: "key-1");
+        _prompter.Setup(p => p.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(false);
         _cloudApi.Setup(api => api.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("No route to host."));
 
@@ -211,6 +214,26 @@ public class CloudConnectorTests
 
         Assert.That(connection, Is.Null);
         Assert.That(Warnings().Single(), Does.Contain("No route to host."));
+    }
+
+    [Test]
+    public async Task Interactive_NetworkFailure_TriedAgain_ChecksTheSameIdAndKeyWithoutUsingUpTheChecks()
+    {
+        SetUpAnswers(id: ProjectId, key: "key-1");
+        _prompter.Setup(p => p.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        ISetupSequentialResult<Task<string?>> checks = _cloudApi.SetupSequence(api => api.GetLatestDeploymentIdAsync(It.IsAny<CloudCredentials>(), null, false, It.IsAny<CancellationToken>()));
+        for (int i = 0; i < CloudConnector.MaxChecks; i++)
+        {
+            checks = checks.ThrowsAsync(new HttpRequestException("No route to host."));
+        }
+
+        checks.ReturnsAsync("deployment-1");
+
+        CloudConnection? connection = await Connector().ConnectAsync(null, interactive: true, CancellationToken.None);
+
+        Assert.That(connection, Is.EqualTo(new CloudConnection(ProjectId, "key-1", SaveApiKey: true)));
+        _prompter.Verify(p => p.AskOptionalSecretAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _prompter.Verify(p => p.ConfirmAsync(NetworkRetry.Question, true, It.IsAny<CancellationToken>()), Times.Exactly(CloudConnector.MaxChecks));
     }
 
     [Test]

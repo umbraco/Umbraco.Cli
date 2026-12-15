@@ -148,6 +148,18 @@ internal sealed class CloudConnector(ICloudApiClient cloudApiClient, IPrompter p
                     return null;
                 }
             }
+            catch (Exception exception) when (NetworkRetry.IsNetworkFailure(exception, cancellationToken))
+            {
+                // Umbraco Cloud couldn't be reached, which says nothing about the ID and key: they're checked again if asked to, without using up a check
+                if (await NetworkRetry.AskAsync(exception, prompter, reporter, cancellationToken))
+                {
+                    check--;
+                    continue;
+                }
+
+                reporter.Info(ContinueWithoutConnecting);
+                return null;
+            }
             catch (Exception exception) when (exception is not OperationCanceledException || cancellationToken.IsCancellationRequested is false)
             {
                 // Whatever fails (also an unparsable response), the project is created without the connection; the messages never quote the key
