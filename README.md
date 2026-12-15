@@ -18,7 +18,7 @@ Run a group without a command, such as `umbraco cloud deployments`, to see its c
 
 ## Installation
 
-Requires the [.NET SDK 10](https://dotnet.microsoft.com/download) or later.
+Requires the [.NET SDK 10](https://dotnet.microsoft.com/download) or later. The tool runs on .NET 10 when it's installed, and otherwise on the newest major installed, such as .NET 11, so a pipeline that installs only the SDK from a site's `global.json` needs no extra runtime.
 
 ```sh
 dotnet tool install --global Umbraco.Cli

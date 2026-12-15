@@ -142,6 +142,37 @@ stages:
             artifact: nupkg
             condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
+      # The tool targets net10.0 but rolls forward (RollForward in Umbraco.Cli.csproj), so it must start where the only runtime is a newer
+      # major, as on an agent that installs only an STS SDK from a site's global.json. A container is used because the hosted images come with
+      # several runtimes, which would hide a regression.
+      - job: RollForward
+        displayName: Run the tool on a newer .NET major only
+        dependsOn: Build
+        pool:
+          vmImage: ubuntu-latest
+        container: mcr.microsoft.com/dotnet/sdk:11.0
+        steps:
+          - checkout: none
+
+          - download: current
+            displayName: Download NuGet packages
+            artifact: nupkg
+
+          - script: |
+              dotnet --list-runtimes
+              if dotnet --list-runtimes | grep -q 'Microsoft.NETCore.App 10\.'; then
+                echo "##vso[task.logissue type=error]A .NET 10 runtime is present, so this job proves nothing."
+                exit 1
+              fi
+            displayName: Check that no .NET 10 runtime is present
+
+          # --source (not --add-source) installs the package just built: with --add-source, a newer published version could win
+          - script: dotnet tool install Umbraco.Cli --tool-path $(Agent.TempDirectory)/tool --source $(Pipeline.Workspace)/nupkg --prerelease
+            displayName: Install the tool
+
+          - script: $(Agent.TempDirectory)/tool/umbraco --help
+            displayName: Run umbraco --help
+
   # Stage: Software Bill of Materials, made and licence-checked on every build, alongside Build
   - template: stages/generate-sbom.yaml
     parameters:

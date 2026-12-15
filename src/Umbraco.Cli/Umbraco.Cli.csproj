@@ -5,6 +5,12 @@
     <IsAotCompatible>true</IsAotCompatible>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>umbraco</ToolCommandName>
+    <!--
+      The tool targets the LTS release (net10.0), but it runs on the newest major runtime when 10.x is missing, such as on a pipeline agent
+      that installs only an STS SDK from a site's global.json. A 10.x runtime is still preferred when it's installed. Set here rather than in
+      Directory.Build.props, so the test executables don't roll forward.
+    -->
+    <RollForward>Major</RollForward>
     <PackageId>Umbraco.Cli</PackageId>
     <Title>Umbraco CLI</Title>
     <Description>Command-line tool for Umbraco products and services in development and CI pipelines.</Description>
