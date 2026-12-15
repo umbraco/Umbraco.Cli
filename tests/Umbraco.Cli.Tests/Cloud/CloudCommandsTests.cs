@@ -643,6 +643,47 @@ public class CloudCommandsTests
         Assert.That(result.Stdout, Does.Not.Contain("Deploy it with"));
     }
 
+    [Test]
+    public async Task ArtifactsCreate_PublishedOutputPath_ShowsHowToDeploy()
+    {
+        string publish = Directory.CreateDirectory(Path.Combine(_directory, "publish")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(publish, "Umbraco.Core.dll"), "dll");
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", publish);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.EndWith("Deploy it with: umbraco cloud deployments create --artifact-id a-1 --environment <alias>" + Environment.NewLine));
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_SourceCodePath_ShowsHowToDeploy()
+    {
+        string repository = CreateRepository(dotUmbraco: true);
+        _git.Setup(x => x.ListFilesAsync(repository, It.IsAny<CancellationToken>())).ReturnsAsync([".umbraco", "src/Site/Site.csproj"]);
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", repository);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("for a Git deployment (source code)"));
+        Assert.That(result.Stdout, Does.EndWith("Deploy it with: umbraco cloud deployments create --artifact-id a-1 --environment <alias>" + Environment.NewLine));
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_SourceCodeWithoutDotUmbraco_ShowsHowToDeployWithoutPreservingUmbracoCloudJson()
+    {
+        string source = Directory.CreateDirectory(Path.Combine(_directory, "src")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(source, "Site.csproj"), "<Project />");
+        _git.Setup(x => x.ListFilesAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(["Site.csproj"]);
+        RespondToUpload("""{ "artifactId": "a-1", "fileSize": 100 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--path", source);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.EndWith("Deploy it with: umbraco cloud deployments create --artifact-id a-1 --environment <alias> --skip-preserve-umbraco-cloud-json" + Environment.NewLine));
+    }
+
     [TestCase("-c")]
     [TestCase("--configuration")]
     public async Task ArtifactsCreate_Configuration_IsPassedToDotnetPublish(string option)

@@ -49,9 +49,13 @@ internal sealed class ArtifactsCreateCommandHandler
         // use the current directory's
         string? searchDirectory = source.Directory is not null && WebProjectLocator.IsInside(source.Directory, _environment.CurrentDirectory) is false ? source.Directory : null;
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment, projectFile: source.Project, searchDirectory: searchDirectory);
-        ArtifactResponse artifact = await _uploader.UploadAsync(credentials, source, cancellationToken);
+        UploadedArtifact uploaded = await _uploader.UploadAsync(credentials, source, cancellationToken);
 
-        _output.Write(artifact, CliJsonContext.Default.ArtifactResponse, result => ArtifactText.Uploaded(result, includeSize: true) + Environment.NewLine + ArtifactText.DeployHint(result.ArtifactId));
+        // Every upload ends with the command to deploy it, whatever the source, with the options its deployment type needs
+        _output.Write(
+            uploaded.Response,
+            CliJsonContext.Default.ArtifactResponse,
+            result => ArtifactText.Uploaded(result, includeSize: true) + Environment.NewLine + ArtifactText.DeployHint(result.ArtifactId, uploaded.SkipPreserveUmbracoCloudJson));
         return ExitCodes.Success;
     }
 

@@ -68,10 +68,11 @@ internal static partial class ArtifactText
     }
 
     /// <summary>
-    /// Gets how to deploy the uploaded Artifact to an environment.
+    /// Gets how to deploy the uploaded Artifact to an environment, with <c>--skip-preserve-umbraco-cloud-json</c> when deploying it needs that
+    /// (source code without a <c>.umbraco</c> file, see <see cref="UploadedArtifact.SkipPreserveUmbracoCloudJson" />).
     /// </summary>
-    public static string DeployHint(string artifactId)
-        => $"Deploy it with: umbraco cloud deployments create --artifact-id {artifactId} --environment <alias>";
+    public static string DeployHint(string artifactId, bool skipPreserveUmbracoCloudJson = false)
+        => $"Deploy it with: umbraco cloud deployments create --artifact-id {artifactId} --environment <alias>{(skipPreserveUmbracoCloudJson ? " --skip-preserve-umbraco-cloud-json" : string.Empty)}";
 
     // Also keeps a stored value from writing terminal escape sequences (ESC is a control character)
     private static string OneLine(string value) => WhitespaceOrControlPattern().Replace(value, " ").Trim();

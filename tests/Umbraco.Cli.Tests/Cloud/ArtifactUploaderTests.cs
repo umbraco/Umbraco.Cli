@@ -69,7 +69,7 @@ public class ArtifactUploaderTests
         _api.Setup(x => x.CompleteArtifactUploadAsync(Credentials, It.Is<ArtifactUploadTarget>(t => t.ArtifactId == "a-1"), ZipMd5, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ArtifactResponse { ArtifactId = "a-1" });
 
-        ArtifactResponse artifact = await CreateUploader(maxArtifactSize: 100).UploadAsync(Credentials, new ArtifactSource(_zip, null, null, "d", "v"), CancellationToken.None);
+        ArtifactResponse artifact = (await CreateUploader(maxArtifactSize: 100).UploadAsync(Credentials, new ArtifactSource(_zip, null, null, "d", "v"), CancellationToken.None)).Response;
 
         Assert.That(artifact.ArtifactId, Is.EqualTo("a-1"));
         _storage.Verify(x => x.UploadAsync(UploadUri, _zip, It.IsAny<IProgress<long>>(), It.IsAny<CancellationToken>()), Times.Once);
