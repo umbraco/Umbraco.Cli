@@ -116,7 +116,7 @@ internal sealed class NewCommandHandler
 
         PackagePlan plan = PackagePlan.Create(catalog, cloud, selected, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
         // Before anything is written: a package without a compatible version would otherwise leave a project that blocks the next run
-        IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.ResolveAsync(plan, cmsVersion, cancellationToken);
+        IReadOnlyList<PackageOutcome> packageResults = await RetryOnNetworkFailureAsync(() => _packageInstaller.ResolveAsync(plan, cmsVersion, cancellationToken), interactive, cancellationToken);
 
         var filesWritten = new List<string>();
         Directory.CreateDirectory(repositoryRoot);
@@ -126,7 +126,7 @@ internal sealed class NewCommandHandler
             _readiness.AddScaffold(repositoryRoot, projectPath, cmsVersion.Major, settings.IsGitDeployment, catalog, filesWritten);
         }
 
-        UmbracoMajor major = await _releases.GetMajorAsync(cmsVersion.Major, cancellationToken);
+        UmbracoMajor major = await RetryOnNetworkFailureAsync(() => _releases.GetMajorAsync(cmsVersion.Major, cancellationToken), interactive, cancellationToken);
         await _packageInstaller.InstallAsync(packageResults, projectPath, cancellationToken);
         // Before the build, which puts the UserSecretsId in the assembly the site reads it from
         // A key from UMBRACO_CLOUD_API_KEY isn't saved, so pull could fail without it: a failed pull is retried with connect, like the next step
@@ -229,9 +229,15 @@ internal sealed class NewCommandHandler
         return selected == newDirectory ? Path.Combine(currentDirectory, name) : currentDirectory;
     }
 
+    /// <summary>
+    /// Runs a call to nuget.org; in an interactive run, a network failure asks whether to try again, so the answers already given aren't lost.
+    /// </summary>
+    private Task<T> RetryOnNetworkFailureAsync<T>(Func<Task<T>> call, bool interactive, CancellationToken cancellationToken)
+        => NetworkRetry.RunAsync(call, interactive, _prompter, _reporter, cancellationToken);
+
     private async Task<NuGetVersion> ResolveNewVersionAsync(NewSettings settings, bool interactive, CancellationToken cancellationToken)
     {
-        IReadOnlyList<NuGetVersion> versions = await _releases.GetTemplateVersionsAsync(cancellationToken);
+        IReadOnlyList<NuGetVersion> versions = await RetryOnNetworkFailureAsync(() => _releases.GetTemplateVersionsAsync(cancellationToken), interactive, cancellationToken);
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
         NuGetVersion version;
@@ -240,7 +246,7 @@ internal sealed class NewCommandHandler
             var choices = new List<(string Label, NuGetVersion Version)>();
             foreach (IGrouping<int, NuGetVersion> group in versions.Where(candidate => candidate.IsPrerelease is false).GroupBy(candidate => candidate.Major).OrderByDescending(group => group.Key))
             {
-                UmbracoMajor candidateMajor = await _releases.GetMajorAsync(group.Key, cancellationToken);
+                UmbracoMajor candidateMajor = await RetryOnNetworkFailureAsync(() => _releases.GetMajorAsync(group.Key, cancellationToken), interactive, cancellationToken);
                 if (candidateMajor.GetPhase(now) != LifecyclePhase.EndOfLife)
                 {
                     NuGetVersion newest = group.Max()!;
@@ -261,7 +267,7 @@ internal sealed class NewCommandHandler
             version = UmbracoReleases.Resolve(settings.Version ?? "latest", versions);
         }
 
-        UmbracoMajor major = await _releases.GetMajorAsync(version.Major, cancellationToken);
+        UmbracoMajor major = await RetryOnNetworkFailureAsync(() => _releases.GetMajorAsync(version.Major, cancellationToken), interactive, cancellationToken);
         LifecyclePhase phase = major.GetPhase(now);
         if (phase == LifecyclePhase.EndOfLife && settings.AllowEndOfLife is false)
         {

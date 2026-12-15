@@ -1,4 +1,5 @@
 using NuGet.Versioning;
+using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.NuGet;
 
 namespace Umbraco.Cli.Tests.TestHelpers;
@@ -9,6 +10,7 @@ namespace Umbraco.Cli.Tests.TestHelpers;
 internal sealed class FakeNuGetClient : INuGetClient
 {
     private readonly Dictionary<string, List<NuGetPackageVersion>> _packages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _failures = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Adds a package version with <c>net10.0</c> dependencies given as <c>"Id Range"</c>, e.g. <c>"Umbraco.Cms.Core [17.0.0, 18.0.0)"</c>.
@@ -29,7 +31,25 @@ internal sealed class FakeNuGetClient : INuGetClient
         return this;
     }
 
+    /// <summary>
+    /// Makes the next lookups of a package fail as nuget.org does when it can't be reached.
+    /// </summary>
+    public FakeNuGetClient FailNext(string id, int times = 1)
+    {
+        _failures[id] = _failures.GetValueOrDefault(id) + times;
+        return this;
+    }
+
     public Task<IReadOnlyList<NuGetPackageVersion>> GetVersionsAsync(string packageId, CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyList<NuGetPackageVersion>>(
+    {
+        if (_failures.GetValueOrDefault(packageId) > 0)
+        {
+            _failures[packageId]--;
+            var unreachable = new HttpRequestException("No such host is known.");
+            return Task.FromException<IReadOnlyList<NuGetPackageVersion>>(new CliException($"Could not reach nuget.org: {unreachable.Message}", ExitCodes.Error, innerException: unreachable));
+        }
+
+        return Task.FromResult<IReadOnlyList<NuGetPackageVersion>>(
             _packages.TryGetValue(packageId, out List<NuGetPackageVersion>? versions) ? versions.OrderBy(version => version.Version).ToList() : []);
+    }
 }

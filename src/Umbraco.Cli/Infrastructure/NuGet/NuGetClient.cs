@@ -33,7 +33,23 @@ internal sealed class NuGetClient : INuGetClient
     }
 
     public Task<IReadOnlyList<NuGetPackageVersion>> GetVersionsAsync(string packageId, CancellationToken cancellationToken)
-        => _versions.GetOrAdd(packageId, id => LoadVersionsAsync(id, cancellationToken));
+    {
+        Task<IReadOnlyList<NuGetPackageVersion>> versions = _versions.GetOrAdd(packageId, id => LoadVersionsAsync(id, cancellationToken));
+        if (versions.IsFaulted || versions.IsCanceled)
+        {
+            // A failure isn't cached, so a command that tries again after a network failure loads them again
+            versions = LoadVersionsAsync(packageId, cancellationToken);
+            _versions[packageId] = versions;
+        }
+
+        return versions;
+    }
+
+    /// <summary>
+    /// Gets whether a request failed to reach nuget.org: no connection, or no response within the HTTP client's timeout (not a cancellation).
+    /// </summary>
+    private static bool IsUnreachable(Exception exception, CancellationToken cancellationToken)
+        => exception is HttpRequestException || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested is false);
 
     private static NuGetPackageVersion? ToPackageVersion(string packageId, NuGetProtocol.CatalogEntry entry)
     {
@@ -57,7 +73,12 @@ internal sealed class NuGetClient : INuGetClient
 
     private async Task<IReadOnlyList<NuGetPackageVersion>> LoadVersionsAsync(string packageId, CancellationToken cancellationToken)
     {
-        string baseUrl = await (_registrationsBaseUrl ??= LoadRegistrationsBaseUrlAsync(cancellationToken));
+        if (_registrationsBaseUrl is null || _registrationsBaseUrl.IsFaulted || _registrationsBaseUrl.IsCanceled)
+        {
+            _registrationsBaseUrl = LoadRegistrationsBaseUrlAsync(cancellationToken);
+        }
+
+        string baseUrl = await _registrationsBaseUrl;
         NuGetProtocol.RegistrationIndex? index = await GetAsync(
             $"{baseUrl}{packageId.ToLowerInvariant()}/index.json",
             NuGetJsonContext.Default.RegistrationIndex,
@@ -120,13 +141,15 @@ internal sealed class NuGetClient : INuGetClient
                     return await response.Content.ReadFromJsonAsync(typeInfo, cancellationToken);
                 }
             }
-            catch (HttpRequestException exception) when (attempt < MaxAttempts)
+            catch (Exception exception) when (IsUnreachable(exception, cancellationToken) && attempt < MaxAttempts)
             {
                 _reporter.Verbose($"GET {url} failed: {exception.Message}");
             }
-            catch (HttpRequestException exception)
+            catch (Exception exception) when (IsUnreachable(exception, cancellationToken))
             {
-                throw new CliException($"Could not reach nuget.org: {exception.Message}", ExitCodes.Error, innerException: exception);
+                // A timeout is a network failure, not a cancellation, so it isn't reported as one
+                string failure = exception is OperationCanceledException ? $"no response within {_httpClient.Timeout.TotalSeconds:0} seconds." : exception.Message;
+                throw new CliException($"Could not reach nuget.org: {failure}", ExitCodes.Error, innerException: exception);
             }
 
             await Task.Delay(TimeSpan.FromSeconds(Math.Pow(2, attempt)), _timeProvider, cancellationToken);
