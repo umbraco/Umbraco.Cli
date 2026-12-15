@@ -1,3 +1,5 @@
+using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Text.RegularExpressions;
 
 namespace Umbraco.Cli.Infrastructure;
@@ -26,6 +28,66 @@ internal static partial class OptionTokens
     {
         string name = GetName(token);
         return name.Length <= MaxSafeNameLength && SafeNamePattern().IsMatch(name) ? name : null;
+    }
+
+    /// <summary>
+    /// Gets the command line with long option names written in another case (<c>--Description</c>) written as the option's own name (<c>--description</c>),
+    /// as PowerShell users and pipeline tasks may write them; the same array when there's none.
+    /// Only a token the parser didn't recognise, before the <c>--</c> separator, that is a long name of an option of the parsed command (or a recursive
+    /// option of its parents) ignoring case, is changed, so a value is never changed. Short names (<c>-c</c>) stay case-sensitive, as <c>-c</c> and
+    /// <c>-C</c> could be different options, and the tokens after <c>--</c> are forwarded as typed (as by <c>umbraco new</c> to <c>dotnet new</c>).
+    /// </summary>
+    public static string[] MatchLongNameCase(string[] args, ParseResult parseResult)
+    {
+        var unmatched = new HashSet<string>(parseResult.UnmatchedTokens, StringComparer.Ordinal);
+        if (unmatched.Count == 0)
+        {
+            return args;
+        }
+
+        List<string> names = GetLongNames(parseResult.CommandResult);
+        string[]? matched = null;
+        for (int i = 0; i < args.Length && args[i] != "--"; i++)
+        {
+            string token = args[i];
+            if (unmatched.Contains(token) is false || token.StartsWith("--", StringComparison.Ordinal) is false)
+            {
+                continue;
+            }
+
+            string name = GetName(token);
+            string[] candidates = names.Where(candidate => string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToArray();
+            if (candidates.Length == 1 && candidates[0] != name)
+            {
+                matched ??= (string[])args.Clone();
+                matched[i] = candidates[0] + token[name.Length..];
+            }
+        }
+
+        return matched ?? args;
+    }
+
+    /// <summary>
+    /// The long names (and long aliases) of the options of a command and the recursive options of its parents, such as the global options.
+    /// </summary>
+    private static List<string> GetLongNames(CommandResult commandResult)
+    {
+        var names = new List<string>();
+        bool own = true;
+        for (SymbolResult? result = commandResult; result is not null; result = result.Parent)
+        {
+            if (result is CommandResult command)
+            {
+                foreach (Option option in command.Command.Options.Where(option => own || option.Recursive))
+                {
+                    names.AddRange(new[] { option.Name }.Concat(option.Aliases).Where(name => name.StartsWith("--", StringComparison.Ordinal)));
+                }
+
+                own = false;
+            }
+        }
+
+        return names;
     }
 
     // \z, not $: $ also matches before a trailing newline

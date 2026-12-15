@@ -10,6 +10,7 @@ These are the target conventions. The `umbraco deploy` commands don't follow the
 - **Standard verbs** are `list`, `show` (the details of a thing), `status` (the state of an operation), `create` and `delete`. Use a domain verb where it reads better: `swap`, `reject`, `pull`, `connect`.
 - **IDs are options named `--{noun}-id`**, not positional arguments.
 - **Options are kebab-case.** Use the shared names where they apply: `-e/--environment`, `--project-id`, `--take/--skip`, `--wait/--no-wait/--timeout`, `--non-interactive` and `--dry-run`.
+- **Long option names are case-insensitive**: `--Description` is read as `--description`, as PowerShell users and pipeline tasks may write them. Only option names change, never their values. Short names (`-c`) stay case-sensitive, and the tokens after `--` are forwarded as typed.
 
 ## Behaviour
 

@@ -119,9 +119,16 @@ internal sealed class CliApplication
     }
 
     /// <summary>
-    /// Parses the command line with the CLI-wide parser settings, without invoking the command.
+    /// Parses the command line with the CLI-wide parser settings, without invoking the command. Long option names are case-insensitive: when the
+    /// command line has one in another case (<c>--Description</c>), it's parsed again with the option's own name (see <see cref="OptionTokens.MatchLongNameCase" />).
     /// </summary>
-    internal ParseResult Parse(string[] args) => CreateRootCommand().Parse(args, ParserConfiguration);
+    internal ParseResult Parse(string[] args)
+    {
+        Command rootCommand = CreateRootCommand();
+        ParseResult parseResult = rootCommand.Parse(args, ParserConfiguration);
+        string[] matched = OptionTokens.MatchLongNameCase(args, parseResult);
+        return ReferenceEquals(matched, args) ? parseResult : rootCommand.Parse(matched, ParserConfiguration);
+    }
 
     internal Command CreateRootCommand()
     {

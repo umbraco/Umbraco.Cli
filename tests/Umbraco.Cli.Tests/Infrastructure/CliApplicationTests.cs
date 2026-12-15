@@ -162,6 +162,52 @@ public class CliApplicationTests
     }
 
     [Test]
+    public void LongOptionNameInAnotherCase_IsReadAsTheOption()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["cloud", "artifacts", "create", "--file", "site.zip", "--Description", "Build 42", "--VERSION=42", "--Output", "json"]);
+
+        Assert.That(parseResult.Errors, Is.Empty);
+        Assert.That(parseResult.GetValue<string>("--description"), Is.EqualTo("Build 42"));
+        Assert.That(parseResult.GetValue<string>("--version"), Is.EqualTo("42"));
+        Assert.That(parseResult.GetValue<string>("--output"), Is.EqualTo("json"), "a global option too");
+    }
+
+    [Test]
+    public void ShortOptionNameInAnotherCase_IsStillAnError()
+    {
+        // -c and -C could be different options, so short names stay case-sensitive
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["cloud", "artifacts", "create", "--project", "src", "-C", "Debug"]);
+
+        Assert.That(parseResult.Errors, Is.Not.Empty);
+    }
+
+    [Test]
+    public void LongOptionNameInAnotherCase_ThatIsntAnOptionOfTheCommand_IsStillAnError()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["cloud", "artifacts", "create", "--file", "site.zip", "--Environment", "dev"]);
+
+        Assert.That(parseResult.Errors, Is.Not.Empty);
+    }
+
+    [Test]
+    public void TokensAfterTheSeparator_AreForwardedAsTyped()
+    {
+        // umbraco new forwards the tokens after -- to dotnet new, whose options are its own
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["new", "--name", "MySite", "--", "--Name", "Other"]);
+
+        Assert.That(parseResult.GetValue<string>("--name"), Is.EqualTo("MySite"));
+        Assert.That(parseResult.Tokens.Count(token => token.Value == "--Name"), Is.EqualTo(1), "the forwarded --Name isn't changed to umbraco new's --name");
+    }
+
+    [Test]
     public void OptionValueStartingWithAt_IsTakenLiterally()
     {
         // Response files are off: @file is a value, not a file whose contents are spliced in
