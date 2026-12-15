@@ -32,6 +32,8 @@ public class CloudCommandsTests
 
     private const string WebProjectText = "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>";
 
+    private const string NoSourceError = "error: Specify what to upload: --project to publish and upload an Umbraco project, --path for a directory, or --file for a zip file.";
+
     private FakeEnvironment _environment = null!;
     private FakeHttpMessageHandler _handler = null!;
     private Mock<IGit> _git = null!;
@@ -521,8 +523,60 @@ public class CloudCommandsTests
         CliResult result = await RunAsync("cloud", "artifacts", "create");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
-        Assert.That(result.Stderr, Does.Contain("Specify one of --file, --path or --project."));
+        Assert.That(result.Stderr, Does.Contain(NoSourceError));
+
+        // No project file in the current directory, so no command to suggest: there's deliberately no default source (ADR 0017)
+        Assert.That(result.Stderr, Does.Contain("hint: Run 'umbraco cloud artifacts create --help' for details.").And.Not.Contain("--project \""));
         Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_NoSourceNextToOneProjectFile_SuggestsTheProjectCommandWithTheOtherOptions()
+    {
+        CreateRepository(dotUmbraco: false);
+        _environment.CurrentDirectory = Path.Combine(_directory, "repository", "src", "Site");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--description", "First upload", "--type", "artifact", "-c", "Debug", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain(NoSourceError));
+        Assert.That(result.Stderr, Does.Contain(string.Join(Environment.NewLine,
+            "hint: To publish and upload Site.csproj, run:",
+            "  umbraco cloud artifacts create --description \"First upload\" -c Debug -o json --project \"Site.csproj\"")));
+
+        // --type can't be used with --project, so it's left out of the command
+        Assert.That(result.Stderr, Does.Not.Contain("--type"));
+        Assert.That(_handler.Requests, Is.Empty);
+        VerifyNeverPublished();
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_NoSourceNextToAGitDeploymentProject_SuggestsUploadingTheSourceCode()
+    {
+        CreateRepository(dotUmbraco: true);
+        _environment.CurrentDirectory = Path.Combine(_directory, "repository", "src", "Site");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain(string.Join(Environment.NewLine,
+            "hint: Site.csproj deploys its source code (it has a .umbraco file). To upload the source code, run:",
+            $"  umbraco cloud artifacts create --path \"{Path.Combine("..", "..")}\"")));
+        Assert.That(_handler.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task ArtifactsCreate_NoSourceNextToTwoProjectFiles_SuggestsNoCommand()
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(_directory, "two")).FullName;
+        File.WriteAllText(Path.Combine(directory, "Site.csproj"), WebProjectText);
+        File.WriteAllText(Path.Combine(directory, "Other.csproj"), WebProjectText);
+        _environment.CurrentDirectory = directory;
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain("hint: Run 'umbraco cloud artifacts create --help' for details.").And.Not.Contain("--project \""));
     }
 
     [TestCase("cloud", "artifacts", "create", "--path", "")]
