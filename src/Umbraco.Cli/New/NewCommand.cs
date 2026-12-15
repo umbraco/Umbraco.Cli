@@ -29,6 +29,11 @@ internal static class NewCommand
             HelpName = "project-id",
         };
         var name = new Option<string>("--name", "-n") { Description = "The name of the new Umbraco project." };
+        var directory = new Option<string>("--directory")
+        {
+            Description = "The directory to create the new Umbraco project in, created when it doesn't exist. Without it, an interactive terminal asks whether to use the current directory or a new one named after the project; without prompts, it's the current directory.",
+            HelpName = "path",
+        };
         var version = new Option<string>("--version") { Description = "The Umbraco version of the new project: latest (default), lts, rc, beta, next, a major (17), a major.minor (17.2) or an exact version.", HelpName = "version" };
         var developmentMode = new Option<string>("--development-mode")
         {
@@ -46,12 +51,13 @@ internal static class NewCommand
             Arity = ArgumentArity.ZeroOrMore,
         };
 
-        var command = new Command("new", "Create a new Umbraco project in the current directory, optionally for Umbraco Cloud.")
+        var command = new Command("new", "Create a new Umbraco project, in the current directory or a new one, optionally for Umbraco Cloud.")
         {
             cloud,
             deploymentType,
             projectId,
             name,
+            directory,
             version,
             developmentMode,
             excludeGitignore,
@@ -84,6 +90,7 @@ internal static class NewCommand
                 DeploymentType = parseResult.GetValue(deploymentType),
                 ProjectId = parseResult.GetValue(projectId),
                 Name = parseResult.GetValue(name),
+                Directory = parseResult.GetValue(directory),
                 Version = parseResult.GetValue(version),
                 DevelopmentMode = parseResult.GetValue(developmentMode),
                 ExcludeGitignore = parseResult.GetValue(excludeGitignore),

@@ -16,6 +16,10 @@ internal sealed class NewCommandHandler
 {
     private const string NoProductsKey = "none";
 
+    private const string DirectoryQuestion = "Where should the new Umbraco project be created?";
+
+    private const string CurrentDirectoryChoice = "In the current directory";
+
     private readonly IEnvironment _environment;
     private readonly CloudReadiness _readiness;
     private readonly CloudConnector _connector;
@@ -70,14 +74,9 @@ internal sealed class NewCommandHandler
         string? projectId = settings.ProjectId is null ? null : ProjectIds.Normalize(settings.ProjectId);
 
         string currentDirectory = _environment.CurrentDirectory;
-        // Any project file: new doesn't check whether it's an Umbraco project, which needs a restore
-        string[] projectFiles = Directory.EnumerateFiles(currentDirectory, "*.csproj").Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (projectFiles.Length > 0)
-        {
-            throw new UsageException(
-                $"'{currentDirectory}' already contains a project ({string.Join(", ", projectFiles)}).",
-                "Run umbraco new in an empty directory.");
-        }
+        // Before any prompt: the directory given, or else the current one (which is also the first choice of the directory question)
+        string? directoryOption = settings.Directory is null ? null : ResolveDirectory(settings.Directory, currentDirectory);
+        EnsureCanCreateIn(directoryOption ?? currentDirectory, currentDirectory);
 
         string name = settings.Name ?? (interactive
             ? await _prompter.AskAsync("There is no Umbraco project here. Name of the new Umbraco project:", CloudScaffold.DefaultName, cancellationToken)
@@ -85,8 +84,12 @@ internal sealed class NewCommandHandler
                 "The new Umbraco project needs a name.",
                 "Use --name to name the new Umbraco project."));
 
-        // Before the prompts: a Git deployment needs --deployment-type, which implies Umbraco Cloud, so its root files are known already
-        string repositoryRoot = currentDirectory;
+        // Before the directory question, which offers a new directory with this name
+        UmbracoProjectCreator.ValidateName(name);
+        string repositoryRoot = directoryOption ?? (interactive ? await AskDirectoryAsync(name, currentDirectory, cancellationToken) : currentDirectory);
+        EnsureCanCreateIn(repositoryRoot, currentDirectory);
+
+        // Before the other prompts: a Git deployment needs --deployment-type, which implies Umbraco Cloud, so its root files are known already
         UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, CloudReadiness.GetRootFileNames(settings.IsGitDeployment), repositoryRoot);
         NuGetVersion cmsVersion = await ResolveNewVersionAsync(settings, interactive, cancellationToken);
 
@@ -116,6 +119,7 @@ internal sealed class NewCommandHandler
         IReadOnlyList<PackageOutcome> packageResults = await _packageInstaller.ResolveAsync(plan, cmsVersion, cancellationToken);
 
         var filesWritten = new List<string>();
+        Directory.CreateDirectory(repositoryRoot);
         string projectPath = await _creator.CreateAsync(name, repositoryRoot, cmsVersion, settings.DevelopmentMode ?? "ide", settings.ExcludeGitignore, plan.Products, settings.TemplateOptions, filesWritten, cancellationToken);
         if (cloud)
         {
@@ -136,7 +140,7 @@ internal sealed class NewCommandHandler
             _reporter.Verbose($"Wrote {Path.GetRelativePath(currentDirectory, file)}");
         }
 
-        _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId));
+        _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId, startInRepositoryRoot: true));
         return ExitCodes.Success;
     }
 
@@ -144,6 +148,86 @@ internal sealed class NewCommandHandler
     /// Gets whether an <c>--add</c> key is <c>none</c>, which chooses no Products (and skips the prompt).
     /// </summary>
     private static bool IsNoProducts(string key) => string.Equals(key, NoProductsKey, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Resolves <c>--directory</c> from the current directory. The directory may not exist yet: it's created when the project is.
+    /// </summary>
+    private static string ResolveDirectory(string directory, string currentDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            throw new UsageException("--directory needs a path.", "Use --directory . for the current directory.");
+        }
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory, currentDirectory));
+    }
+
+    /// <summary>
+    /// Refuses a directory that can't be created (it, or a parent, is a file), that already contains a project file, or that is inside a directory with a project file,
+    /// from the current directory down. Any project file: new doesn't check whether it's an Umbraco project, which needs a restore.
+    /// </summary>
+    private static void EnsureCanCreateIn(string directory, string currentDirectory)
+    {
+        // Up to the first part that exists, which must be a directory
+        for (string? path = directory; path is not null && Directory.Exists(path) is false; path = Path.GetDirectoryName(path))
+        {
+            if (File.Exists(path))
+            {
+                throw new UsageException($"'{path}' is a file, not a directory.", "Use --directory with a directory, or a path that doesn't exist yet.");
+            }
+        }
+
+        string[] projectFiles = GetProjectFiles(directory);
+        if (projectFiles.Length > 0)
+        {
+            throw new UsageException(
+                $"'{directory}' already contains a project ({string.Join(", ", projectFiles)}).",
+                "Run umbraco new in an empty directory.");
+        }
+
+        // A project above it compiles the new project's files too, through its default **/*.cs glob. Above the current directory isn't checked, as without --directory
+        if (IsBelow(directory, currentDirectory) is false)
+        {
+            return;
+        }
+
+        for (string? parent = Path.GetDirectoryName(directory); parent is not null && (IsBelow(parent, currentDirectory) || IsSame(parent, currentDirectory)); parent = Path.GetDirectoryName(parent))
+        {
+            string[] parentProjectFiles = GetProjectFiles(parent);
+            if (parentProjectFiles.Length > 0)
+            {
+                throw new UsageException(
+                    $"'{parent}' contains a project ({string.Join(", ", parentProjectFiles)}), whose build would include the new project's files.",
+                    "Use a --directory outside it.");
+            }
+        }
+    }
+
+    private static string[] GetProjectFiles(string directory)
+        => Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "*.csproj").Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToArray()
+            : [];
+
+    private static bool IsSame(string path, string directory) => Path.GetRelativePath(directory, path) == ".";
+
+    /// <summary>
+    /// Gets whether <paramref name="path" /> is below <paramref name="directory" /> (not the same, not outside it, not on another drive).
+    /// </summary>
+    private static bool IsBelow(string path, string directory)
+    {
+        string relative = Path.GetRelativePath(directory, path);
+        return relative != "." && relative != ".." && relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) is false && Path.IsPathRooted(relative) is false;
+    }
+
+    /// <summary>
+    /// Asks whether to create the project in the current directory (the first choice, as without prompts) or in a new directory named after it.
+    /// </summary>
+    private async Task<string> AskDirectoryAsync(string name, string currentDirectory, CancellationToken cancellationToken)
+    {
+        string newDirectory = $"In a new directory named {name}";
+        string selected = await _prompter.SelectAsync(DirectoryQuestion, [CurrentDirectoryChoice, newDirectory], cancellationToken);
+        return selected == newDirectory ? Path.Combine(currentDirectory, name) : currentDirectory;
+    }
 
     private async Task<NuGetVersion> ResolveNewVersionAsync(NewSettings settings, bool interactive, CancellationToken cancellationToken)
     {

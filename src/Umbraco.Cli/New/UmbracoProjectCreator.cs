@@ -33,7 +33,18 @@ internal sealed partial class UmbracoProjectCreator
     }
 
     /// <summary>
-    /// Validates the project name and the repository root (the current directory) before anything is created.
+    /// Validates the project name, which is also the name of a new directory for it, so it can't contain a path.
+    /// </summary>
+    public static void ValidateName(string name)
+    {
+        if (NamePattern().IsMatch(name) is false)
+        {
+            throw new UsageException($"'{name}' is not a valid project name.", "Use letters, digits, '.', '_' or '-', starting with a letter.");
+        }
+    }
+
+    /// <summary>
+    /// Validates the project name and the repository root before anything is created.
     /// </summary>
     /// <param name="name">The name of the Umbraco project.</param>
     /// <param name="excludeGitignore">Whether no <c>.gitignore</c> files are created.</param>
@@ -41,10 +52,7 @@ internal sealed partial class UmbracoProjectCreator
     /// <param name="repositoryRoot">The directory the Umbraco project is created in.</param>
     public static void ValidateTarget(string name, bool excludeGitignore, IReadOnlyCollection<string> extraRootFiles, string repositoryRoot)
     {
-        if (NamePattern().IsMatch(name) is false)
-        {
-            throw new UsageException($"'{name}' is not a valid project name.", "Use letters, digits, '.', '_' or '-', starting with a letter.");
-        }
+        ValidateName(name);
 
         // Other files (such as a README, LICENSE or local package feed) may exist, as long as nothing would be overwritten
         List<string> conflicts = GetCreatedPaths(name, excludeGitignore, extraRootFiles)
