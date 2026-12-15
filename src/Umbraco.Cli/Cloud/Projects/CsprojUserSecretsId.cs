@@ -130,7 +130,7 @@ internal static class CsprojUserSecretsId
     /// Parses project file text, refusing DTDs (the file can come from a cloned repository) and external resolution.
     /// </summary>
     /// <exception cref="XmlException">The text isn't valid XML, or has a DTD.</exception>
-    private static XDocument Parse(string text, LoadOptions options)
+    internal static XDocument Parse(string text, LoadOptions options)
     {
         using var reader = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         return XDocument.Load(reader, options);

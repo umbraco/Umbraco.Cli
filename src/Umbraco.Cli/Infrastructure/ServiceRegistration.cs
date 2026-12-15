@@ -6,6 +6,7 @@ using Umbraco.Cli.Cloud.Artifacts;
 using Umbraco.Cli.Cloud.Configuration;
 using Umbraco.Cli.Cloud.Deployments;
 using Umbraco.Cli.Cloud.Environments;
+using Umbraco.Cli.Cloud.Pipelines;
 using Umbraco.Cli.Cloud.Prepare;
 using Umbraco.Cli.Cloud.Readiness;
 using Umbraco.Cli.Deploy;
@@ -77,6 +78,8 @@ internal static class ServiceRegistration
         services.AddTransient<ArtifactsShowCommandHandler>();
         services.AddTransient<EnvironmentsListCommandHandler>();
         services.AddTransient<EnvironmentAliasExplainer>();
+        services.AddSingleton(CliVersion.Current);
+        services.AddTransient<PipelinesCreateCommandHandler>();
 
         // NuGet and Umbraco releases (the registration API is served gzip-compressed)
         services.AddHttpClient<INuGetClient, NuGetClient>()

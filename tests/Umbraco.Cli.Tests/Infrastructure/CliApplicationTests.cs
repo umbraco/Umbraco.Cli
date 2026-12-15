@@ -47,6 +47,7 @@ public class CliApplicationTests
     [TestCase(new[] { "cloud", "environments" }, "umbraco cloud environments [command] [options]")]
     [TestCase(new[] { "cloud", "deployments" }, "umbraco cloud deployments [command] [options]")]
     [TestCase(new[] { "cloud", "artifacts" }, "umbraco cloud artifacts [command] [options]")]
+    [TestCase(new[] { "cloud", "pipelines" }, "umbraco cloud pipelines [command] [options]")]
     [TestCase(new[] { "deploy" }, "umbraco deploy [command] [options]")]
     [TestCase(new[] { "deploy", "schema" }, "umbraco deploy schema [command] [options]")]
     public async Task Group_WithoutSubcommand_ShowsItsHelpOnStdout(string[] args, string usage)

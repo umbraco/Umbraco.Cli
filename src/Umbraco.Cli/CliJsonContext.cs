@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Cloud.Credentials;
 using Umbraco.Cli.Cloud.Configuration;
+using Umbraco.Cli.Cloud.Pipelines;
 using Umbraco.Cli.Deploy.Configuration;
 using Umbraco.Cli.Deploy.Schema;
 using Umbraco.Cli.New;
@@ -27,6 +28,7 @@ namespace Umbraco.Cli;
 [JsonSerializable(typeof(ConfigurationConnectResult))]
 [JsonSerializable(typeof(ConfigurationPullResult))]
 [JsonSerializable(typeof(SchemaDeploymentResult))]
+[JsonSerializable(typeof(PipelinesCreateResult))]
 internal sealed partial class CliJsonContext : JsonSerializerContext
 {
 }
