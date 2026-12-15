@@ -54,6 +54,26 @@ public class AzurePipelinesFileTests
     }
 
     [Test]
+    public void Write_InstallsTheCliOutsideTheRepository()
+    {
+        // A global.json that pins an SDK older than 10 would otherwise run the install, which needs .NET 10
+        string file = _file.Write(FileInput("global-json", PipelineProvider.AzureDevOps));
+
+        Assert.That(file, Does.Contain(
+            "            displayName: Install the Umbraco CLI\n            workingDirectory: $(Agent.TempDirectory)\n"));
+    }
+
+    [Test]
+    public void Write_KeepsTheUploadResultOutOfTheRepository()
+    {
+        // dotnet publish runs in the repository, and would ship a JSON file written there with the site
+        string file = _file.Write(FileInput("one-environment", PipelineProvider.AzureDevOps));
+
+        Assert.That(file, Does.Contain("| tee \"$AGENT_TEMPDIRECTORY/artifact.json\""));
+        Assert.That(file, Does.Contain("jq -r '.artifactId // empty' \"$AGENT_TEMPDIRECTORY/artifact.json\""));
+    }
+
+    [Test]
     public void SetupSteps_NameThePipelineSecretApprovalAndLock()
     {
         PipelineFileInput input = FileInput("three-environments", PipelineProvider.AzureDevOps);

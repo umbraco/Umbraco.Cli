@@ -40,11 +40,14 @@ jobs:
         with:
           dotnet-version: "10.0.x"
 
+      # Outside the repository, so a global.json that pins an older SDK doesn't run the install: the Umbraco CLI needs .NET 10 or later.
       - name: Install the Umbraco CLI
+        working-directory: ${{ runner.temp }}
         run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
 
       # Publishes the site with dotnet publish, zips it and uploads it to Umbraco Cloud as an artifact.
       # The API key is only given to the steps that call Umbraco Cloud, and the CLI keeps it from dotnet publish.
+      # The result is kept outside the repository, so dotnet publish doesn't pick it up.
       - name: Publish and upload
         id: upload
         env:
@@ -55,8 +58,8 @@ jobs:
             --project "$PROJECT_PATH" \
             --version "${{ github.run_number }}" \
             --output json \
-            --no-progress | tee artifact.json
-          id="$(jq -r '.artifactId // empty' artifact.json)"
+            --no-progress | tee "$RUNNER_TEMP/artifact.json"
+          id="$(jq -r '.artifactId // empty' "$RUNNER_TEMP/artifact.json")"
           if [[ -z "$id" ]]; then
             echo "::error::No artifactId in the artifacts create output."
             exit 1

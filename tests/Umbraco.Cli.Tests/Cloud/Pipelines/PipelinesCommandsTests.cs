@@ -220,6 +220,21 @@ public class PipelinesCommandsTests
     }
 
     [Test]
+    public async Task Create_FromRepositoryRoot_FindsTheConnectedProject()
+    {
+        // An Artifact project has no .umbraco file, so the project is found as the other Cloud commands find it: by its fixed UserSecretsId below the repository root
+        File.WriteAllText(
+            Path.Combine(_repository, "src", "MySite", "MySite.csproj"),
+            $"<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <UserSecretsId>umbraco-cloud-{ProjectId}</UserSecretsId>\n  </PropertyGroup>\n</Project>\n");
+        RespondWith(ThreeEnvironments());
+
+        CliResult result = await RunAsync("cloud", "pipelines", "create", "--provider", "github");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(Path.Combine(_repository, WorkflowPath)), Does.Contain("PROJECT_PATH: \"src/MySite/MySite.csproj\""));
+    }
+
+    [Test]
     public async Task Create_GlobalJson_UsesIt()
     {
         WriteFile("global.json", "{ \"sdk\": { \"version\": \"10.0.100\" } }");

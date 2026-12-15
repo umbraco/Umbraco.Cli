@@ -56,8 +56,12 @@ internal sealed class PipelinesCreateCommandHandler
             throw new UsageException($"{file.RelativePath} already exists.", "Use --force to overwrite it.");
         }
 
-        // Found before the credentials, so a published project's own connection is used, as for artifacts create --project (ADR 0019)
-        string? projectFile = settings.Project is { } project ? ProjectLocator.Locate(project, currentDirectory) : WebProjectLocator.FindProject(currentDirectory);
+        // Found before the credentials, so a published project's own connection is used, as for artifacts create --project (ADR 0019). Without --project it's the
+        // connected project the other Cloud commands find (by its fixed UserSecretsId, also below the repository root, as an Artifact project has no .umbraco file),
+        // else the project in the current directory
+        string? projectFile = settings.Project is { } project
+            ? ProjectLocator.Locate(project, currentDirectory)
+            : WebProjectLocator.FindCloudProject(currentDirectory)?.CsprojPath ?? WebProjectLocator.FindProject(currentDirectory);
         if (projectFile is not null && WebProjectLocator.IsInside(projectFile, root) is false)
         {
             throw new UsageException($"{projectFile} is outside the git repository {root}.", "Use a project inside the repository.");

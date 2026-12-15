@@ -33,22 +33,25 @@ stages:
 
 %%useDotnet%%
 
+          # Outside the repository, so a global.json that pins an older SDK doesn't run the install: the Umbraco CLI needs .NET 10 or later.
           - bash: |
               set -euo pipefail
               dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
               echo "##vso[task.prependpath]$HOME/.dotnet/tools"
             displayName: Install the Umbraco CLI
+            workingDirectory: $(Agent.TempDirectory)
 
           # Publishes the site with dotnet publish, zips it and uploads it to Umbraco Cloud as an artifact.
           # The API key is only given to the steps that call Umbraco Cloud, and the CLI keeps it from dotnet publish.
+          # The result is kept outside the repository, so dotnet publish doesn't pick it up.
           - bash: |
               set -euo pipefail
               umbraco cloud artifacts create \
                 --project "$PROJECT_PATH" \
                 --version "$(Build.BuildId)" \
                 --output json \
-                --no-progress | tee artifact.json
-              artifactId="$(jq -r '.artifactId // empty' artifact.json)"
+                --no-progress | tee "$AGENT_TEMPDIRECTORY/artifact.json"
+              artifactId="$(jq -r '.artifactId // empty' "$AGENT_TEMPDIRECTORY/artifact.json")"
               if [[ -z "$artifactId" ]]; then
                 echo "##vso[task.logissue type=error]No artifactId in the artifacts create output."
                 exit 1

@@ -44,6 +44,26 @@ public class GitHubActionsWorkflowTests
     }
 
     [Test]
+    public void Write_InstallsTheCliOutsideTheRepository()
+    {
+        // A global.json that pins an SDK older than 10 would otherwise run the install, which needs .NET 10
+        string workflow = _workflow.Write(FileInput("global-json", PipelineProvider.GitHub));
+
+        Assert.That(workflow, Does.Contain(
+            "      - name: Install the Umbraco CLI\n        working-directory: ${{ runner.temp }}\n        run: dotnet tool install"));
+    }
+
+    [Test]
+    public void Write_KeepsTheUploadResultOutOfTheRepository()
+    {
+        // dotnet publish runs in the repository, and would ship a JSON file written there with the site
+        string workflow = _workflow.Write(FileInput("one-environment", PipelineProvider.GitHub));
+
+        Assert.That(workflow, Does.Contain("| tee \"$RUNNER_TEMP/artifact.json\""));
+        Assert.That(workflow, Does.Contain("jq -r '.artifactId // empty' \"$RUNNER_TEMP/artifact.json\""));
+    }
+
+    [Test]
     public void SetupSteps_NameTheSecretAndTheLastEnvironment()
     {
         PipelineFileInput input = FileInput("three-environments", PipelineProvider.GitHub);
