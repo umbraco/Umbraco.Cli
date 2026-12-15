@@ -76,7 +76,7 @@ internal sealed class NewCommandHandler
         string currentDirectory = _environment.CurrentDirectory;
         // Before any prompt: the directory given, or else the current one (which is also the first choice of the directory question)
         string? directoryOption = settings.Directory is null ? null : ResolveDirectory(settings.Directory, currentDirectory);
-        EnsureNoProject(directoryOption ?? currentDirectory);
+        EnsureCanCreateIn(directoryOption ?? currentDirectory, currentDirectory);
 
         string name = settings.Name ?? (interactive
             ? await _prompter.AskAsync("There is no Umbraco project here. Name of the new Umbraco project:", CloudScaffold.DefaultName, cancellationToken)
@@ -87,7 +87,7 @@ internal sealed class NewCommandHandler
         // Before the directory question, which offers a new directory with this name
         UmbracoProjectCreator.ValidateName(name);
         string repositoryRoot = directoryOption ?? (interactive ? await AskDirectoryAsync(name, currentDirectory, cancellationToken) : currentDirectory);
-        EnsureNoProject(repositoryRoot);
+        EnsureCanCreateIn(repositoryRoot, currentDirectory);
 
         // Before the other prompts: a Git deployment needs --deployment-type, which implies Umbraco Cloud, so its root files are known already
         UmbracoProjectCreator.ValidateTarget(name, settings.ExcludeGitignore, CloudReadiness.GetRootFileNames(settings.IsGitDeployment), repositoryRoot);
@@ -140,7 +140,7 @@ internal sealed class NewCommandHandler
             _reporter.Verbose($"Wrote {Path.GetRelativePath(currentDirectory, file)}");
         }
 
-        _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId));
+        _output.Write(result, CliJsonContext.Default.NewResult, _ => NewText.Format(result, plan.Products, currentDirectory, setUp?.PreviousUserSecretsId, startInRepositoryRoot: true));
         return ExitCodes.Success;
     }
 
@@ -159,32 +159,64 @@ internal sealed class NewCommandHandler
             throw new UsageException("--directory needs a path.", "Use --directory . for the current directory.");
         }
 
-        string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory, currentDirectory));
-        if (File.Exists(path))
-        {
-            throw new UsageException($"'{path}' is a file, not a directory.", "Use --directory with a directory, or a path that doesn't exist yet.");
-        }
-
-        return path;
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory, currentDirectory));
     }
 
     /// <summary>
-    /// Refuses a directory that already contains a project file. Any project file: new doesn't check whether it's an Umbraco project, which needs a restore.
+    /// Refuses a directory that can't be created (it, or a parent, is a file), that already contains a project file, or that is inside a directory with a project file,
+    /// from the current directory down. Any project file: new doesn't check whether it's an Umbraco project, which needs a restore.
     /// </summary>
-    private static void EnsureNoProject(string directory)
+    private static void EnsureCanCreateIn(string directory, string currentDirectory)
     {
-        if (Directory.Exists(directory) is false)
+        // Up to the first part that exists, which must be a directory
+        for (string? path = directory; path is not null && Directory.Exists(path) is false; path = Path.GetDirectoryName(path))
         {
-            return;
+            if (File.Exists(path))
+            {
+                throw new UsageException($"'{path}' is a file, not a directory.", "Use --directory with a directory, or a path that doesn't exist yet.");
+            }
         }
 
-        string[] projectFiles = Directory.EnumerateFiles(directory, "*.csproj").Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] projectFiles = GetProjectFiles(directory);
         if (projectFiles.Length > 0)
         {
             throw new UsageException(
                 $"'{directory}' already contains a project ({string.Join(", ", projectFiles)}).",
                 "Run umbraco new in an empty directory.");
         }
+
+        // A project above it compiles the new project's files too, through its default **/*.cs glob. Above the current directory isn't checked, as without --directory
+        if (IsBelow(directory, currentDirectory) is false)
+        {
+            return;
+        }
+
+        for (string? parent = Path.GetDirectoryName(directory); parent is not null && (IsBelow(parent, currentDirectory) || IsSame(parent, currentDirectory)); parent = Path.GetDirectoryName(parent))
+        {
+            string[] parentProjectFiles = GetProjectFiles(parent);
+            if (parentProjectFiles.Length > 0)
+            {
+                throw new UsageException(
+                    $"'{parent}' contains a project ({string.Join(", ", parentProjectFiles)}), whose build would include the new project's files.",
+                    "Use a --directory outside it.");
+            }
+        }
+    }
+
+    private static string[] GetProjectFiles(string directory)
+        => Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "*.csproj").Select(Path.GetFileName).OfType<string>().Order(StringComparer.OrdinalIgnoreCase).ToArray()
+            : [];
+
+    private static bool IsSame(string path, string directory) => Path.GetRelativePath(directory, path) == ".";
+
+    /// <summary>
+    /// Gets whether <paramref name="path" /> is below <paramref name="directory" /> (not the same, not outside it, not on another drive).
+    /// </summary>
+    private static bool IsBelow(string path, string directory)
+    {
+        string relative = Path.GetRelativePath(directory, path);
+        return relative != "." && relative != ".." && relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) is false && Path.IsPathRooted(relative) is false;
     }
 
     /// <summary>

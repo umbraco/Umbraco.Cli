@@ -24,14 +24,19 @@ internal static class NewText
     /// <param name="currentDirectory">The directory the command was run in, which paths in sentences are relative to.</param>
     /// <param name="previousUserSecretsId">The <c>UserSecretsId</c> that was replaced, if any.</param>
     /// <param name="dotUmbracoLeftUnchanged">Whether <c>prepare</c> left an existing <c>.umbraco</c> file unchanged that points at another project (with a warning).</param>
+    /// <param name="startInRepositoryRoot">Whether the next steps start by going to the repository root when it isn't the current directory (<c>umbraco new</c> with another
+    /// directory), with their paths relative to it: a command that finds the project from the current directory would otherwise search the parent directory.</param>
     public static string Format(
         NewResult result,
         IReadOnlyList<ProductCatalog.Product> products,
         string currentDirectory,
         string? previousUserSecretsId,
-        bool dotUmbracoLeftUnchanged = false)
+        bool dotUmbracoLeftUnchanged = false,
+        bool startInRepositoryRoot = false)
     {
         string Relative(string path) => Path.GetRelativePath(currentDirectory, path);
+        bool goToRepositoryRoot = startInRepositoryRoot && Relative(result.RepositoryRoot) != ".";
+        string StepPath(string path) => Path.GetRelativePath(goToRepositoryRoot ? result.RepositoryRoot : currentDirectory, path);
 
         var text = new StringBuilder();
         text.AppendLine(FormatHeadline(result, dotUmbracoLeftUnchanged, Relative(result.ProjectPath)));
@@ -77,9 +82,15 @@ internal static class NewText
         text.AppendLine();
         text.AppendLine("Next steps:");
         int step = 1;
+        if (goToRepositoryRoot)
+        {
+            text.AppendLine($"  {step++}. Go to the new project's directory:");
+            text.AppendLine($"       cd \"{Relative(result.RepositoryRoot)}\"");
+        }
+
         if (result.Cloud)
         {
-            step = AppendConfigurationStep(text, result, step, Relative(result.ProjectPath));
+            step = AppendConfigurationStep(text, result, step, StepPath(result.ProjectPath));
         }
 
         List<string> productSteps = products.SelectMany(product => product.NextSteps).ToList();
@@ -90,7 +101,7 @@ internal static class NewText
 
         foreach (string productStep in productSteps)
         {
-            string[] lines = productStep.Replace("{projectPath}", Relative(result.ProjectPath), StringComparison.Ordinal).Split('\n');
+            string[] lines = productStep.Replace("{projectPath}", StepPath(result.ProjectPath), StringComparison.Ordinal).Split('\n');
             text.AppendLine($"  {step++}. {lines[0]}");
             foreach (string command in lines.Skip(1))
             {
@@ -100,7 +111,7 @@ internal static class NewText
 
         if (result.Cloud)
         {
-            AppendDeployStep(text, result, step, Relative(result.RepositoryRoot), Relative(result.ProjectPath));
+            AppendDeployStep(text, result, step, StepPath(result.RepositoryRoot), StepPath(result.ProjectPath));
         }
 
         return text.ToString().TrimEnd();

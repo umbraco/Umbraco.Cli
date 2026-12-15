@@ -9,10 +9,10 @@ umbraco new --name MySite --cloud --deployment-type git
 umbraco new --name MySite --project-id <project-id>
 ```
 
-It refuses a directory that already contains a project file, or files it would create.
+It refuses a directory that already contains a project file, or files it would create. It also refuses a new directory below a directory with a project file, from the current directory down, as that project's build would include the new project's files.
 
 - `--name`: the name of the new Umbraco project (prompted for in an interactive terminal).
-- `--directory`: the directory to create the project in (relative to the current directory, and created when it doesn't exist). Without it, an interactive terminal asks "Where should the new Umbraco project be created?" right after the name: in the current directory (the first choice) or in a new directory named after the project. Without prompts (`--non-interactive`, or redirected input), it's the current directory, as with `dotnet new`.
+- `--directory`: the directory to create the project in (relative to the current directory, and created when it doesn't exist). Without it, an interactive terminal asks "Where should the new Umbraco project be created?" right after the name: in the current directory (the first choice) or in a new directory named after the project. Without prompts (`--non-interactive`, or redirected input), it's the current directory, as with `dotnet new`. In a new directory, the next steps start with `cd` to it, and their paths are relative to it.
 - `--cloud`: whether the project is hosted on Umbraco Cloud. In an interactive terminal it asks "Will it be hosted on Umbraco Cloud?" (default yes); `--cloud` (or `--cloud true`) answers yes and `--cloud false` no. Without prompts (`--non-interactive`, or redirected input), the default is no.
 - `--deployment-type`: `artifact` (default) for published output, or `git` for source code, which also writes the `.umbraco` file Umbraco Cloud builds from and the Cloud `README.md`. It implies `--cloud`, and is a usage error with `--cloud false`.
 - `--project-id`: the Umbraco Cloud project ID, from the Umbraco Cloud Portal (**Configuration > CI/CD Flow**). It implies `--cloud`, and is a usage error with `--cloud false` or when it isn't a project ID. It takes precedence over `UMBRACO_CLOUD_PROJECT_ID`.

@@ -444,15 +444,87 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         Assert.That(_commands, Is.Empty);
     }
 
-    [Test]
-    public async Task DirectoryOption_CurrentDirectoryWithAProjectFile_IsAllowed()
+    [TestCase("")]
+    [TestCase("a")]
+    public async Task DirectoryOption_InsideADirectoryWithAProjectFile_ReturnsUsageExitCode(string between)
     {
-        File.WriteAllText(Path.Combine(_directory, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        // The project's default **/*.cs glob would compile the new project's files
+        string library = Path.Combine(_directory, between);
+        Directory.CreateDirectory(library);
+        File.WriteAllText(Path.Combine(library, "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
 
-        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", "MySite", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", Path.Combine(between, "MySite"));
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{Path.TrimEndingDirectorySeparator(library)}' contains a project (Library.csproj), whose build would include the new project's files."));
+        Assert.That(result.Stderr, Does.Contain("Use a --directory outside it."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task DirectoryOption_OutsideTheCurrentDirectoryWithAProjectFile_IsAllowed()
+    {
+        UseSubdirectory("library");
+        File.WriteAllText(Path.Combine(_directory, "library", "Library.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", Path.Combine("..", "MySite"), "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(File.Exists(Path.Combine(_directory, "MySite", "MySite.slnx")), Is.True);
+    }
+
+    [Test]
+    public async Task DirectoryOption_ParentIsAFile_ReturnsUsageExitCode()
+    {
+        File.WriteAllText(Path.Combine(_directory, "notes.txt"), "x");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", Path.Combine("notes.txt", "MySite"));
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{Path.Combine(_directory, "notes.txt")}' is a file, not a directory."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task Interactive_NewDirectoryChoice_FileWithTheName_FailsBeforeTheOtherPrompts()
+    {
+        _environment.IsInputRedirected = false;
+        _environment.IsErrorRedirected = false;
+        File.WriteAllText(Path.Combine(_directory, "MySite"), "x");
+        _prompter
+            .Setup(x => x.SelectAsync(DirectoryQuestion, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, IReadOnlyList<string> choices, CancellationToken _) => choices[1]);
+
+        // Only the directory question is set up, so the strict mock fails the run if the version, Cloud or Products prompt is asked
+        CliResult result = await RunAsync("new", "--name", "MySite", "--no-build", "--no-progress");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
+        Assert.That(result.Stderr, Does.Contain($"'{Path.Combine(_directory, "MySite")}' is a file, not a directory."));
+        Assert.That(_commands, Is.Empty);
+    }
+
+    [Test]
+    public async Task DirectoryOption_TextOutput_FirstGoesToTheNewDirectory()
+    {
+        string root = Path.Combine("sites", "MySite");
+
+        CliResult result = await RunAsync("new", "--name", "MySite", "--directory", root, "--cloud", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        // The headline is relative to the current directory, the next steps to the new directory they start by going to
+        Assert.That(result.Stdout, Does.Contain($"Created the Umbraco project {Path.Combine(root, "src", "MySite", "MySite.csproj")} "));
+        Assert.That(result.Stdout, Does.Contain($"  1. Go to the new project's directory:{Environment.NewLine}       cd \"{root}\""));
+        string nextSteps = result.Stdout[result.Stdout.IndexOf("Next steps:", StringComparison.Ordinal)..];
+        Assert.That(nextSteps, Does.Contain($"--project \"{Path.Combine("src", "MySite")}").And.Not.Contain(Path.Combine(root, "src")));
+    }
+
+    [Test]
+    public async Task TextOutput_InTheCurrentDirectory_HasNoGoToStep()
+    {
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.Not.Contain("Go to the new project's directory"));
     }
 
     [Test]
