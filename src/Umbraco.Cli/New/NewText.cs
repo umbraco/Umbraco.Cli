@@ -93,7 +93,7 @@ internal static class NewText
             step = AppendConfigurationStep(text, result, step, StepPath(result.ProjectPath));
         }
 
-        List<string> productSteps = products.SelectMany(product => product.NextSteps).ToList();
+        List<string> productSteps = products.SelectMany(product => product.GetNextSteps(result.Cloud)).ToList();
         if (productSteps.Count == 0)
         {
             productSteps.Add(RunLocallyStep);

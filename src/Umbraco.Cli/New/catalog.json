@@ -10,7 +10,10 @@
       "gitignoreRules": "\n# Umbraco Deploy trigger and status files (the schema files in umbraco/Deploy/Revision are committed)\n/umbraco/Deploy/deploy*\n",
       "nextSteps": [
         "Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:\ndotnet run --project \"{projectPath}\"",
-        "Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):\numbraco deploy init --project \"{projectPath}\""
+        "Configure the environments to transfer content between with Umbraco Deploy, and set its ApiSecret:\numbraco deploy init --project \"{projectPath}\""
+      ],
+      "cloudNextSteps": [
+        "Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:\ndotnet run --project \"{projectPath}\""
       ]
     },
     {

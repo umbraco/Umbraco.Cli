@@ -97,9 +97,19 @@ internal sealed class ProductCatalog
         public List<string> NextSteps { get; set; } = [];
 
         /// <summary>
+        /// Gets or sets the Product's next steps for an Umbraco Cloud project, when they differ from <see cref="NextSteps" />, in the same format.
+        /// </summary>
+        public List<string> CloudNextSteps { get; set; } = [];
+
+        /// <summary>
         /// Gets the Product's packages for an Umbraco project that is or isn't for Umbraco Cloud.
         /// </summary>
         public IReadOnlyList<string> GetPackages(bool cloud) => cloud && CloudPackages.Count > 0 ? CloudPackages : Packages;
+
+        /// <summary>
+        /// Gets the Product's next steps for an Umbraco project that is or isn't for Umbraco Cloud.
+        /// </summary>
+        public IReadOnlyList<string> GetNextSteps(bool cloud) => cloud && CloudNextSteps.Count > 0 ? CloudNextSteps : NextSteps;
 
         /// <summary>
         /// Gets whether the Umbraco project gets the Product without it being chosen: an Umbraco Cloud project gets the Products Umbraco Cloud
