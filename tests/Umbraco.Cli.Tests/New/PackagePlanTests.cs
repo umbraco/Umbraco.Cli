@@ -17,7 +17,8 @@ public class PackagePlanTests
         Assert.That(Catalog.FindProduct("deploy")!.GetPackages(cloud: false), Is.EqualTo(new[] { "Umbraco.Deploy.OnPrem" }));
         Assert.That(Catalog.FindProduct("deploy")!.TemplateOptions, Is.EqualTo(new[] { "--no-nodes-view-path", "~/umbraco/UmbracoWebsite/Deploy/NoNodes.cshtml" }));
         Assert.That(Catalog.FindProduct("deploy")!.GitignoreRules, Does.Contain("/umbraco/Deploy/deploy*"));
-        Assert.That(Catalog.FindProduct("deploy")!.NextSteps, Has.Count.EqualTo(2));
+        Assert.That(Catalog.FindProduct("deploy")!.GetNextSteps(cloud: false), Has.Count.EqualTo(2).And.Some.Contain("umbraco deploy init"));
+        Assert.That(Catalog.FindProduct("deploy")!.GetNextSteps(cloud: true), Has.Count.EqualTo(1).And.None.Contain("umbraco deploy init"));
         Assert.That(Catalog.FindProduct("FORMS")!.Packages, Is.EqualTo(new[] { "Umbraco.Forms" }));
         Assert.That(Catalog.FindProduct("forms")!.IncludedWithCloud, Is.True);
         Assert.That(Catalog.FindProduct("forms")!.RequiredByCloud, Is.False);

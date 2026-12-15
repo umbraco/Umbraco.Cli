@@ -144,12 +144,15 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task New_TextOutput_RecommendsDeployInitAndARunBeforePublishing()
+    public async Task New_Cloud_TextOutput_RecommendsARunBeforePublishingButNotDeployInit()
     {
         CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Does.Contain("umbraco deploy init --project").And.Contain("Run the project locally first").And.Contain("umbraco cloud artifacts create --project").And.Contain("--artifact-id").And.Not.Contain("dotnet publish"));
+        Assert.That(result.Stdout, Does.Contain("Run the project locally first").And.Contain("umbraco cloud artifacts create --project").And.Contain("--artifact-id").And.Not.Contain("dotnet publish"));
+
+        // Umbraco Cloud provisions the ApiSecret and the environments (ADR 0008), so there's nothing for deploy init to set
+        Assert.That(result.Stdout, Does.Not.Contain("umbraco deploy init"));
     }
 
     [Test]
@@ -190,10 +193,11 @@ internal class NewCommandTests : CloudProjectCommandTestBase
     }
 
     [Test]
-    public async Task Text_RunLocallyComesBeforeDeployInit()
+    public async Task Text_OnPremisesDeploy_RunLocallyComesBeforeDeployInit()
     {
-        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "--no-build");
+        CliResult result = await RunAsync("new", "--name", "MySite", "--cloud", "false", "--add", "deploy", "--no-build");
 
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         int run = result.Stdout.IndexOf("dotnet run", StringComparison.Ordinal);
         Assert.That(run, Is.GreaterThanOrEqualTo(0));
         Assert.That(run, Is.LessThan(result.Stdout.IndexOf("umbraco deploy init", StringComparison.Ordinal)));
@@ -223,14 +227,29 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         string project = Path.Combine("src", "MySite", "MySite.csproj");
         ProductCatalog.Product deploy = ProductCatalog.LoadEmbedded().FindProduct("deploy")!;
 
+        string text = NewText.Format(PulledResult() with { Cloud = false }, [deploy], "/repo", previousUserSecretsId: null);
+
+        Assert.That(text, Does.EndWith(string.Join(Environment.NewLine,
+            "Next steps:",
+            "  1. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:",
+            $"       dotnet run --project \"{project}\"",
+            "  2. Configure the environments to transfer content between with Umbraco Deploy, and set its ApiSecret:",
+            $"       umbraco deploy init --project \"{project}\"")));
+    }
+
+    [Test]
+    public void Text_CloudDeploy_ListsTheCloudNextSteps()
+    {
+        string project = Path.Combine("src", "MySite", "MySite.csproj");
+        ProductCatalog.Product deploy = ProductCatalog.LoadEmbedded().FindProduct("deploy")!;
+
         string text = NewText.Format(PulledResult(), [deploy], "/repo", previousUserSecretsId: null);
 
         Assert.That(text, Does.Contain(string.Join(Environment.NewLine,
             "  1. Run the project locally first, so Umbraco installs and Umbraco Deploy writes the schema to umbraco/Deploy/Revision:",
             $"       dotnet run --project \"{project}\"",
-            "  2. Configure the environments to transfer content between with Umbraco Deploy (Umbraco Cloud provisions the ApiSecret; for Umbraco Deploy On-Premises, deploy init sets one):",
-            $"       umbraco deploy init --project \"{project}\"",
-            "  3. Publish, upload and deploy the site")));
+            "  2. Publish, upload and deploy the site")));
+        Assert.That(text, Does.Not.Contain("umbraco deploy init"));
     }
 
     [Test]
@@ -1220,7 +1239,7 @@ internal class NewCommandTests : CloudProjectCommandTestBase
         UseSubdirectory("other");
         CliResult text = await RunAsync("new", "--name", "Other", "--cloud", "--no-build");
         Assert.That(text.Stdout, Does.Contain("1. Set the project's UserSecretsId, save its CI/CD API key"));
-        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration connect").And.Contain("4. Publish, upload and deploy the site"));
+        Assert.That(text.Stdout, Does.Contain("umbraco cloud configuration connect").And.Contain("3. Publish, upload and deploy the site"));
         Assert.That(text.Stdout, Does.Contain("Do this before you run the site locally: without the configuration, the site runs but you can't log in to the backoffice."));
     }
 
