@@ -1,0 +1,65 @@
+# Deploys this site to Umbraco Cloud: publishes and uploads it once, then deploys the same artifact to each environment in turn.
+# Written by the Umbraco CLI %%cliVersion%% on %%date%% with "umbraco cloud pipelines create". It's a starting point: change it to fit your project.
+# Before the first run, add the repository secret UMBRACO_CLOUD_API_KEY: the CI/CD API key from the Cloud Portal.
+%%notDeployed%%name: Deploy to Umbraco Cloud
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Read access to the repository is all the workflow needs.
+permissions:
+  contents: read
+
+# One deployment at a time: a second run waits instead of deploying over the first.
+concurrency:
+  group: umbraco-cloud
+  cancel-in-progress: false
+
+env:
+  # The Umbraco Cloud project. Its ID isn't a secret.
+  UMBRACO_CLOUD_PROJECT_ID: "%%projectId%%"
+  # The version of the Umbraco CLI that wrote this file. Change it to upgrade the CLI.
+  UMBRACO_CLI_VERSION: "%%cliVersion%%"
+
+defaults:
+  run:
+    shell: bash # -eo pipefail, so a failing command in a pipe fails the step
+
+jobs:
+  build:
+    name: Publish and upload
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@%%checkoutVersion%%
+
+      - uses: actions/setup-dotnet@%%setupDotnetVersion%%
+        with:
+%%dotnetWith%%
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Publishes the site with dotnet publish, zips it and uploads it to Umbraco Cloud as an artifact.
+      # The API key is only given to the steps that call Umbraco Cloud, and the CLI keeps it from dotnet publish.
+      - name: Publish and upload
+        id: upload
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          PROJECT_PATH: "%%projectPath%%"
+        run: |
+          umbraco cloud artifacts create \
+            --project "$PROJECT_PATH" \
+            --version "${{ github.run_number }}" \
+            --output json \
+            --no-progress | tee artifact.json
+          id="$(jq -r '.artifactId // empty' artifact.json)"
+          if [[ -z "$id" ]]; then
+            echo "::error::No artifactId in the artifacts create output."
+            exit 1
+          fi
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
+%%deployJobs%%

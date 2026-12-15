@@ -1,0 +1,200 @@
+# Deploys this site to Umbraco Cloud: publishes and uploads it once, then deploys the same artifact to each environment in turn.
+# Written by the Umbraco CLI 1.2.3 on 15-12-2026 with "umbraco cloud pipelines create". It's a starting point: change it to fit your project.
+# Before the first run, add the repository secret UMBRACO_CLOUD_API_KEY: the CI/CD API key from the Cloud Portal.
+name: Deploy to Umbraco Cloud
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Read access to the repository is all the workflow needs.
+permissions:
+  contents: read
+
+# One deployment at a time: a second run waits instead of deploying over the first.
+concurrency:
+  group: umbraco-cloud
+  cancel-in-progress: false
+
+env:
+  # The Umbraco Cloud project. Its ID isn't a secret.
+  UMBRACO_CLOUD_PROJECT_ID: "a1b2c3d4-0000-0000-0000-000000000000"
+  # The version of the Umbraco CLI that wrote this file. Change it to upgrade the CLI.
+  UMBRACO_CLI_VERSION: "1.2.3"
+
+defaults:
+  run:
+    shell: bash # -eo pipefail, so a failing command in a pipe fails the step
+
+jobs:
+  build:
+    name: Publish and upload
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Publishes the site with dotnet publish, zips it and uploads it to Umbraco Cloud as an artifact.
+      # The API key is only given to the steps that call Umbraco Cloud, and the CLI keeps it from dotnet publish.
+      - name: Publish and upload
+        id: upload
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          PROJECT_PATH: "src/MySite/MySite.csproj"
+        run: |
+          umbraco cloud artifacts create \
+            --project "$PROJECT_PATH" \
+            --version "${{ github.run_number }}" \
+            --output json \
+            --no-progress | tee artifact.json
+          id="$(jq -r '.artifactId // empty' artifact.json)"
+          if [[ -z "$id" ]]; then
+            echo "::error::No artifactId in the artifacts create output."
+            exit 1
+          fi
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
+
+  deploy-dev:
+    name: "Deploy to dev"
+    needs: [build]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "dev"
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Deploys the artifact from the build job, and waits until the deployment has completed.
+      - name: Deploy
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ENVIRONMENT_ALIAS: "dev"
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --output json \
+            --no-progress
+
+  deploy-stage:
+    name: "Deploy to stage"
+    needs: [build, deploy-dev]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "stage"
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Deploys the artifact from the build job, and waits until the deployment has completed.
+      - name: Deploy
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ENVIRONMENT_ALIAS: "stage"
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --output json \
+            --no-progress
+
+  deploy-live:
+    name: "Rolling update of live"
+    needs: [build, deploy-stage]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "live"
+    env:
+      ENVIRONMENT_ALIAS: "live"
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Starts the new version on the deployment slot, while the environment keeps serving the current one.
+      # It doesn't wait for the deployment, so its ID is recorded before anything can time out or be cancelled, and the reject step always rejects this deployment.
+      - name: Deploy to the deployment slot
+        id: slot
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --slot \
+            --max-swap-wait 30m \
+            --no-wait \
+            --output json \
+            --no-progress | tee started.json
+          id="$(jq -r '.deploymentId // empty' started.json)"
+          if [[ -z "$id" ]]; then
+            echo "::error::No deploymentId in the deployments create output."
+            exit 1
+          fi
+          echo "deployment_id=$id" >> "$GITHUB_OUTPUT"
+
+          # Waits until the new version runs on the slot and awaits the swap (a failed deployment exits with 3).
+          umbraco cloud deployments status \
+            --deployment-id "$id" \
+            --wait \
+            --output json \
+            --no-progress | tee slot.json
+          state="$(jq -r '.deploymentState // empty' slot.json)"
+          if [[ "$state" != "AwaitingSwap" ]]; then
+            echo "::error::Deployment $id is $state, not awaiting a swap, so it isn't swapped."
+            exit 1
+          fi
+          echo "slot_url=$(jq -r '.slotUrl // empty' slot.json)" >> "$GITHUB_OUTPUT"
+
+      # Add your own checks of the new version here, such as a smoke test or end-to-end tests.
+      # If a check fails, the deployment is rejected below and the environment keeps the current version.
+      - name: Verify the deployment slot
+        env:
+          SLOT_URL: ${{ steps.slot.outputs.slot_url }}
+        run: echo "Add your checks of $SLOT_URL here."
+
+      - name: Swap the deployment slot
+        id: swap
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          DEPLOYMENT_ID: ${{ steps.slot.outputs.deployment_id }}
+        run: umbraco cloud deployments swap --environment "$ENVIRONMENT_ALIAS" --deployment-id "$DEPLOYMENT_ID" --no-progress
+
+      # Runs when anything before the swap failed or the run was cancelled, so an unchecked deployment is never left awaiting a swap.
+      - name: Reject the deployment
+        if: (failure() || cancelled()) && steps.swap.outcome != 'success' && steps.slot.outputs.deployment_id != ''
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          DEPLOYMENT_ID: ${{ steps.slot.outputs.deployment_id }}
+        run: |
+          umbraco cloud deployments reject --environment "$ENVIRONMENT_ALIAS" --deployment-id "$DEPLOYMENT_ID" --no-progress \
+            || echo "::warning::The reject failed. Check the environment in the Cloud Portal."

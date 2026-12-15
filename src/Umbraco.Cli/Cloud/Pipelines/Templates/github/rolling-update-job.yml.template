@@ -1,0 +1,78 @@
+
+  %%jobId%%:
+    name: "Rolling update of %%alias%%"
+    needs: [%%needs%%]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "%%alias%%"
+    env:
+      ENVIRONMENT_ALIAS: "%%alias%%"
+    steps:
+      - uses: actions/setup-dotnet@%%setupDotnetVersion%%
+        with:
+          dotnet-version: "%%dotnetVersion%%"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Starts the new version on the deployment slot, while the environment keeps serving the current one.
+      # It doesn't wait for the deployment, so its ID is recorded before anything can time out or be cancelled, and the reject step always rejects this deployment.
+      - name: Deploy to the deployment slot
+        id: slot
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --slot \
+            --max-swap-wait 30m \
+            --no-wait \
+            --output json \
+            --no-progress | tee started.json
+          id="$(jq -r '.deploymentId // empty' started.json)"
+          if [[ -z "$id" ]]; then
+            echo "::error::No deploymentId in the deployments create output."
+            exit 1
+          fi
+          echo "deployment_id=$id" >> "$GITHUB_OUTPUT"
+
+          # Waits until the new version runs on the slot and awaits the swap (a failed deployment exits with 3).
+          umbraco cloud deployments status \
+            --deployment-id "$id" \
+            --wait \
+            --output json \
+            --no-progress | tee slot.json
+          state="$(jq -r '.deploymentState // empty' slot.json)"
+          if [[ "$state" != "AwaitingSwap" ]]; then
+            echo "::error::Deployment $id is $state, not awaiting a swap, so it isn't swapped."
+            exit 1
+          fi
+          echo "slot_url=$(jq -r '.slotUrl // empty' slot.json)" >> "$GITHUB_OUTPUT"
+
+      # Add your own checks of the new version here, such as a smoke test or end-to-end tests.
+      # If a check fails, the deployment is rejected below and the environment keeps the current version.
+      - name: Verify the deployment slot
+        env:
+          SLOT_URL: ${{ steps.slot.outputs.slot_url }}
+        run: echo "Add your checks of $SLOT_URL here."
+
+      - name: Swap the deployment slot
+        id: swap
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          DEPLOYMENT_ID: ${{ steps.slot.outputs.deployment_id }}
+        run: umbraco cloud deployments swap --environment "$ENVIRONMENT_ALIAS" --deployment-id "$DEPLOYMENT_ID" --no-progress
+
+      # Runs when anything before the swap failed or the run was cancelled, so an unchecked deployment is never left awaiting a swap.
+      - name: Reject the deployment
+        if: (failure() || cancelled()) && steps.swap.outcome != 'success' && steps.slot.outputs.deployment_id != ''
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          DEPLOYMENT_ID: ${{ steps.slot.outputs.deployment_id }}
+        run: |
+          umbraco cloud deployments reject --environment "$ENVIRONMENT_ALIAS" --deployment-id "$DEPLOYMENT_ID" --no-progress \
+            || echo "::warning::The reject failed. Check the environment in the Cloud Portal."

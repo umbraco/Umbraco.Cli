@@ -84,5 +84,6 @@
   <ItemGroup>
     <EmbeddedResource Include="New\catalog.json" LogicalName="catalog.json" />
     <EmbeddedResource Include="Cloud\Readiness\Scaffold\**\*.template" LogicalName="Scaffold/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Cloud\Pipelines\Templates\**\*.template" LogicalName="Pipelines/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
