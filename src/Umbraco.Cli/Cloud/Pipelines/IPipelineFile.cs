@@ -29,7 +29,7 @@ internal static class PipelineFiles
     public static IPipelineFile For(PipelineProvider provider) => provider switch
     {
         PipelineProvider.GitHub => new GitHubActionsWorkflow(),
-        PipelineProvider.AzureDevOps => throw new NotImplementedException(),
+        PipelineProvider.AzureDevOps => new AzurePipelinesFile(),
         _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, null),
     };
 }
