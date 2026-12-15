@@ -1,4 +1,6 @@
 > Superseded in part by [ADR 0018](0018-artifacts-are-created-once-and-deployments-only-deploy-them.md): `deployments create` now only deploys an uploaded artifact (`--artifact-id`), and `artifacts create` also takes `--project`.
+>
+> Amended: `artifacts create` without a source is now reported by the command, before anything is read, zipped or sent, rather than when the command line is parsed. That way its hint can suggest the command to run when the current directory has exactly one project file: `--project`, or `--path` for a Git deployment. A source is still never chosen by default, and more than one source is still a parse error.
 
 # Uploads and deployments need an explicit source
 

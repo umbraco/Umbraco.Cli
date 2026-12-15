@@ -59,7 +59,7 @@ internal static class ArtifactsCommands
 
         command.SetAction((parseResult, cancellationToken) => services()
             .GetRequiredService<ArtifactsCreateCommandHandler>()
-            .HandleAsync(new ArtifactsCreateCommandSettings(parseResult.GetValue(projectId), artifact.GetSource(parseResult)), cancellationToken));
+            .HandleAsync(new ArtifactsCreateCommandSettings(parseResult.GetValue(projectId), artifact.GetSource(parseResult), parseResult.Tokens.Select(token => token.Value).ToList()), cancellationToken));
 
         return command;
     }

@@ -35,7 +35,8 @@ internal sealed class ArtifactOptions
 
     /// <summary>
     /// Adds these options to <paramref name="command" />, which then needs exactly one source: <c>--file</c>, <c>--path</c> or <c>--project</c>.
-    /// There's no default source, so a pipeline never uploads whatever directory it runs in.
+    /// There's no default source, so a pipeline never uploads whatever directory it runs in. More than one source is a parse error; no source is
+    /// reported by the command before anything else (<see cref="ArtifactsCreateCommandHandler" />), as its hint suggests the command to run from the current directory.
     /// </summary>
     public void AddTo(Command command)
     {
@@ -64,12 +65,7 @@ internal sealed class ArtifactOptions
                 result.AddError("--configuration can't be empty.");
             }
 
-            int sources = given.Length;
-            if (sources == 0)
-            {
-                result.AddError($"Specify one of {names}.");
-            }
-            else if (sources > 1)
+            if (given.Length > 1)
             {
                 result.AddError($"Specify only one of {names}.");
             }
@@ -84,7 +80,8 @@ internal sealed class ArtifactOptions
                 result.AddError("--type can't be used with --project.");
             }
 
-            if (result.GetValue(Configuration) is not null && result.GetValue(Project) is null)
+            // Without a source, the command suggests a --project command that keeps --configuration
+            if (result.GetValue(Configuration) is not null && result.GetValue(Project) is null && given.Length > 0)
             {
                 result.AddError("--configuration can only be used with --project.");
             }
