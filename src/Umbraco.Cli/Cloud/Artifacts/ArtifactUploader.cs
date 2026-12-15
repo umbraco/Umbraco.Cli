@@ -45,12 +45,14 @@ internal sealed class ArtifactUploader
     internal long MaxArtifactSize { get; init; } = DefaultMaxArtifactSize;
 
     /// <summary>
-    /// Creates (when needed), checks and uploads an Artifact. A Git deployment without a <c>.umbraco</c> file only gets a warning.
+    /// Creates (when needed), checks and uploads an Artifact. A Git deployment without a <c>.umbraco</c> file only gets a warning, and needs
+    /// <c>--skip-preserve-umbraco-cloud-json</c> to be deployed.
     /// </summary>
-    public async Task<ArtifactResponse> UploadAsync(CloudCredentials credentials, ArtifactSource source, CancellationToken cancellationToken)
+    public async Task<UploadedArtifact> UploadAsync(CloudCredentials credentials, ArtifactSource source, CancellationToken cancellationToken)
     {
         using ArtifactPackage package = await PrepareAsync(source, cancellationToken);
-        if (package.Type == DeploymentType.Git && package.HasDotUmbraco is false)
+        bool skipPreserveUmbracoCloudJson = package.Type == DeploymentType.Git && package.HasDotUmbraco is false;
+        if (skipPreserveUmbracoCloudJson)
         {
             const string message = "The source code has no .umbraco file at its root, which Umbraco Cloud needs to preserve umbraco-cloud.json in a Git deployment.";
             const string hint = "Add the .umbraco file from your Umbraco Cloud repository, or deploy it with umbraco cloud deployments create --skip-preserve-umbraco-cloud-json.";
@@ -90,7 +92,7 @@ internal sealed class ArtifactUploader
 
         // Umbraco Cloud reads the whole artifact back to check it, which takes a while for a large one
         _reporter.Info("Umbraco Cloud is checking the uploaded artifact.");
-        return await _cloudApiClient.CompleteArtifactUploadAsync(credentials, target, contentMd5, cancellationToken);
+        return new UploadedArtifact(await _cloudApiClient.CompleteArtifactUploadAsync(credentials, target, contentMd5, cancellationToken), skipPreserveUmbracoCloudJson);
     }
 
     private static void ThrowIfTooLarge(long length, long maxLength)
