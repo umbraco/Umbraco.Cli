@@ -33,14 +33,21 @@ internal static partial class OptionTokens
     /// <summary>
     /// Gets the command line with long option names written in another case (<c>--Description</c>) written as the option's own name (<c>--description</c>),
     /// as PowerShell users and pipeline tasks may write them; the same array when there's none.
-    /// Only a token the parser didn't recognise, before the <c>--</c> separator, that is a long name of an option of the parsed command (or a recursive
-    /// option of its parents) ignoring case, is changed, so a value is never changed. Short names (<c>-c</c>) stay case-sensitive, as <c>-c</c> and
-    /// <c>-C</c> could be different options, and the tokens after <c>--</c> are forwarded as typed (as by <c>umbraco new</c> to <c>dotnet new</c>).
+    /// Only a token before the <c>--</c> separator that the parser didn't recognise, or took as an argument of the parsed command (such as the template
+    /// options of <c>umbraco new</c>, which take any token), and that is a long name of an option of the parsed command (or a recursive option of its parents)
+    /// ignoring case, is changed. A token that is also typed as the value of an option is never changed, so a value is never changed.
+    /// Short names (<c>-c</c>) stay case-sensitive, as <c>-c</c> and <c>-C</c> could be different options, and the tokens after <c>--</c> are forwarded
+    /// as typed (as by <c>umbraco new</c> to <c>dotnet new</c>).
     /// </summary>
     public static string[] MatchLongNameCase(string[] args, ParseResult parseResult)
     {
-        var unmatched = new HashSet<string>(parseResult.UnmatchedTokens, StringComparer.Ordinal);
-        if (unmatched.Count == 0)
+        // The parser gives the unmatched tokens as text, not by position, so a token that is the same text as an option's value is left as typed
+        HashSet<string> candidates = parseResult.UnmatchedTokens
+            .Concat(parseResult.CommandResult.Children.OfType<ArgumentResult>().SelectMany(argument => argument.Tokens).Select(token => token.Value))
+            .Where(token => token.StartsWith("--", StringComparison.Ordinal))
+            .Except(GetOptionValues(parseResult.CommandResult), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
+        if (candidates.Count == 0)
         {
             return args;
         }
@@ -50,21 +57,41 @@ internal static partial class OptionTokens
         for (int i = 0; i < args.Length && args[i] != "--"; i++)
         {
             string token = args[i];
-            if (unmatched.Contains(token) is false || token.StartsWith("--", StringComparison.Ordinal) is false)
+            if (candidates.Contains(token) is false)
             {
                 continue;
             }
 
             string name = GetName(token);
-            string[] candidates = names.Where(candidate => string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToArray();
-            if (candidates.Length == 1 && candidates[0] != name)
+            string[] options = names.Where(option => string.Equals(option, name, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal).ToArray();
+            if (options.Length == 1 && options[0] != name)
             {
                 matched ??= (string[])args.Clone();
-                matched[i] = candidates[0] + token[name.Length..];
+                matched[i] = options[0] + token[name.Length..];
             }
         }
 
         return matched ?? args;
+    }
+
+    /// <summary>
+    /// The values given to the options of a command and its parents.
+    /// </summary>
+    private static IEnumerable<string> GetOptionValues(CommandResult commandResult)
+    {
+        for (SymbolResult? result = commandResult; result is not null; result = result.Parent)
+        {
+            if (result is CommandResult command)
+            {
+                foreach (OptionResult option in command.Children.OfType<OptionResult>())
+                {
+                    foreach (Token token in option.Tokens)
+                    {
+                        yield return token.Value;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>

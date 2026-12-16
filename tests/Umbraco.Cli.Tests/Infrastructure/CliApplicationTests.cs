@@ -208,6 +208,43 @@ public class CliApplicationTests
     }
 
     [Test]
+    public void LongOptionNameInAnotherCase_BeforeTheSeparatorOfUmbracoNew_IsReadAsTheOption()
+    {
+        // umbraco new's template options argument takes any token, so --Name lands there rather than among the unmatched tokens
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["new", "--Name", "MySite", "--Cloud", "--NO-BUILD", "--Version=17", "--", "--Name", "Other"]);
+
+        Assert.That(parseResult.Errors, Is.Empty);
+        Assert.That(parseResult.GetValue<string>("--name"), Is.EqualTo("MySite"));
+        Assert.That(parseResult.GetValue<bool>("--cloud"), Is.True);
+        Assert.That(parseResult.GetValue<bool>("--no-build"), Is.True);
+        Assert.That(parseResult.GetValue<string>("--version"), Is.EqualTo("17"));
+        Assert.That(parseResult.GetValue<string[]>("template-options"), Is.EqualTo(new[] { "--Name", "Other" }), "the tokens after -- are forwarded as typed");
+    }
+
+    [Test]
+    public void LongOptionNameInAnotherCase_ThatIsntAnOptionOfUmbracoNew_IsLeftAsTyped()
+    {
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["new", "--name", "MySite", "--Framework", "net10.0"]);
+
+        Assert.That(parseResult.GetValue<string[]>("template-options"), Is.EqualTo(new[] { "--Framework", "net10.0" }), "refused by umbraco new, as before --");
+    }
+
+    [Test]
+    public void OptionValue_SpelledAsALongOptionNameInAnotherCase_IsNotChanged()
+    {
+        // --Version is the value of --description, and also typed again as an option: the value must stay as typed
+        var application = new CliApplication(new FakeEnvironment(), TextWriter.Null, TextWriter.Null);
+
+        ParseResult parseResult = application.Parse(["cloud", "artifacts", "create", "--file", "site.zip", "--description", "--Version", "--Version", "42"]);
+
+        Assert.That(parseResult.GetValue<string>("--description"), Is.EqualTo("--Version"));
+    }
+
+    [Test]
     public void OptionValueStartingWithAt_IsTakenLiterally()
     {
         // Response files are off: @file is a value, not a file whose contents are spliced in
