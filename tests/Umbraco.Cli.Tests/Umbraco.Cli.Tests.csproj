@@ -3,6 +3,8 @@
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
     <RootNamespace>Umbraco.Cli.Tests</RootNamespace>
+    <!-- Keeps real source paths in a CI build (ContinuousIntegrationBuild maps them to /_/), as ExpectedFile finds the reviewed copies next to the test file -->
+    <DeterministicSourcePaths>false</DeterministicSourcePaths>
   </PropertyGroup>
 
   <ItemGroup>
