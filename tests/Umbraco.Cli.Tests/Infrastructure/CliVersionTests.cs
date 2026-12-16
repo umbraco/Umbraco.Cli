@@ -14,11 +14,12 @@ public class CliVersionTests
         // so the version comes from the package version the build records
         Assembly assembly = typeof(CliVersion).Assembly;
         string? packageVersion = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(attribute => attribute.Key == "PackageVersion")?.Value;
-        string informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
 
         Assert.That(packageVersion, Is.Not.Null.And.Not.Empty);
         Assert.That(CliVersion.Current.PackageVersion, Is.EqualTo(packageVersion));
         Assert.That(packageVersion, Does.Not.Contain('+'));
-        Assert.That(packageVersion, Does.StartWith(informational.Split('+')[0]));
+        // Only the major.minor.patch is shared by every build: a build of a release branch between two releases is packaged as 0.2.1-g1a2b3c4,
+        // while its informational version is 0.2.1.1+1a2b3c4
+        Assert.That(packageVersion, Does.StartWith(assembly.GetName().Version!.ToString(3)));
     }
 }
