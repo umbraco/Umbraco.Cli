@@ -16,4 +16,10 @@ internal interface IGit
     /// Gets the subject of the <c>HEAD</c> commit, or <c>null</c> if it can't be determined (no git, not a repository, no commits).
     /// </summary>
     Task<string?> GetHeadSubjectAsync(string directory, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the repository's default branch: the one <c>origin</c>'s <c>HEAD</c> points at (set when the repository was cloned), else the current branch.
+    /// Returns <c>null</c> when neither is known (a detached <c>HEAD</c>, not a repository, or no git).
+    /// </summary>
+    Task<string?> GetDefaultBranchAsync(string directory, CancellationToken cancellationToken);
 }

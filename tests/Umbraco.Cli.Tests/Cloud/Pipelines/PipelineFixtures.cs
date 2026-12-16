@@ -63,6 +63,7 @@ internal static class PipelineFixtures
         return new PipelineFileInput(
             PipelinePlanner.Plan(environments, ProjectId, provider),
             "src/MySite/MySite.csproj",
+            "main",
             new DotnetSdk(UseGlobalJson: name == "global-json", "10.0.x"),
             "1.2.3",
             new DateOnly(2026, 12, 15));

@@ -32,6 +32,7 @@ internal sealed class GitHubActionsWorkflow : IPipelineFile
             ["cliVersion"] = PipelineYaml.Escape(input.CliVersion),
             ["date"] = input.WrittenOn.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
             ["notDeployed"] = PipelineYaml.NotDeployedComment(input.Plan),
+            ["branch"] = PipelineYaml.Escape(input.Branch),
             ["projectId"] = PipelineYaml.Escape(input.Plan.ProjectId),
             ["checkoutVersion"] = PipelineVersions.Checkout,
             ["setupDotnetVersion"] = PipelineVersions.SetupDotnet,

@@ -44,6 +44,14 @@ public class GitHubActionsWorkflowTests
     }
 
     [Test]
+    public void Write_TriggersOnTheRepositoryBranch()
+    {
+        string workflow = _workflow.Write(FileInput("one-environment", PipelineProvider.GitHub) with { Branch = "master" });
+
+        Assert.That(workflow, Does.Contain("on:\n  push:\n    branches: [\"master\"]\n"));
+    }
+
+    [Test]
     public void Write_InstallsTheCliOutsideTheRepository()
     {
         // A global.json that pins an SDK older than 10 would otherwise run the install, which needs .NET 10

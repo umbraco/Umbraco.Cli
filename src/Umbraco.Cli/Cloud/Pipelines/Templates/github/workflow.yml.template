@@ -5,7 +5,7 @@
 
 on:
   push:
-    branches: [main]
+    branches: ["%%branch%%"]
   workflow_dispatch:
 
 # Read access to the repository is all the workflow needs.

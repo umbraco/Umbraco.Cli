@@ -7,6 +7,7 @@ namespace Umbraco.Cli.Cloud.Pipelines;
 /// <param name="Provider">The <c>--provider</c> value: <c>github</c> or <c>azure-devops</c>.</param>
 /// <param name="ProjectId">The Umbraco Cloud project the pipeline deploys to.</param>
 /// <param name="ProjectPath">The web project it publishes, relative to the repository root.</param>
+/// <param name="Branch">The branch whose pushes run it.</param>
 /// <param name="Environments">The Environments it deploys to, in order.</param>
 /// <param name="FlexibleEnvironments">The flexible Environments it doesn't deploy to.</param>
 /// <param name="SkippedEnvironments">The other Environments it doesn't deploy to.</param>
@@ -17,6 +18,7 @@ internal sealed record PipelinesCreateResult(
     string Provider,
     string ProjectId,
     string ProjectPath,
+    string Branch,
     IReadOnlyList<PipelineEnvironmentResult> Environments,
     IReadOnlyList<string> FlexibleEnvironments,
     IReadOnlyList<string> SkippedEnvironments,

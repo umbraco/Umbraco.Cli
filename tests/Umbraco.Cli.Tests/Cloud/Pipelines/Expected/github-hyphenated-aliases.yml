@@ -5,7 +5,7 @@ name: Deploy to Umbraco Cloud
 
 on:
   push:
-    branches: [main]
+    branches: ["main"]
   workflow_dispatch:
 
 # Read access to the repository is all the workflow needs.

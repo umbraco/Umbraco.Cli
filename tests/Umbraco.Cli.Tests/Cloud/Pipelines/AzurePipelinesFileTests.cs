@@ -92,7 +92,15 @@ public class AzurePipelinesFileTests
         // Azure Pipelines has no concurrency key: a batched trigger waits for the running run to complete, with nothing to set up in Azure DevOps
         string file = _file.Write(FileInput("one-environment", PipelineProvider.AzureDevOps));
 
-        Assert.That(file, Does.Contain("trigger:\n  batch: true\n  branches:\n    include:\n      - main\n"));
+        Assert.That(file, Does.Contain("trigger:\n  batch: true\n  branches:\n    include:\n      - \"main\"\n"));
+    }
+
+    [Test]
+    public void Write_TriggersOnTheRepositoryBranch()
+    {
+        string file = _file.Write(FileInput("one-environment", PipelineProvider.AzureDevOps) with { Branch = "master" });
+
+        Assert.That(file, Does.Contain("    include:\n      - \"master\"\n"));
         Assert.That(file, Does.Not.Contain("lockBehavior"));
     }
 }

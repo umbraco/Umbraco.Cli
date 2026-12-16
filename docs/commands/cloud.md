@@ -141,7 +141,7 @@ umbraco cloud pipelines create --provider github         # writes .github/workfl
 umbraco cloud pipelines create --provider azure-devops   # writes azure-pipelines.yml
 ```
 
-- A push to `main` runs a build job that publishes the site and uploads it once (`artifacts create --project`), then deploys the same artifact to each mainline environment in promotion order, all the way to the last. Each deploy job is named after the environment's alias, and runs in a GitHub or Azure DevOps environment of the same name, where you add required reviewers or approvals.
+- A push to the repository's default branch (the one `origin` points at, else the current branch, else `main`) runs a build job that publishes the site and uploads it once (`artifacts create --project`), then deploys the same artifact to each mainline environment in promotion order, all the way to the last. Each deploy job is named after the environment's alias, and runs in a GitHub or Azure DevOps environment of the same name, where you add required reviewers or approvals.
 - An environment with a deployment slot gets a rolling update: the pipeline deploys to the slot, runs a verification step for you to fill in with your own checks, then swaps it into production, or rejects it when a step fails or the run is cancelled.
 - The environments are listed from Umbraco Cloud when the command runs, so renamed environments are used as they are. Flexible environments aren't deployed to; the file names them in a comment.
 - The project ID is written into the file. The CI/CD API key is a secret of the CI system (`UMBRACO_CLOUD_API_KEY`), given only to the steps that run the CLI. The command ends by listing what to set up before the first run.

@@ -30,6 +30,30 @@ internal sealed class Git : IGit
             .ToList();
     }
 
+    public async Task<string?> GetDefaultBranchAsync(string directory, CancellationToken cancellationToken)
+    {
+        try
+        {
+            ProcessResult remoteHead = await _processRunner.RunAsync("git", ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], directory, cancellationToken);
+            const string remotePrefix = "origin/";
+            string remoteBranch = remoteHead.StandardOutput.Trim();
+            if (remoteHead.ExitCode == 0 && remoteBranch.StartsWith(remotePrefix, StringComparison.Ordinal) && remoteBranch.Length > remotePrefix.Length)
+            {
+                return remoteBranch[remotePrefix.Length..];
+            }
+
+            // A repository made with git init and then pushed has no refs/remotes/origin/HEAD
+            ProcessResult current = await _processRunner.RunAsync("git", ["branch", "--show-current"], directory, cancellationToken);
+            string branch = current.StandardOutput.Trim();
+            return current.ExitCode == 0 && branch.Length > 0 ? branch : null;
+        }
+        catch (CliException)
+        {
+            // git is not installed
+            return null;
+        }
+    }
+
     public async Task<string?> GetHeadSubjectAsync(string directory, CancellationToken cancellationToken)
     {
         try

@@ -36,6 +36,7 @@ internal sealed class AzurePipelinesFile : IPipelineFile
             ["cliVersion"] = PipelineYaml.Escape(input.CliVersion),
             ["date"] = input.WrittenOn.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
             ["notDeployed"] = PipelineYaml.NotDeployedComment(input.Plan),
+            ["branch"] = PipelineYaml.Escape(input.Branch),
             ["projectId"] = PipelineYaml.Escape(input.Plan.ProjectId),
             ["useDotnet"] = UseDotnet(input.Dotnet, BuildStepIndent),
             ["projectPath"] = PipelineYaml.Escape(input.ProjectPath),

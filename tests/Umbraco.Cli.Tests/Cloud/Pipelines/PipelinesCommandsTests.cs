@@ -7,6 +7,7 @@ using Umbraco.Cli.Cloud;
 using Umbraco.Cli.Cloud.Api;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
+using Umbraco.Cli.Infrastructure.Processes;
 using Umbraco.Cli.Tests.TestHelpers;
 using static Umbraco.Cli.Tests.Cloud.Pipelines.PipelineFixtures;
 
@@ -24,6 +25,7 @@ public class PipelinesCommandsTests
     private Mock<ICloudApiClient> _cloudApi = null!;
     private Mock<IPrompter> _prompter = null!;
     private CliVersion _cliVersion = null!;
+    private Mock<IGit> _git = null!;
 
     [SetUp]
     public void SetUp()
@@ -39,6 +41,7 @@ public class PipelinesCommandsTests
         _cloudApi = new Mock<ICloudApiClient>(MockBehavior.Strict);
         _prompter = new Mock<IPrompter>(MockBehavior.Strict);
         _cliVersion = new CliVersion("1.2.3", IsPublicRelease: true);
+        _git = new Mock<IGit>();
     }
 
     [TearDown]
@@ -235,6 +238,31 @@ public class PipelinesCommandsTests
     }
 
     [Test]
+    public async Task Create_TriggersOnTheRepositoryBranch()
+    {
+        _git.Setup(x => x.GetDefaultBranchAsync(_repository, It.IsAny<CancellationToken>())).ReturnsAsync("master");
+        RespondWith(ThreeEnvironments());
+
+        CliResult result = await RunAsync("cloud", "pipelines", "create", "--provider", "github", "--project", "src/MySite");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(Path.Combine(_repository, WorkflowPath)), Does.Contain("branches: [\"master\"]"));
+        Assert.That(result.Stdout, Does.Contain("Runs on pushes to master."));
+    }
+
+    [Test]
+    public async Task Create_NoBranch_TriggersOnMain()
+    {
+        // A detached HEAD, or no git: the GitHub and Azure DevOps default
+        RespondWith(ThreeEnvironments());
+
+        CliResult result = await RunAsync("cloud", "pipelines", "create", "--provider", "github", "--project", "src/MySite");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(File.ReadAllText(Path.Combine(_repository, WorkflowPath)), Does.Contain("branches: [\"main\"]"));
+    }
+
+    [Test]
     public async Task Create_GlobalJson_UsesIt()
     {
         WriteFile("global.json", "{ \"sdk\": { \"version\": \"10.0.100\" } }");
@@ -307,6 +335,7 @@ public class PipelinesCommandsTests
         Assert.That(json["provider"]!.GetValue<string>(), Is.EqualTo("github"));
         Assert.That(json["projectId"]!.GetValue<string>(), Is.EqualTo(ProjectId));
         Assert.That(json["projectPath"]!.GetValue<string>(), Is.EqualTo("src/MySite/MySite.csproj"));
+        Assert.That(json["branch"]!.GetValue<string>(), Is.EqualTo("main"));
         JsonArray environments = json["environments"]!.AsArray();
         Assert.That(environments.Select(environment => environment!["alias"]!.GetValue<string>()), Is.EqualTo(new[] { "dev", "stage", "live" }));
         Assert.That(environments[2]!["rollingUpdate"]!.GetValue<bool>(), Is.True);
@@ -345,6 +374,7 @@ public class PipelinesCommandsTests
                 services.AddSingleton(_prompter.Object);
                 services.AddSingleton<TimeProvider>(new FakeTimeProvider(new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero)));
                 services.AddSingleton(_cliVersion);
+                services.AddSingleton(_git.Object);
             },
             args);
 }

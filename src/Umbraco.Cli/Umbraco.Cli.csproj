@@ -80,6 +80,20 @@
     <Message Importance="high" Text="Versioning the pull request build as $(PullRequestVersion)" />
   </Target>
 
+  <!--
+    Records the NuGet package version in the assembly, for the pipelines umbraco cloud pipelines create writes to install the same version.
+    A pre-release package isn't named after the informational version (0.2.1-alpha.26.g1a2b3c4, not 0.2.1-alpha.26+1a2b3c4). It runs after
+    Nerdbank.GitVersioning and UsePullRequestVersion have set PackageVersion, and before the assembly attributes are generated.
+  -->
+  <Target Name="AddPackageVersionMetadata" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="GetBuildVersion">
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>PackageVersion</_Parameter1>
+        <_Parameter2>$(PackageVersion)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
   <!-- The Product catalogue used by umbraco new and umbraco cloud prepare, and the Cloud scaffold files used by umbraco new -->
   <ItemGroup>
     <EmbeddedResource Include="New\catalog.json" LogicalName="catalog.json" />

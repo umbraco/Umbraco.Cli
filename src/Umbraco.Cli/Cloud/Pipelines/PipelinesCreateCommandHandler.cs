@@ -5,6 +5,7 @@ using Umbraco.Cli.Cloud.Projects;
 using Umbraco.Cli.Deploy.ProjectDetection;
 using Umbraco.Cli.Infrastructure;
 using Umbraco.Cli.Infrastructure.Output;
+using Umbraco.Cli.Infrastructure.Processes;
 
 namespace Umbraco.Cli.Cloud.Pipelines;
 
@@ -23,6 +24,7 @@ internal sealed class PipelinesCreateCommandHandler
     private readonly IReporter _reporter;
     private readonly TimeProvider _timeProvider;
     private readonly CliVersion _cliVersion;
+    private readonly IGit _git;
 
     public PipelinesCreateCommandHandler(
         IEnvironment environment,
@@ -31,7 +33,8 @@ internal sealed class PipelinesCreateCommandHandler
         IOutput output,
         IReporter reporter,
         TimeProvider timeProvider,
-        CliVersion cliVersion)
+        CliVersion cliVersion,
+        IGit git)
     {
         _environment = environment;
         _cloudApiClient = cloudApiClient;
@@ -40,6 +43,7 @@ internal sealed class PipelinesCreateCommandHandler
         _reporter = reporter;
         _timeProvider = timeProvider;
         _cliVersion = cliVersion;
+        _git = git;
     }
 
     public async Task<int> HandleAsync(PipelinesCreateCommandSettings settings, CancellationToken cancellationToken)
@@ -91,7 +95,10 @@ internal sealed class PipelinesCreateCommandHandler
             File.Exists(Path.Combine(root, "global.json")),
             $"{Math.Max(10, CsprojTargetFramework.ReadMajor(projectFile) ?? 10)}.0.x");
         string projectPath = Path.GetRelativePath(root, projectFile).Replace('\\', '/');
-        string content = file.Write(new PipelineFileInput(plan, projectPath, sdk, _cliVersion.PackageVersion, DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime)));
+
+        // The repository's default branch, so a repository on master gets a pipeline that runs; main (GitHub's and Azure DevOps' default) when git can't say
+        string branch = await _git.GetDefaultBranchAsync(root, cancellationToken) ?? "main";
+        string content = file.Write(new PipelineFileInput(plan, projectPath, branch, sdk, _cliVersion.PackageVersion, DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime)));
 
         if (_cliVersion.IsPublicRelease is false)
         {
@@ -105,6 +112,7 @@ internal sealed class PipelinesCreateCommandHandler
             PipelineProviders.ToOptionValue(provider),
             credentials.ProjectId,
             projectPath,
+            branch,
             [.. plan.Targets.Select(target => new PipelineEnvironmentResult(target.Alias, target.RollingUpdate))],
             plan.FlexibleAliases,
             plan.SkippedAliases,
@@ -151,6 +159,8 @@ internal sealed class PipelinesCreateCommandHandler
         {
             text.Append(CultureInfo.InvariantCulture, $" (rolling update on {string.Join(", ", rolling)})");
         }
+
+        text.Append(CultureInfo.InvariantCulture, $". Runs on pushes to {result.Branch}");
 
         text.AppendLine(".");
         text.Append(FormatSetup(result));
