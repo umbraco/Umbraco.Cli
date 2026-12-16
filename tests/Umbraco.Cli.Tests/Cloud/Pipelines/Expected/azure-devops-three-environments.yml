@@ -1,0 +1,202 @@
+# Deploys this site to Umbraco Cloud: publishes and uploads it once, then deploys the same artifact to each environment in turn.
+# Written by the Umbraco CLI 1.2.3 on 15-12-2026 with "umbraco cloud pipelines create". It's a starting point: change it to fit your project.
+# Before the first run, add the secret variable UMBRACO_CLOUD_API_KEY to the pipeline: the CI/CD API key from the Cloud Portal.
+# Not deployed (flexible environments): "feature"
+# Not deployed (Umbraco Cloud can't deploy to them): "old"
+
+# One run at a time: while a run is in progress, later pushes wait and then run together, instead of deploying over it.
+trigger:
+  batch: true
+  branches:
+    include:
+      - "main"
+
+pr: none
+
+variables:
+  # The Umbraco Cloud project. Its ID isn't a secret.
+  - name: UMBRACO_CLOUD_PROJECT_ID
+    value: "a1b2c3d4-0000-0000-0000-000000000000"
+  # The version of the Umbraco CLI that wrote this file. Change it to upgrade the CLI.
+  - name: UMBRACO_CLI_VERSION
+    value: "1.2.3"
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Build
+    displayName: Publish and upload
+    jobs:
+      - job: Build
+        steps:
+          - checkout: self
+
+          - task: UseDotNet@2
+            displayName: Install the .NET SDK
+            inputs:
+              packageType: sdk
+              version: "10.0.x"
+
+          # Outside the repository, so a global.json that pins an older SDK doesn't run the install: the Umbraco CLI needs .NET 10 or later.
+          - bash: |
+              set -euo pipefail
+              dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+              echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+            displayName: Install the Umbraco CLI
+            workingDirectory: $(Agent.TempDirectory)
+
+          # Publishes the site with dotnet publish, zips it and uploads it to Umbraco Cloud as an artifact.
+          # The API key is only given to the steps that call Umbraco Cloud, and the CLI keeps it from dotnet publish.
+          # The result is kept outside the repository, so dotnet publish doesn't pick it up.
+          - bash: |
+              set -euo pipefail
+              umbraco cloud artifacts create \
+                --project "$PROJECT_PATH" \
+                --version "$(Build.BuildId)" \
+                --output json \
+                --no-progress | tee "$AGENT_TEMPDIRECTORY/artifact.json"
+              artifactId="$(jq -r '.artifactId // empty' "$AGENT_TEMPDIRECTORY/artifact.json")"
+              if [[ -z "$artifactId" ]]; then
+                echo "##vso[task.logissue type=error]No artifactId in the artifacts create output."
+                exit 1
+              fi
+              echo "##vso[task.setvariable variable=artifactId;isOutput=true]$artifactId"
+            name: upload
+            displayName: Publish and upload
+            env:
+              # Secret variables only reach a script when they're mapped like this.
+              UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+              PROJECT_PATH: "src/MySite/MySite.csproj"
+
+  - stage: Deploy_dev
+    displayName: "Deploy to dev"
+    dependsOn: [Build]
+    variables:
+      artifactId: $[ stageDependencies.Build.Build.outputs['upload.artifactId'] ]
+    jobs:
+      # A deployment job runs in an Azure DevOps environment: add approvals and checks to it there.
+      - deployment: Deploy
+        environment: "dev"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # The artifact is already on Umbraco Cloud, so there's no pipeline artifact to download.
+                - download: none
+
+                - task: UseDotNet@2
+                  displayName: Install the .NET SDK
+                  inputs:
+                    packageType: sdk
+                    version: "10.0.x"
+
+                - bash: |
+                    set -euo pipefail
+                    dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install the Umbraco CLI
+
+                # Deploys the artifact from the Build stage, and waits until the deployment has completed.
+                - bash: |
+                    set -euo pipefail
+                    umbraco cloud deployments create \
+                      --artifact-id "$ARTIFACT_ID" \
+                      --environment "$ENVIRONMENT_ALIAS" \
+                      --message "$DEPLOYMENT_MESSAGE" \
+                      --output json \
+                      --no-progress
+                  displayName: Deploy
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ARTIFACT_ID: $(artifactId)
+                    ENVIRONMENT_ALIAS: "dev"
+                    DEPLOYMENT_MESSAGE: "Run $(Build.BuildNumber) of $(Build.DefinitionName)"
+
+  - stage: Deploy_stage
+    displayName: "Deploy to stage"
+    dependsOn: [Build, Deploy_dev]
+    variables:
+      artifactId: $[ stageDependencies.Build.Build.outputs['upload.artifactId'] ]
+    jobs:
+      # A deployment job runs in an Azure DevOps environment: add approvals and checks to it there.
+      - deployment: Deploy
+        environment: "stage"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # The artifact is already on Umbraco Cloud, so there's no pipeline artifact to download.
+                - download: none
+
+                - task: UseDotNet@2
+                  displayName: Install the .NET SDK
+                  inputs:
+                    packageType: sdk
+                    version: "10.0.x"
+
+                - bash: |
+                    set -euo pipefail
+                    dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install the Umbraco CLI
+
+                # Deploys the artifact from the Build stage, and waits until the deployment has completed.
+                - bash: |
+                    set -euo pipefail
+                    umbraco cloud deployments create \
+                      --artifact-id "$ARTIFACT_ID" \
+                      --environment "$ENVIRONMENT_ALIAS" \
+                      --message "$DEPLOYMENT_MESSAGE" \
+                      --output json \
+                      --no-progress
+                  displayName: Deploy
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ARTIFACT_ID: $(artifactId)
+                    ENVIRONMENT_ALIAS: "stage"
+                    DEPLOYMENT_MESSAGE: "Run $(Build.BuildNumber) of $(Build.DefinitionName)"
+
+  - stage: Deploy_live
+    displayName: "Deploy to live"
+    dependsOn: [Build, Deploy_stage]
+    variables:
+      artifactId: $[ stageDependencies.Build.Build.outputs['upload.artifactId'] ]
+    jobs:
+      # A deployment job runs in an Azure DevOps environment: add approvals and checks to it there.
+      - deployment: Deploy
+        environment: "live"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # The artifact is already on Umbraco Cloud, so there's no pipeline artifact to download.
+                - download: none
+
+                - task: UseDotNet@2
+                  displayName: Install the .NET SDK
+                  inputs:
+                    packageType: sdk
+                    version: "10.0.x"
+
+                - bash: |
+                    set -euo pipefail
+                    dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install the Umbraco CLI
+
+                # Deploys the artifact from the Build stage, and waits until the deployment has completed.
+                - bash: |
+                    set -euo pipefail
+                    umbraco cloud deployments create \
+                      --artifact-id "$ARTIFACT_ID" \
+                      --environment "$ENVIRONMENT_ALIAS" \
+                      --message "$DEPLOYMENT_MESSAGE" \
+                      --output json \
+                      --no-progress
+                  displayName: Deploy
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ARTIFACT_ID: $(artifactId)
+                    ENVIRONMENT_ALIAS: "live"
+                    DEPLOYMENT_MESSAGE: "Run $(Build.BuildNumber) of $(Build.DefinitionName)"

@@ -1,0 +1,29 @@
+
+  %%jobId%%:
+    name: "Deploy to %%alias%%"
+    needs: [%%needs%%]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "%%alias%%"
+    steps:
+      - uses: actions/setup-dotnet@%%setupDotnetVersion%%
+        with:
+          dotnet-version: "%%dotnetVersion%%"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Deploys the artifact from the build job, and waits until the deployment has completed.
+      - name: Deploy
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ENVIRONMENT_ALIAS: "%%alias%%"
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --output json \
+            --no-progress

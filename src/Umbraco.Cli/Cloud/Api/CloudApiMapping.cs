@@ -51,6 +51,7 @@ internal static class CloudApiMapping
     public static ProjectEnvironmentList ToEnvironmentList(ProjectEnvironmentsResponseV2 response) => new()
     {
         ProjectId = response.ProjectId?.ToString(),
+        DeploymentType = ToDeploymentType(response.DeploymentType),
         Environments = [.. (response.Environments ?? []).Select(environment => new ProjectEnvironment
         {
             Id = environment.Id?.ToString(),

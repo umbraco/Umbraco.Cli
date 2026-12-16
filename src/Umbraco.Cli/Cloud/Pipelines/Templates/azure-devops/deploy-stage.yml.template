@@ -1,0 +1,40 @@
+
+  - stage: %%jobId%%
+    displayName: "Deploy to %%alias%%"
+    dependsOn: [%%dependsOn%%]
+    variables:
+      artifactId: $[ stageDependencies.Build.Build.outputs['upload.artifactId'] ]
+    jobs:
+      # A deployment job runs in an Azure DevOps environment: add approvals and checks to it there.
+      - deployment: Deploy
+        environment: "%%alias%%"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # The artifact is already on Umbraco Cloud, so there's no pipeline artifact to download.
+                - download: none
+
+%%useDotnet%%
+
+                - bash: |
+                    set -euo pipefail
+                    dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install the Umbraco CLI
+
+                # Deploys the artifact from the Build stage, and waits until the deployment has completed.
+                - bash: |
+                    set -euo pipefail
+                    umbraco cloud deployments create \
+                      --artifact-id "$ARTIFACT_ID" \
+                      --environment "$ENVIRONMENT_ALIAS" \
+                      --message "$DEPLOYMENT_MESSAGE" \
+                      --output json \
+                      --no-progress
+                  displayName: Deploy
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ARTIFACT_ID: $(artifactId)
+                    ENVIRONMENT_ALIAS: "%%alias%%"
+                    DEPLOYMENT_MESSAGE: "Run $(Build.BuildNumber) of $(Build.DefinitionName)"

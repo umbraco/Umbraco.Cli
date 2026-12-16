@@ -10,6 +10,7 @@ umbraco cloud configuration connect|pull
 umbraco cloud environments list
 umbraco cloud deployments list|status|create|swap|reject
 umbraco cloud artifacts list|show|create
+umbraco cloud pipelines create
 umbraco deploy init
 umbraco deploy schema deploy|show
 ```

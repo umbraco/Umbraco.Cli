@@ -47,6 +47,57 @@ public class GitTests
     }
 
     [Test]
+    public async Task GetDefaultBranchAsync_UsesTheBranchOfTheRemoteHead()
+    {
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        runner
+            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD" })), "/repo", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(0, "origin/master\n", string.Empty));
+
+        Assert.That(await new Git(runner.Object).GetDefaultBranchAsync("/repo", CancellationToken.None), Is.EqualTo("master"));
+    }
+
+    [Test]
+    public async Task GetDefaultBranchAsync_NoRemoteHead_UsesTheCurrentBranch()
+    {
+        // A repository made with git init and pushed has no refs/remotes/origin/HEAD
+        var runner = new Mock<IProcessRunner>(MockBehavior.Strict);
+        runner
+            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args[0] == "symbolic-ref"), "/repo", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(1, string.Empty, string.Empty));
+        runner
+            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "branch", "--show-current" })), "/repo", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(0, "develop\n", string.Empty));
+
+        Assert.That(await new Git(runner.Object).GetDefaultBranchAsync("/repo", CancellationToken.None), Is.EqualTo("develop"));
+    }
+
+    [Test]
+    public async Task GetDefaultBranchAsync_DetachedHead_ReturnsNull()
+    {
+        var runner = new Mock<IProcessRunner>();
+        runner
+            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args[0] == "symbolic-ref"), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(128, string.Empty, "fatal: not a git repository"));
+        runner
+            .Setup(x => x.RunAsync("git", It.Is<IReadOnlyList<string>>(args => args[0] == "branch"), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProcessResult(0, "\n", string.Empty));
+
+        Assert.That(await new Git(runner.Object).GetDefaultBranchAsync("/repo", CancellationToken.None), Is.Null);
+    }
+
+    [Test]
+    public async Task GetDefaultBranchAsync_WithoutGit_ReturnsNull()
+    {
+        var runner = new Mock<IProcessRunner>();
+        runner
+            .Setup(x => x.RunAsync("git", It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CliException("Could not run 'git'"));
+
+        Assert.That(await new Git(runner.Object).GetDefaultBranchAsync("/repo", CancellationToken.None), Is.Null);
+    }
+
+    [Test]
     public async Task GetHeadSubjectAsync_WithoutGit_ReturnsNull()
     {
         var runner = new Mock<IProcessRunner>();

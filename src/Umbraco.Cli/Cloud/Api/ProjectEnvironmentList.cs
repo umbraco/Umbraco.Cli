@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Umbraco.Cli.Cloud.Api;
 
 /// <summary>
@@ -9,6 +11,13 @@ internal sealed record ProjectEnvironmentList
     public string? ProjectId { get; set; }
 
     public IReadOnlyList<ProjectEnvironment> Environments { get; set; } = [];
+
+    /// <summary>
+    /// The project's deployment type from the same response: <see cref="DeploymentTypes.Git" />, <see cref="DeploymentTypes.Artifact" />, or <see langword="null" /> when Umbraco Cloud
+    /// doesn't say. Left out of <c>--output json</c>, whose properties are a public contract of <c>umbraco cloud environments list</c>.
+    /// </summary>
+    [JsonIgnore]
+    public string? DeploymentType { get; set; }
 }
 
 /// <summary>

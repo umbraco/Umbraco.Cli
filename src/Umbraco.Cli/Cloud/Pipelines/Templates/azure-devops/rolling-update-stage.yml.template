@@ -1,0 +1,92 @@
+
+  - stage: %%jobId%%
+    displayName: "Rolling update of %%alias%%"
+    dependsOn: [%%dependsOn%%]
+    variables:
+      artifactId: $[ stageDependencies.Build.Build.outputs['upload.artifactId'] ]
+    jobs:
+      # A deployment job runs in an Azure DevOps environment: add approvals and checks to it there.
+      - deployment: Deploy
+        environment: "%%alias%%"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # The artifact is already on Umbraco Cloud, so there's no pipeline artifact to download.
+                - download: none
+
+%%useDotnet%%
+
+                - bash: |
+                    set -euo pipefail
+                    dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+                    echo "##vso[task.prependpath]$HOME/.dotnet/tools"
+                  displayName: Install the Umbraco CLI
+
+                # Starts the new version on the deployment slot, while the environment keeps serving the current one.
+                # It doesn't wait for the deployment, so its ID is recorded before anything can time out or be cancelled, and the reject step always rejects this deployment.
+                - bash: |
+                    set -euo pipefail
+                    umbraco cloud deployments create \
+                      --artifact-id "$ARTIFACT_ID" \
+                      --environment "$ENVIRONMENT_ALIAS" \
+                      --message "$DEPLOYMENT_MESSAGE" \
+                      --slot \
+                      --max-swap-wait 30m \
+                      --no-wait \
+                      --output json \
+                      --no-progress | tee started.json
+                    id="$(jq -r '.deploymentId // empty' started.json)"
+                    if [[ -z "$id" ]]; then
+                      echo "##vso[task.logissue type=error]No deploymentId in the deployments create output."
+                      exit 1
+                    fi
+                    echo "##vso[task.setvariable variable=deploymentId]$id"
+
+                    # Waits until the new version runs on the slot and awaits the swap (a failed deployment exits with 3).
+                    umbraco cloud deployments status \
+                      --deployment-id "$id" \
+                      --wait \
+                      --output json \
+                      --no-progress | tee slot.json
+                    state="$(jq -r '.deploymentState // empty' slot.json)"
+                    if [[ "$state" != "AwaitingSwap" ]]; then
+                      echo "##vso[task.logissue type=error]Deployment $id is $state, not awaiting a swap, so it isn't swapped."
+                      exit 1
+                    fi
+                    echo "##vso[task.setvariable variable=slotUrl]$(jq -r '.slotUrl // empty' slot.json)"
+                  name: slot
+                  displayName: Deploy to the deployment slot
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ARTIFACT_ID: $(artifactId)
+                    ENVIRONMENT_ALIAS: "%%alias%%"
+                    DEPLOYMENT_MESSAGE: "Run $(Build.BuildNumber) of $(Build.DefinitionName)"
+
+                # Add your own checks of the new version here, such as a smoke test or end-to-end tests.
+                # If a check fails, the deployment is rejected below and the environment keeps the current version.
+                - bash: echo "Add your checks of $SLOT_URL here."
+                  displayName: Verify the deployment slot
+                  env:
+                    SLOT_URL: $(slotUrl)
+
+                - bash: |
+                    set -euo pipefail
+                    umbraco cloud deployments swap --environment "$ENVIRONMENT_ALIAS" --deployment-id "$DEPLOYMENT_ID" --no-progress
+                    echo "##vso[task.setvariable variable=swapped]true"
+                  displayName: Swap the deployment slot
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ENVIRONMENT_ALIAS: "%%alias%%"
+                    DEPLOYMENT_ID: $(deploymentId)
+
+                # Runs when anything before the swap failed or the run was cancelled, so an unchecked deployment is never left awaiting a swap.
+                - bash: |
+                    umbraco cloud deployments reject --environment "$ENVIRONMENT_ALIAS" --deployment-id "$DEPLOYMENT_ID" --no-progress \
+                      || echo "##vso[task.logissue type=warning]The reject failed. Check the environment in the Cloud Portal."
+                  displayName: Reject the deployment
+                  condition: and(or(failed(), canceled()), ne(variables['swapped'], 'true'), ne(variables['deploymentId'], ''))
+                  env:
+                    UMBRACO_CLOUD_API_KEY: $(UMBRACO_CLOUD_API_KEY)
+                    ENVIRONMENT_ALIAS: "%%alias%%"
+                    DEPLOYMENT_ID: $(deploymentId)

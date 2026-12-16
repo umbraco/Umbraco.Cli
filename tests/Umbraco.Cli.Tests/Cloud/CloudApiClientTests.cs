@@ -798,6 +798,27 @@ public class CloudApiClientTests
         Assert.That(list.Environments.Select(environment => environment.DeploymentSlot), Is.All.Null);
     }
 
+    [TestCase("ArtifactDeployment", DeploymentTypes.Artifact)]
+    [TestCase("GitDeployment", DeploymentTypes.Git)]
+    public async Task ListEnvironmentsAsync_MapsDeploymentType(string deploymentType, string expected)
+    {
+        _handler.Respond(HttpStatusCode.OK, $$"""{ "deploymentType": "{{deploymentType}}", "environments": [] }""");
+
+        ProjectEnvironmentList list = await CreateClient().ListEnvironmentsAsync(Credentials, CancellationToken.None);
+
+        Assert.That(list.DeploymentType, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task ListEnvironmentsAsync_NoDeploymentType_IsNull()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "environments": [] }""");
+
+        ProjectEnvironmentList list = await CreateClient().ListEnvironmentsAsync(Credentials, CancellationToken.None);
+
+        Assert.That(list.DeploymentType, Is.Null);
+    }
+
     [Test]
     public async Task ListEnvironmentsAsync_MapsTheDeploymentSlot()
     {

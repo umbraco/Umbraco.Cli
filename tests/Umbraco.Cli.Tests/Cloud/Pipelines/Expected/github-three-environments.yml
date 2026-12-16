@@ -1,0 +1,156 @@
+# Deploys this site to Umbraco Cloud: publishes and uploads it once, then deploys the same artifact to each environment in turn.
+# Written by the Umbraco CLI 1.2.3 on 15-12-2026 with "umbraco cloud pipelines create". It's a starting point: change it to fit your project.
+# Before the first run, add the repository secret UMBRACO_CLOUD_API_KEY: the CI/CD API key from the Cloud Portal.
+# Not deployed (flexible environments): "feature"
+# Not deployed (Umbraco Cloud can't deploy to them): "old"
+name: Deploy to Umbraco Cloud
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+# Read access to the repository is all the workflow needs.
+permissions:
+  contents: read
+
+# One deployment at a time: a second run waits instead of deploying over the first.
+concurrency:
+  group: umbraco-cloud
+  cancel-in-progress: false
+
+env:
+  # The Umbraco Cloud project. Its ID isn't a secret.
+  UMBRACO_CLOUD_PROJECT_ID: "a1b2c3d4-0000-0000-0000-000000000000"
+  # The version of the Umbraco CLI that wrote this file. Change it to upgrade the CLI.
+  UMBRACO_CLI_VERSION: "1.2.3"
+
+defaults:
+  run:
+    shell: bash # -eo pipefail, so a failing command in a pipe fails the step
+
+jobs:
+  build:
+    name: Publish and upload
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      # Outside the repository, so a global.json that pins an older SDK doesn't run the install: the Umbraco CLI needs .NET 10 or later.
+      - name: Install the Umbraco CLI
+        working-directory: ${{ runner.temp }}
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Publishes the site with dotnet publish, zips it and uploads it to Umbraco Cloud as an artifact.
+      # The API key is only given to the steps that call Umbraco Cloud, and the CLI keeps it from dotnet publish.
+      # The result is kept outside the repository, so dotnet publish doesn't pick it up.
+      - name: Publish and upload
+        id: upload
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          PROJECT_PATH: "src/MySite/MySite.csproj"
+        run: |
+          umbraco cloud artifacts create \
+            --project "$PROJECT_PATH" \
+            --version "${{ github.run_number }}" \
+            --output json \
+            --no-progress | tee "$RUNNER_TEMP/artifact.json"
+          id="$(jq -r '.artifactId // empty' "$RUNNER_TEMP/artifact.json")"
+          if [[ -z "$id" ]]; then
+            echo "::error::No artifactId in the artifacts create output."
+            exit 1
+          fi
+          echo "artifact_id=$id" >> "$GITHUB_OUTPUT"
+
+  deploy-dev:
+    name: "Deploy to dev"
+    needs: [build]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "dev"
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Deploys the artifact from the build job, and waits until the deployment has completed.
+      - name: Deploy
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ENVIRONMENT_ALIAS: "dev"
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --output json \
+            --no-progress
+
+  deploy-stage:
+    name: "Deploy to stage"
+    needs: [build, deploy-dev]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "stage"
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Deploys the artifact from the build job, and waits until the deployment has completed.
+      - name: Deploy
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ENVIRONMENT_ALIAS: "stage"
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --output json \
+            --no-progress
+
+  deploy-live:
+    name: "Deploy to live"
+    needs: [build, deploy-stage]
+    runs-on: ubuntu-latest
+    # Add required reviewers to this GitHub environment to approve deployments before they start.
+    environment: "live"
+    steps:
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install the Umbraco CLI
+        run: dotnet tool install --global Umbraco.Cli --version "$UMBRACO_CLI_VERSION"
+
+      # Deploys the artifact from the build job, and waits until the deployment has completed.
+      - name: Deploy
+        env:
+          UMBRACO_CLOUD_API_KEY: ${{ secrets.UMBRACO_CLOUD_API_KEY }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ENVIRONMENT_ALIAS: "live"
+          DEPLOYMENT_MESSAGE: "Run ${{ github.run_number }} of ${{ github.workflow }}"
+        run: |
+          umbraco cloud deployments create \
+            --artifact-id "$ARTIFACT_ID" \
+            --environment "$ENVIRONMENT_ALIAS" \
+            --message "$DEPLOYMENT_MESSAGE" \
+            --output json \
+            --no-progress

@@ -4,7 +4,7 @@ using Umbraco.Cli.Cloud.Deployments;
 namespace Umbraco.Cli.Cloud;
 
 /// <summary>
-/// Defines <c>umbraco cloud</c> with its <c>environments</c>, <c>deployments</c>, <c>artifacts</c> and <c>configuration</c> groups, and the options they share.
+/// Defines <c>umbraco cloud</c> with its <c>environments</c>, <c>deployments</c>, <c>artifacts</c>, <c>configuration</c> and <c>pipelines</c> groups, and the options they share.
 /// </summary>
 internal static class CloudCommands
 {
@@ -15,6 +15,7 @@ internal static class CloudCommands
             DeploymentsCommands.Create(services),
             Artifacts.ArtifactsCommands.Create(services),
             Configuration.ConfigurationCommands.Create(services),
+            Pipelines.PipelinesCommands.Create(services),
         };
 
     internal static Option<string> CreateProjectIdOption() => new("--project-id")

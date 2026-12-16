@@ -145,6 +145,18 @@ public class EnvironmentsCommandsTests
     }
 
     [Test]
+    public async Task List_Json_HasNoDeploymentType()
+    {
+        // The output is a public contract, and the deployment type the response carries isn't part of it
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!.AsObject().ContainsKey("deploymentType"), Is.False);
+    }
+
+    [Test]
     public async Task List_NoEnvironments_SaysSo()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "environments": [] }""");
