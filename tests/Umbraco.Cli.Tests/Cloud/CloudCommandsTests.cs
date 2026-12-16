@@ -133,14 +133,17 @@ public class CloudCommandsTests
         Assert.That(_handler.Requests[0].Headers[CloudApiClient.ApiKeyHeaderName], Is.EqualTo("key-1"));
     }
 
-    [Test]
-    public async Task ArtifactsCreate_DescriptionAndVersion_AreSentAndShown()
+    // Long option names in another case are read as the option, as PowerShell users and pipeline tasks may write them
+    [TestCase("--description", "--version")]
+    [TestCase("--Description", "--Version")]
+    [TestCase("--DESCRIPTION", "--VERSION")]
+    public async Task ArtifactsCreate_DescriptionAndVersion_AreSentAndShown(string description, string version)
     {
         string zip = Path.Combine(_directory, "site.zip");
         await File.WriteAllTextAsync(zip, "zip");
         RespondToUpload("""{ "artifactId": "a-1", "fileSize": 3, "description": "Build 42", "version": "42" }""");
 
-        CliResult result = await RunAsync("cloud", "artifacts", "create", "--file", zip, "--description", "Build 42", "--version", "42");
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--file", zip, description, "Build 42", version, "42");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout.Split(Environment.NewLine)[0], Is.EqualTo("Artifact a-1 uploaded (3 B, version 42): \"Build 42\"."));
