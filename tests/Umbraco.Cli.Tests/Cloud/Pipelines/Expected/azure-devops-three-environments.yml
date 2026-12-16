@@ -4,15 +4,14 @@
 # Not deployed (flexible environments): "feature"
 # Not deployed (Umbraco Cloud can't deploy to them): "old"
 
+# One run at a time: while a run is in progress, later pushes wait and then run together, instead of deploying over it.
 trigger:
+  batch: true
   branches:
     include:
       - main
 
 pr: none
-
-# With an exclusive lock check on the environments (added in Azure DevOps), one run deploys at a time and the others wait their turn.
-lockBehavior: sequential
 
 variables:
   # The Umbraco Cloud project. Its ID isn't a secret.

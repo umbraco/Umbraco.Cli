@@ -74,7 +74,7 @@ public class AzurePipelinesFileTests
     }
 
     [Test]
-    public void SetupSteps_NameThePipelineSecretApprovalAndLock()
+    public void SetupSteps_NameThePipelineSecretAndApproval()
     {
         PipelineFileInput input = FileInput("three-environments", PipelineProvider.AzureDevOps);
 
@@ -83,7 +83,16 @@ public class AzurePipelinesFileTests
             "Create a pipeline in Azure DevOps from azure-pipelines.yml.",
             "Add the secret variable UMBRACO_CLOUD_API_KEY to the pipeline: the CI/CD API key from the Cloud Portal.",
             "Add an approval to the Azure DevOps environment \"live\" to approve deployments to it.",
-            "Add an exclusive lock check to each environment, so one deployment runs at a time.",
         }));
+    }
+
+    [Test]
+    public void Write_BatchesCiRunsSoOneRunDeploysAtATime()
+    {
+        // Azure Pipelines has no concurrency key: a batched trigger waits for the running run to complete, with nothing to set up in Azure DevOps
+        string file = _file.Write(FileInput("one-environment", PipelineProvider.AzureDevOps));
+
+        Assert.That(file, Does.Contain("trigger:\n  batch: true\n  branches:\n    include:\n      - main\n"));
+        Assert.That(file, Does.Not.Contain("lockBehavior"));
     }
 }

@@ -48,7 +48,6 @@ internal sealed class AzurePipelinesFile : IPipelineFile
         "Create a pipeline in Azure DevOps from azure-pipelines.yml.",
         "Add the secret variable UMBRACO_CLOUD_API_KEY to the pipeline: the CI/CD API key from the Cloud Portal.",
         $"Add an approval to the Azure DevOps environment \"{plan.Targets[^1].Alias}\" to approve deployments to it.",
-        "Add an exclusive lock check to each environment, so one deployment runs at a time.",
     ];
 
     /// <summary>

@@ -2,15 +2,14 @@
 # Written by the Umbraco CLI 1.2.3 on 15-12-2026 with "umbraco cloud pipelines create". It's a starting point: change it to fit your project.
 # Before the first run, add the secret variable UMBRACO_CLOUD_API_KEY to the pipeline: the CI/CD API key from the Cloud Portal.
 
+# One run at a time: while a run is in progress, later pushes wait and then run together, instead of deploying over it.
 trigger:
+  batch: true
   branches:
     include:
       - main
 
 pr: none
-
-# With an exclusive lock check on the environments (added in Azure DevOps), one run deploys at a time and the others wait their turn.
-lockBehavior: sequential
 
 variables:
   # The Umbraco Cloud project. Its ID isn't a secret.
