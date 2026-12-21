@@ -197,6 +197,30 @@ public class EnvironmentsCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
     }
 
+    [Test]
+    public async Task List_NoneOutput_WritesNothingToStdout()
+    {
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "none");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task List_NoneOutput_Failure_KeepsExitCodeAndStderr()
+    {
+        _handler.Respond(HttpStatusCode.Unauthorized);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "none");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+        Assert.That(result.Stderr, Is.Not.Empty);
+    }
+
     private Task<CliResult> RunAsync(params string[] args)
         => CliRunner.RunAsync(
             _environment,

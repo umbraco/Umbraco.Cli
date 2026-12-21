@@ -80,7 +80,7 @@ public class CliApplicationTests
     [Test]
     public async Task InvalidOutputFormat_ReturnsUsageExitCode()
     {
-        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42", "-o", "yaml");
+        CliResult result = await CliRunner.RunAsync("cloud", "deployments", "status", "--deployment-id", "42", "-o", "xml");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Usage), result.ToString());
     }
