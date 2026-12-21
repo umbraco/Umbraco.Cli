@@ -1236,6 +1236,35 @@ public class CloudCommandsTests
         Assert.That(fields[4], Is.EqualTo("Completed"));
     }
 
+    [TestCase("yaml")]
+    [TestCase("yml")]
+    public async Task DeploymentsStatus_YamlOutput_IsTheJsonResultAsYaml(string format)
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "deploymentStatusMessages": [{ "message": "Done \ud83d\ude80", "timestampUtc": "2026-11-20T10:00:00Z" }] }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.EqualTo(
+            "deploymentId: d0000000-0000-0000-0000-000000000001\n" +
+            "deploymentState: Completed\n" +
+            "deploymentStatusMessages:\n" +
+            "- message: \"Done \\U0001F680\"\n" +
+            "  timestampUtc: \"2026-11-20T10:00:00+00:00\"\n" +
+            "swapRequested: false\n"));
+    }
+
+    [Test]
+    public async Task DeploymentsStatus_NoneOutput_WritesNothingToStdout()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "-o", "none");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
     [Test]
     public async Task DeploymentsStatus_Unauthorized_ReturnsAuthenticationExitCode()
     {

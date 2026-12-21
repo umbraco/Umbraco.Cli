@@ -103,7 +103,11 @@ public class YamlWriterTests
     [TestCase("a\tb", "\"a\\tb\"")]
     [TestCase("a\u0001b", "\"a\\u0001b\"")]
     [TestCase("a\rb", "\"a\\rb\"")]
-    [TestCase("café", "\"café\"")]
+    [TestCase("caf\u00e9", "\"caf\\u00E9\"")]
+    [TestCase("S\u00f8g", "\"S\\u00F8g\"")]
+    [TestCase("deploy \U0001F680 done", "\"deploy \\U0001F680 done\"")]
+    [TestCase("a\u007fb", "\"a\\u007Fb\"")]
+    [TestCase("a\u2028b", "\"a\\u2028b\"")]
     public void String_WithIndicatorsSpacesOrOtherCharacters_IsQuoted(string value, string expected)
         => Assert.That(Write(JsonSerializer.Serialize(new Dictionary<string, string> { ["value"] = value })), Is.EqualTo($"value: {expected}\n"));
 
@@ -156,6 +160,7 @@ public class YamlWriterTests
     [TestCase("\na", "\"\\na\"")]
     [TestCase("a\r\nb", "\"a\\r\\nb\"")]
     [TestCase("a\nb\u0001", "\"a\\nb\\u0001\"")]
+    [TestCase("S\u00f8g\nb", "\"S\\u00F8g\\nb\"")]
     public void MultiLineString_ThatABlockCantHold_IsQuoted(string value, string expected)
         => Assert.That(Write(JsonSerializer.Serialize(new Dictionary<string, string> { ["value"] = value })), Is.EqualTo($"value: {expected}\n"));
 
