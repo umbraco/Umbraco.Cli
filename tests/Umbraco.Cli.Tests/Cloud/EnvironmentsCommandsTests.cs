@@ -213,6 +213,43 @@ public class EnvironmentsCommandsTests
     }
 
     [Test]
+    public async Task List_TsvOutput_WritesOneRowPerEnvironment()
+    {
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.EqualTo(
+            "e0000000-0000-0000-0000-000000000001\tdev\tDevelopment\tMainline\te0000000-0000-0000-0000-000000000002\ttrue\n" +
+            "e0000000-0000-0000-0000-000000000002\tstage\tStaging\tMainline\te0000000-0000-0000-0000-000000000003\tfalse\n" +
+            "e0000000-0000-0000-0000-000000000003\tlive\tLive\tMainline\t\tfalse\n" +
+            "e0000000-0000-0000-0000-000000000004\tflex1\tFeature\tFlexible\t\ttrue\n"));
+    }
+
+    [Test]
+    public async Task List_TsvOutput_NoEnvironments_WritesNothing()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "environments": [] }""");
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
+    [Test]
+    public async Task List_Json_HasNoListProperties()
+    {
+        // The list marker that -o tsv uses is implemented explicitly, so it isn't part of the JSON contract
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "json");
+
+        Assert.That(JsonNode.Parse(result.Stdout)!.AsObject().Select(property => property.Key), Is.EqualTo(new[] { "projectId", "environments" }));
+    }
+
+    [Test]
     public async Task List_NoneOutput_WritesNothingToStdout()
     {
         _handler.Respond(HttpStatusCode.OK, Environments);

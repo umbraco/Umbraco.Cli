@@ -1222,6 +1222,21 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task DeploymentsStatus_TsvOutput_IsOneRow()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "deploymentStatusMessages": [{ "message": "Done" }] }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.EndWith("\n").And.Not.Contain("\r"));
+        string[] fields = result.Stdout.TrimEnd('\n').Split('\t');
+        Assert.That(fields, Has.Length.EqualTo(14));
+        Assert.That(fields[1], Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
+        Assert.That(fields[4], Is.EqualTo("Completed"));
+    }
+
+    [Test]
     public async Task DeploymentsStatus_Unauthorized_ReturnsAuthenticationExitCode()
     {
         _handler.Respond(HttpStatusCode.Unauthorized);

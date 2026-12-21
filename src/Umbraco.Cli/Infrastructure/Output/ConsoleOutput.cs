@@ -30,6 +30,9 @@ internal sealed class ConsoleOutput : IOutput
             case OutputFormat.Yaml:
                 _stdout.Write(YamlWriter.Write(JsonSerializer.SerializeToElement(result, jsonTypeInfo)));
                 break;
+            case OutputFormat.Tsv:
+                _stdout.Write(TsvWriter.Write(result, jsonTypeInfo));
+                break;
             default:
                 _stdout.WriteLine(formatText(result));
                 break;
