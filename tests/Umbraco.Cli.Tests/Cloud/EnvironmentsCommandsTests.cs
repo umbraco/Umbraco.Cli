@@ -197,6 +197,21 @@ public class EnvironmentsCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
     }
 
+    [TestCase("yaml")]
+    [TestCase("yml")]
+    public async Task List_YamlOutput_WritesTheEnvironments(string format)
+    {
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.StartWith("projectId: 00000000-0000-0000-0000-000000000001\nenvironments:\n- id: e0000000-0000-0000-0000-000000000001\n  alias: dev\n"));
+        Assert.That(result.Stdout, Does.Contain("  lastCicdDeployment:\n    deploymentId: d0000000-0000-0000-0000-000000000001\n    artifactId: a-1\n    completedUtc: \"2026-11-20T10:00:00+00:00\"\n"));
+        Assert.That(result.Stdout, Does.EndWith("- id: e0000000-0000-0000-0000-000000000004\n  alias: flex1\n  displayName: Feature\n  type: Flexible\n  canTarget: true\n"));
+        Assert.That(result.Stdout, Does.Not.Contain("\r"));
+    }
+
     [Test]
     public async Task List_NoneOutput_WritesNothingToStdout()
     {

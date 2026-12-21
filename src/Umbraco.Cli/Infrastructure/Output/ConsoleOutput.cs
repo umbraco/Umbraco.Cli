@@ -27,6 +27,9 @@ internal sealed class ConsoleOutput : IOutput
             case OutputFormat.Json:
                 _stdout.WriteLine(JsonSerializer.Serialize(result, jsonTypeInfo));
                 break;
+            case OutputFormat.Yaml:
+                _stdout.Write(YamlWriter.Write(JsonSerializer.SerializeToElement(result, jsonTypeInfo)));
+                break;
             default:
                 _stdout.WriteLine(formatText(result));
                 break;
