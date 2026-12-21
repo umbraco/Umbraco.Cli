@@ -213,7 +213,7 @@ public class EnvironmentsCommandsTests
     }
 
     [Test]
-    public async Task List_TsvOutput_WritesOneRowPerEnvironment()
+    public async Task List_TsvOutput_WritesAHeaderAndOneRowPerEnvironment()
     {
         _handler.Respond(HttpStatusCode.OK, Environments);
 
@@ -221,6 +221,7 @@ public class EnvironmentsCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Is.EqualTo(
+            "id\talias\tdisplayName\ttype\tnextEnvironmentId\tcanTarget\n" +
             "e0000000-0000-0000-0000-000000000001\tdev\tDevelopment\tMainline\te0000000-0000-0000-0000-000000000002\ttrue\n" +
             "e0000000-0000-0000-0000-000000000002\tstage\tStaging\tMainline\te0000000-0000-0000-0000-000000000003\tfalse\n" +
             "e0000000-0000-0000-0000-000000000003\tlive\tLive\tMainline\t\tfalse\n" +
@@ -228,14 +229,14 @@ public class EnvironmentsCommandsTests
     }
 
     [Test]
-    public async Task List_TsvOutput_NoEnvironments_WritesNothing()
+    public async Task List_TsvOutput_NoEnvironments_WritesOnlyTheHeader()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "environments": [] }""");
 
         CliResult result = await RunAsync("cloud", "environments", "list", "-o", "tsv");
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
-        Assert.That(result.Stdout, Is.Empty);
+        Assert.That(result.Stdout, Is.EqualTo("id\talias\tdisplayName\ttype\tnextEnvironmentId\tcanTarget\n"));
     }
 
     [Test]

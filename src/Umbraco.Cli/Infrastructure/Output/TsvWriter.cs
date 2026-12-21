@@ -5,12 +5,14 @@ using System.Text.Json.Serialization.Metadata;
 namespace Umbraco.Cli.Infrastructure.Output;
 
 /// <summary>
-/// Writes a command result as tab-separated values, for <c>--output tsv</c>: one row per item of an <see cref="IListResult" />, otherwise one row.
+/// Writes a command result as tab-separated values, for <c>--output tsv</c>: a header row, then one row per item of an <see cref="IListResult" />,
+/// otherwise one row.
 /// </summary>
 /// <remarks>
-/// There's no header row. The columns are the scalar properties of the row's type, in the order of <c>--output json</c>; nested objects and
-/// arrays are left out. The columns come from the type rather than from the values, so a value <c>--output json</c> leaves out (a null) is an
-/// empty field, and every row has the same columns. Tabs and line breaks in a value become spaces. Every row ends in <c>\n</c>, on every OS.
+/// The header row has the JSON names of the columns, which are the scalar properties of the row's type, in the order of <c>--output json</c>;
+/// nested objects and arrays are left out. The columns come from the type rather than from the values, so a value <c>--output json</c> leaves
+/// out (a null) is an empty field, every row has the same columns, and an empty list writes the header only. Tabs and line breaks in a value
+/// become spaces. Every row ends in <c>\n</c>, on every OS.
 /// </remarks>
 internal static class TsvWriter
 {
@@ -21,6 +23,7 @@ internal static class TsvWriter
         {
             JsonTypeInfo itemTypeInfo = jsonTypeInfo.Options.GetTypeInfo(list.ItemType);
             IReadOnlyList<string> columns = GetColumns(itemTypeInfo);
+            AppendHeader(builder, columns);
             foreach (object? item in list.Items)
             {
                 AppendRow(builder, JsonSerializer.SerializeToElement(item, itemTypeInfo), columns);
@@ -28,7 +31,9 @@ internal static class TsvWriter
         }
         else
         {
-            AppendRow(builder, JsonSerializer.SerializeToElement(result, jsonTypeInfo), GetColumns(jsonTypeInfo));
+            IReadOnlyList<string> columns = GetColumns(jsonTypeInfo);
+            AppendHeader(builder, columns);
+            AppendRow(builder, JsonSerializer.SerializeToElement(result, jsonTypeInfo), columns);
         }
 
         return builder.ToString();
@@ -43,6 +48,8 @@ internal static class TsvWriter
             .OrderBy(property => property.Order)
             .Select(property => property.Name)
             .ToList();
+
+    private static void AppendHeader(StringBuilder builder, IReadOnlyList<string> columns) => builder.AppendJoin('\t', columns).Append('\n');
 
     private static void AppendRow(StringBuilder builder, JsonElement row, IReadOnlyList<string> columns)
     {

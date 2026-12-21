@@ -54,10 +54,10 @@ umbraco cloud deployments create --artifact-id "$artifactId" --environment dev
 umbraco cloud deployments create --artifact-id "$artifactId" --environment live
 ```
 
-Results are written as text, or with `-o json`, `-o yaml`, `-o tsv` (tab-separated, without a header, for shell scripts) or `-o none` (only the exit code). For example, the aliases of the project's environments:
+Results are written as text, or with `-o json`, `-o yaml`, `-o tsv` (tab-separated, with a header row, for shell scripts) or `-o none` (only the exit code). For example, the aliases of the project's environments:
 
 ```sh
-umbraco cloud environments list -o tsv | cut -f2
+umbraco cloud environments list -o tsv | tail -n +2 | cut -f2
 ```
 
 ## Documentation

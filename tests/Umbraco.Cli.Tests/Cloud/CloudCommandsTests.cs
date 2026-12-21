@@ -1222,7 +1222,7 @@ public class CloudCommandsTests
     }
 
     [Test]
-    public async Task DeploymentsStatus_TsvOutput_IsOneRow()
+    public async Task DeploymentsStatus_TsvOutput_IsAHeaderAndOneRow()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "deploymentStatusMessages": [{ "message": "Done" }] }""");
 
@@ -1230,9 +1230,15 @@ public class CloudCommandsTests
 
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
         Assert.That(result.Stdout, Does.EndWith("\n").And.Not.Contain("\r"));
-        string[] fields = result.Stdout.TrimEnd('\n').Split('\t');
+        string[] lines = result.Stdout.TrimEnd('\n').Split('\n');
+        Assert.That(lines, Has.Length.EqualTo(2));
+        string[] header = lines[0].Split('\t');
+        string[] fields = lines[1].Split('\t');
+        Assert.That(header, Has.Length.EqualTo(14));
         Assert.That(fields, Has.Length.EqualTo(14));
+        Assert.That(header[1], Is.EqualTo("deploymentId"));
         Assert.That(fields[1], Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
+        Assert.That(header[4], Is.EqualTo("deploymentState"));
         Assert.That(fields[4], Is.EqualTo("Completed"));
     }
 
