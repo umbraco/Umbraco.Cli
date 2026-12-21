@@ -1,0 +1,28 @@
+# Every output format is derived from the JSON result
+
+`-o/--output` took `text` and `json`. The team agreed on 01-12-2026 to add `tsv` (for shell scripts that shouldn't need `jq`), `yaml` (alias `yml`) and `none` (only the exit code). Every command writes its result through `IOutput.Write(result, jsonTypeInfo, formatText)`, so the new formats are made in one place, `ConsoleOutput`, from what the commands already pass: the result and its source-generated JSON metadata (`CliJsonContext`). No command changed.
+
+- **One contract.** YAML and TSV are made from `JsonSerializer.SerializeToElement(result, jsonTypeInfo)`, so they have the JSON result's property names, order and values. There's no second set of names to keep in step, and `[JsonIgnore]` keeps a property out of every format.
+- **YAML is written by the CLI.** `YamlWriter` (about 200 lines) writes a JSON value as a YAML block document. Strings are plain only when no YAML 1.1 or 1.2 parser could read them as another type (`true`, `no`, `null`, `1.5`, `0x1F`, `12:30`, a date…); otherwise they're double-quoted with JSON's escapes, which YAML's double-quoted strings share. Multi-line strings, such as the pipeline of `pipelines create --dry-run`, are literal blocks.
+- **TSV has no header and fixed columns.** As `az -o tsv` does, there's no header row, so `read` and `cut` work on the output directly, and nested objects and arrays are left out. The columns are the scalar properties of the row's type, taken from its `JsonTypeInfo` rather than from the values, so a null (which JSON leaves out) is an empty field and the rows line up. Tabs and line breaks in a value become spaces.
+- **List results are marked.** `environments list`, `deployments list` and `artifacts list` return a page object with paging values and one array; with `-o tsv` they write one row per item. Their result types implement `IListResult` (the item type and the items) explicitly, so it isn't serialized and the JSON doesn't change. Every other result is one row.
+- **`none` writes nothing to stdout**, without formatting the text. Progress, warnings and errors still go to stderr, and the exit code is the same.
+- YAML and TSV lines end in `\n` on every OS, so a script in Git Bash on Windows doesn't get a `\r` in its last field.
+
+## Considered Options
+
+How YAML is written:
+
+- **A. A small JSON-to-YAML writer of our own** (chosen): no package, and trim/AOT safe, as it only reads a `JsonElement`. It only has to cover what JSON can express. Its quoting was checked by a round trip of about 100 tricky strings and nested values through three YAML parsers (the `yaml` package as YAML 1.2 and as 1.1, and `js-yaml`).
+- **B. YamlDotNet with its static generator**: a well-known serializer, but a new package (which needs the team's approval), and a second source-generated context (`[YamlSerializable]` on every result type) that has to be kept in step with `CliJsonContext` by hand.
+
+How TSV finds list results:
+
+- **C. An explicit `IListResult`** (chosen): a list is what the result type says it is.
+- **D. Guessing from the JSON's shape** (an object with one array of objects): no marker, but it would treat `pipelines create` (`environments`), `new` (`packages`) and `deployments status` (`deploymentStatusMessages`) as lists.
+
+## Consequences
+
+- A new scalar property of a result type is a new TSV column, and scripts read TSV by position. Add new properties at the end of a type where possible, and treat a property in the middle as a breaking change for TSV.
+- A new list result type implements `IListResult`, or it writes a single row of its paging values with `-o tsv`.
+- Nested values (such as an environment's deployment slot) are only in `-o json` and `-o yaml`.

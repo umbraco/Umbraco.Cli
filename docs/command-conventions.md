@@ -27,7 +27,7 @@ These are the target conventions. The `umbraco deploy` commands don't follow the
 
 1. Put the definition in `{Area}/{Name}Command(s).cs` and the handler in `{Name}CommandHandler.cs`.
 2. Register the handler in `ServiceRegistration`.
-3. Write the result through `IOutput`, with a type in `CliJsonContext`.
+3. Write the result through `IOutput`, with a type in `CliJsonContext`. A result that is a list of items implements `IListResult` explicitly, so `-o tsv` writes a row per item ([ADR 0022](adr/0022-every-output-format-is-derived-from-the-json-result.md)).
 4. Write the help text in sentence case, ending with a full stop.
 5. Add tests in `tests/Umbraco.Cli.Tests/{Area}/`.
 6. Document it in the [command reference](commands/README.md), and add it to the command list in the [README](../README.md).
