@@ -11,8 +11,8 @@ namespace Umbraco.Cli.Infrastructure.Output;
 /// <remarks>
 /// The header row has the JSON names of the columns, which are the scalar properties of the row's type, in the order of <c>--output json</c>;
 /// nested objects and arrays are left out. The columns come from the type rather than from the values, so a value <c>--output json</c> leaves
-/// out (a null) is an empty field, every row has the same columns, and an empty list writes the header only. Tabs and line breaks in a value
-/// become spaces. Every row ends in <c>\n</c>, on every OS.
+/// out (a null) is an empty field, every row has the same columns, and an empty list writes the header only. Control characters (such as tabs,
+/// line breaks and escape sequences) in a value become spaces. Every row ends in <c>\n</c>, on every OS.
 /// </remarks>
 internal static class TsvWriter
 {
@@ -72,10 +72,24 @@ internal static class TsvWriter
     private static string FormatValue(JsonElement value)
         => value.ValueKind switch
         {
-            JsonValueKind.String => value.GetString()!.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '),
+            JsonValueKind.String => FormatString(value.GetString()!),
             JsonValueKind.Number => value.GetRawText(),
             JsonValueKind.True => "true",
             JsonValueKind.False => "false",
             _ => string.Empty,
         };
+
+    /// <summary>
+    /// Replaces control characters (tabs, line breaks, escape sequences and the rest) and the line and paragraph separators with spaces, so a
+    /// value stays in its field and row, and nothing is written to a terminal or CI log that it would act on.
+    /// </summary>
+    private static string FormatString(string value)
+        => string.Create(value.Length, value, static (span, source) =>
+        {
+            for (int index = 0; index < source.Length; index++)
+            {
+                char character = source[index];
+                span[index] = char.IsControl(character) || character is (char)0x2028 or (char)0x2029 ? ' ' : character;
+            }
+        });
 }

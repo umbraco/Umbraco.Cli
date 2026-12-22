@@ -110,4 +110,23 @@ public class TsvWriterTests
 
         Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\t\t\t0\t\tx y  z\t\t\n"));
     }
+
+    [TestCase(0x1B)]
+    [TestCase(0x07)]
+    [TestCase(0x00)]
+    [TestCase(0x0B)]
+    [TestCase(0x0C)]
+    [TestCase(0x7F)]
+    [TestCase(0x85)]
+    [TestCase(0x9B)]
+    [TestCase(0x2028)]
+    [TestCase(0x2029)]
+    public void Value_WithOtherControlCharactersOrLineSeparators_HasSpacesInstead(int character)
+    {
+        var artifact = new ArtifactResponse { ArtifactId = "a-1", Description = $"x{(char)character}y" };
+
+        string tsv = TsvWriter.Write(artifact, CliJsonContext.Default.ArtifactResponse);
+
+        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\t\t\t0\t\tx y\t\t\n"));
+    }
 }

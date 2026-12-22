@@ -1353,6 +1353,23 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsList_TsvOutput_ControlCharactersInDescriptions_AreNotWritten()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "data": [{ "artifactId": "a-1", "fileSize": 1, "description": "\u001b[2Jcleared \u001b]8;;https://evil\u0007link", "version": "\u0007" }], "totalItems": 1 }
+            """);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        // Not Does.Contain: its culture-sensitive comparison ignores control characters
+        Assert.That(result.Stdout.Where(character => char.IsControl(character) && character is not '\n' and not '\t'), Is.Empty);
+        string[] fields = result.Stdout.Split('\n')[1].Split('\t');
+        Assert.That(fields[5], Is.EqualTo(" [2Jcleared  ]8;;https://evil link"));
+        Assert.That(fields[6], Is.EqualTo(" "));
+    }
+
+    [Test]
     public async Task ArtifactsList_SkipAndTake_HintRepeatsTheTakeAndUsesTheGivenSkip()
     {
         // The server leaves skippedItems out, so the hint must use the --skip that was given
