@@ -71,6 +71,21 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsCreate_Json_HasNoBlobUrl()
+    {
+        // Umbraco Cloud returns the blob URL without a SAS token, so it can't be used to download the artifact
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        RespondToUpload("""{ "artifactId": "a-1", "fileName": "site.zip", "blobUrl": "https://blob/a-1", "fileSize": 3 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--file", zip, "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!.AsObject().ContainsKey("blobUrl"), Is.False);
+        Assert.That(result.Stdout, Does.Not.Contain("https://blob"));
+    }
+
+    [Test]
     public async Task ArtifactsCreate_File_WritesArtifactAsJson()
     {
         string zip = Path.Combine(_directory, "site.zip");
@@ -1365,8 +1380,8 @@ public class CloudCommandsTests
         // Not Does.Contain: its culture-sensitive comparison ignores control characters
         Assert.That(result.Stdout.Where(character => char.IsControl(character) && character is not '\n' and not '\t'), Is.Empty);
         string[] fields = result.Stdout.Split('\n')[1].Split('\t');
-        Assert.That(fields[5], Is.EqualTo(" [2Jcleared  ]8;;https://evil link"));
-        Assert.That(fields[6], Is.EqualTo(" "));
+        Assert.That(fields[4], Is.EqualTo(" [2Jcleared  ]8;;https://evil link"));
+        Assert.That(fields[5], Is.EqualTo(" "));
     }
 
     [Test]

@@ -8,7 +8,7 @@ namespace Umbraco.Cli.Tests.Infrastructure;
 public class TsvWriterTests
 {
     private const string EnvironmentHeader = "id\talias\tdisplayName\ttype\tnextEnvironmentId\tcanTarget\n";
-    private const string ArtifactHeader = "artifactId\tfileName\tblobUrl\tfileSize\tcreatedUtc\tdescription\tversion\tdetectedDeploymentType\n";
+    private const string ArtifactHeader = "artifactId\tfileName\tfileSize\tcreatedUtc\tdescription\tversion\tdetectedDeploymentType\n";
 
     private static readonly DateTimeOffset Created = new(2026, 12, 21, 10, 0, 0, TimeSpan.Zero);
 
@@ -81,7 +81,7 @@ public class TsvWriterTests
 
         string tsv = TsvWriter.Write(page, CliJsonContext.Default.ArtifactPage);
 
-        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\tsite.zip\t\t1024\t2026-12-21T10:00:00+00:00\t\t1.0.0\t\n"));
+        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\tsite.zip\t1024\t2026-12-21T10:00:00+00:00\t\t1.0.0\t\n"));
     }
 
     [Test]
@@ -108,7 +108,7 @@ public class TsvWriterTests
 
         string tsv = TsvWriter.Write(artifact, CliJsonContext.Default.ArtifactResponse);
 
-        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\t\t\t0\t\tx y  z\t\t\n"));
+        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\t\t0\t\tx y  z\t\t\n"));
     }
 
     [TestCase(0x1B)]
@@ -127,6 +127,6 @@ public class TsvWriterTests
 
         string tsv = TsvWriter.Write(artifact, CliJsonContext.Default.ArtifactResponse);
 
-        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\t\t\t0\t\tx y\t\t\n"));
+        Assert.That(tsv, Is.EqualTo(ArtifactHeader + "a-1\t\t0\t\tx y\t\t\n"));
     }
 }

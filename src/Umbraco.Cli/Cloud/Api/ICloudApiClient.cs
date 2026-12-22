@@ -19,12 +19,12 @@ internal interface ICloudApiClient
     Task<ArtifactResponse> CompleteArtifactUploadAsync(CloudCredentials credentials, ArtifactUploadTarget upload, string contentMd5, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets a page of the Artifacts uploaded to the project, newest first, without their blob URLs.
+    /// Gets a page of the Artifacts uploaded to the project, newest first.
     /// </summary>
     Task<ArtifactPage> ListArtifactsAsync(CloudCredentials credentials, int skip, int take, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gets an Artifact uploaded to the project, without its blob URL, retrying transient failures.
+    /// Gets an Artifact uploaded to the project, retrying transient failures.
     /// </summary>
     /// <exception cref="Infrastructure.UsageException"><paramref name="artifactId" /> isn't a GUID.</exception>
     /// <exception cref="CloudApiException">Umbraco Cloud rejected the request: 404 Not Found when the project or the Artifact doesn't exist, or its upload wasn't completed.</exception>

@@ -223,8 +223,7 @@ internal sealed class CloudApiClient : ICloudApiClient
                 : null,
             cancellationToken);
 
-        // The blob URL is left out: the public API returns it without a SAS token, so it can't be used to download the Artifact
-        return CloudApiMapping.ToArtifact(artifact) with { BlobUrl = null };
+        return CloudApiMapping.ToArtifact(artifact);
     }
 
     public async Task<DeploymentResponse> StartDeploymentAsync(CloudCredentials credentials, StartDeploymentRequest request, CancellationToken cancellationToken)
