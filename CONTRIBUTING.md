@@ -73,7 +73,7 @@ String literals aren't mutated: most are help texts and messages, which no test 
 ### Commands
 
 - Commands for a product or service go in a top-level command group named after it (such as `cloud` or `deploy`), with the same name as a tag in `PackageTags` in [Directory.Build.props](Directory.Build.props); a test checks this.
-- Results go to stdout (as text, or JSON with `-o json`), and progress, warnings and errors go to stderr. Use the exit codes in `ExitCodes`.
+- Results go to stdout (as text, or with `-o json`, `yaml`, `tsv` or `none`, see [ADR 0022](docs/adr/0022-every-output-format-is-derived-from-the-json-result.md)), and progress, warnings and errors go to stderr. Use the exit codes in `ExitCodes`.
 - Commands must work non-interactively in CI/CD pipelines: never require a prompt when input is redirected or `--non-interactive` is given.
 
 ### The Umbraco Cloud API client

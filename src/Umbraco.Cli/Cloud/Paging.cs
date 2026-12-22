@@ -24,6 +24,13 @@ internal static class Paging
     /// Describes which items of the total were shown, and how to get the next page, from the <c>--skip</c> and <c>--take</c> that were given
     /// (not the server's <c>skippedItems</c>, which is 0 when the server leaves it out).
     /// </summary>
+    /// <summary>
+    /// Describes the page as <see cref="Describe" /> does when the listing has items after it, or returns <see langword="null" /> when it hasn't
+    /// (it was the last page, or it was empty): for <see cref="Infrastructure.Output.IOutput.Write{T}" />'s paging note.
+    /// </summary>
+    public static string? DescribeNextPage(PagingSettings paging, int shown, int total, string singular, string plural)
+        => shown > 0 && paging.Skip + shown < total ? Describe(paging, shown, total, singular, plural) : null;
+
     public static string Describe(PagingSettings paging, int shown, int total, string singular, string plural)
     {
         if (paging.Skip == 0 && shown >= total)

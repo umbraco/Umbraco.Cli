@@ -1,10 +1,13 @@
+using System.Collections;
+using Umbraco.Cli.Infrastructure.Output;
+
 namespace Umbraco.Cli.Cloud.Api;
 
 /// <summary>
 /// A page of the Deployments of a project, newest first, as returned by <c>GET /v2/projects/{projectId}/deployments</c> (mapped from the generated model, see <see cref="CloudApiMapping" />),
 /// and as written with <c>--output json</c>.
 /// </summary>
-internal sealed record DeploymentPage
+internal sealed record DeploymentPage : IListResult
 {
     public string? ProjectId { get; set; }
 
@@ -15,6 +18,10 @@ internal sealed record DeploymentPage
     public int TakenItems { get; set; }
 
     public IReadOnlyList<DeploymentSummary> Deployments { get; set; } = [];
+
+    Type IListResult.ItemType => typeof(DeploymentSummary);
+
+    IEnumerable IListResult.Items => Deployments;
 }
 
 /// <summary>

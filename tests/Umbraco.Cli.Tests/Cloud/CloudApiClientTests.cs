@@ -124,7 +124,7 @@ public class CloudApiClientTests
     }
 
     [Test]
-    public async Task GetArtifactAsync_GetsTheArtifactWithoutItsBlobUrl()
+    public async Task GetArtifactAsync_GetsTheArtifact()
     {
         _handler.Respond(HttpStatusCode.OK, """{ "artifactId": "a1a1a1a1-0000-0000-0000-000000000001", "fileName": "site.zip", "blobUrl": "https://blob/a-1", "fileSize": 11, "version": "1.4.0", "detectedDeploymentType": "ArtifactDeployment" }""");
 
@@ -138,7 +138,6 @@ public class CloudApiClientTests
         Assert.That(artifact.FileName, Is.EqualTo("site.zip"));
         Assert.That(artifact.FileSize, Is.EqualTo(11));
         Assert.That(artifact.Version, Is.EqualTo("1.4.0"));
-        Assert.That(artifact.BlobUrl, Is.Null);
     }
 
     [Test]

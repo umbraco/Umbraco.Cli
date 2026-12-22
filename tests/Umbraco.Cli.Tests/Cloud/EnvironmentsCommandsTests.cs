@@ -197,6 +197,83 @@ public class EnvironmentsCommandsTests
         Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
     }
 
+    [TestCase("yaml")]
+    [TestCase("yml")]
+    public async Task List_YamlOutput_WritesTheEnvironments(string format)
+    {
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.StartWith("projectId: 00000000-0000-0000-0000-000000000001\nenvironments:\n- id: e0000000-0000-0000-0000-000000000001\n  alias: dev\n"));
+        Assert.That(result.Stdout, Does.Contain("  lastCicdDeployment:\n    deploymentId: d0000000-0000-0000-0000-000000000001\n    artifactId: a-1\n    completedUtc: \"2026-11-20T10:00:00+00:00\"\n"));
+        Assert.That(result.Stdout, Does.EndWith("- id: e0000000-0000-0000-0000-000000000004\n  alias: flex1\n  displayName: Feature\n  type: Flexible\n  canTarget: true\n"));
+        Assert.That(result.Stdout, Does.Not.Contain("\r"));
+    }
+
+    [Test]
+    public async Task List_TsvOutput_WritesAHeaderAndOneRowPerEnvironment()
+    {
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.EqualTo(
+            "id\talias\tdisplayName\ttype\tnextEnvironmentId\tcanTarget\n" +
+            "e0000000-0000-0000-0000-000000000001\tdev\tDevelopment\tMainline\te0000000-0000-0000-0000-000000000002\ttrue\n" +
+            "e0000000-0000-0000-0000-000000000002\tstage\tStaging\tMainline\te0000000-0000-0000-0000-000000000003\tfalse\n" +
+            "e0000000-0000-0000-0000-000000000003\tlive\tLive\tMainline\t\tfalse\n" +
+            "e0000000-0000-0000-0000-000000000004\tflex1\tFeature\tFlexible\t\ttrue\n"));
+    }
+
+    [Test]
+    public async Task List_TsvOutput_NoEnvironments_WritesOnlyTheHeader()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "environments": [] }""");
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.EqualTo("id\talias\tdisplayName\ttype\tnextEnvironmentId\tcanTarget\n"));
+    }
+
+    [Test]
+    public async Task List_Json_HasNoListProperties()
+    {
+        // The list marker that -o tsv uses is implemented explicitly, so it isn't part of the JSON contract
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "json");
+
+        Assert.That(JsonNode.Parse(result.Stdout)!.AsObject().Select(property => property.Key), Is.EqualTo(new[] { "projectId", "environments" }));
+    }
+
+    [Test]
+    public async Task List_NoneOutput_WritesNothingToStdout()
+    {
+        _handler.Respond(HttpStatusCode.OK, Environments);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "none");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+        Assert.That(_handler.Requests, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task List_NoneOutput_Failure_KeepsExitCodeAndStderr()
+    {
+        _handler.Respond(HttpStatusCode.Unauthorized);
+
+        CliResult result = await RunAsync("cloud", "environments", "list", "-o", "none");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.AuthenticationFailed), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+        Assert.That(result.Stderr, Is.Not.Empty);
+    }
+
     private Task<CliResult> RunAsync(params string[] args)
         => CliRunner.RunAsync(
             _environment,

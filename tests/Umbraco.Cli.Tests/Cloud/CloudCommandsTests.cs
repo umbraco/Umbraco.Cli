@@ -71,6 +71,21 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsCreate_Json_HasNoBlobUrl()
+    {
+        // Umbraco Cloud returns the blob URL without a SAS token, so it can't be used to download the artifact
+        string zip = Path.Combine(_directory, "site.zip");
+        await File.WriteAllTextAsync(zip, "zip");
+        RespondToUpload("""{ "artifactId": "a-1", "fileName": "site.zip", "blobUrl": "https://blob/a-1", "fileSize": 3 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "create", "--file", zip, "-o", "json");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(JsonNode.Parse(result.Stdout)!.AsObject().ContainsKey("blobUrl"), Is.False);
+        Assert.That(result.Stdout, Does.Not.Contain("https://blob"));
+    }
+
+    [Test]
     public async Task ArtifactsCreate_File_WritesArtifactAsJson()
     {
         string zip = Path.Combine(_directory, "site.zip");
@@ -1222,6 +1237,56 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task DeploymentsStatus_TsvOutput_IsAHeaderAndOneRow()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "deploymentStatusMessages": [{ "message": "Done" }] }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Does.EndWith("\n").And.Not.Contain("\r"));
+        string[] lines = result.Stdout.TrimEnd('\n').Split('\n');
+        Assert.That(lines, Has.Length.EqualTo(2));
+        string[] header = lines[0].Split('\t');
+        string[] fields = lines[1].Split('\t');
+        Assert.That(header, Has.Length.EqualTo(14));
+        Assert.That(fields, Has.Length.EqualTo(14));
+        Assert.That(header[1], Is.EqualTo("deploymentId"));
+        Assert.That(fields[1], Is.EqualTo("d0000000-0000-0000-0000-000000000001"));
+        Assert.That(header[4], Is.EqualTo("deploymentState"));
+        Assert.That(fields[4], Is.EqualTo("Completed"));
+    }
+
+    [TestCase("yaml")]
+    [TestCase("yml")]
+    public async Task DeploymentsStatus_YamlOutput_IsTheJsonResultAsYaml(string format)
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed", "deploymentStatusMessages": [{ "message": "Done \ud83d\ude80", "timestampUtc": "2026-11-20T10:00:00Z" }] }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.EqualTo(
+            "deploymentId: d0000000-0000-0000-0000-000000000001\n" +
+            "deploymentState: Completed\n" +
+            "deploymentStatusMessages:\n" +
+            "- message: \"Done \\U0001F680\"\n" +
+            "  timestampUtc: \"2026-11-20T10:00:00+00:00\"\n" +
+            "swapRequested: false\n"));
+    }
+
+    [Test]
+    public async Task DeploymentsStatus_NoneOutput_WritesNothingToStdout()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "deploymentId": "d0000000-0000-0000-0000-000000000001", "deploymentState": "Completed" }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "status", "--deployment-id", "d0000000-0000-0000-0000-000000000001", "-o", "none");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout, Is.Empty);
+    }
+
+    [Test]
     public async Task DeploymentsStatus_Unauthorized_ReturnsAuthenticationExitCode()
     {
         _handler.Respond(HttpStatusCode.Unauthorized);
@@ -1300,6 +1365,76 @@ public class CloudCommandsTests
         // Not Does.Contain: its culture-sensitive comparison ignores control characters
         Assert.That(result.Stdout.Where(character => char.IsControl(character) && character is not '\n' and not '\r'), Is.Empty);
         Assert.That(result.Stdout, Does.Contain("[2Jcleared ]8;;https://evillink"));
+    }
+
+    [Test]
+    public async Task ArtifactsList_TsvOutput_ControlCharactersInDescriptions_AreNotWritten()
+    {
+        _handler.Respond(HttpStatusCode.OK, """
+            { "data": [{ "artifactId": "a-1", "fileSize": 1, "description": "\u001b[2Jcleared \u001b]8;;https://evil\u0007link", "version": "\u0007" }], "totalItems": 1 }
+            """);
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        // Not Does.Contain: its culture-sensitive comparison ignores control characters
+        Assert.That(result.Stdout.Where(character => char.IsControl(character) && character is not '\n' and not '\t'), Is.Empty);
+        string[] fields = result.Stdout.Split('\n')[1].Split('\t');
+        Assert.That(fields[4], Is.EqualTo(" [2Jcleared  ]8;;https://evil link"));
+        Assert.That(fields[5], Is.EqualTo(" "));
+    }
+
+    [Test]
+    public async Task ArtifactsList_TsvOutput_MoreArtifacts_SaysHowToGetTheNextPageOnStderr()
+    {
+        // TSV has no totalItems, so a script would otherwise take the first page for the whole list
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-1", "fileSize": 1 }, { "artifactId": "a-2", "fileSize": 1 }], "totalItems": 45 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.TrimEnd('\n').Split('\n'), Has.Length.EqualTo(3));
+        Assert.That(result.Stdout, Does.Not.Contain("Showing"));
+        Assert.That(result.Stderr, Does.Contain("Showing 1-2 of 45 artifacts. Use --skip 2 to see the next page."));
+    }
+
+    [TestCase("tsv")]
+    [TestCase("json")]
+    [TestCase("yaml")]
+    public async Task ArtifactsList_AllShown_WritesNoPagingNoteToStderr(string format)
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-1", "fileSize": 1 }], "totalItems": 1 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Not.Contain("Showing").And.Not.Contain("--skip"));
+    }
+
+    [TestCase("json")]
+    [TestCase("yaml")]
+    public async Task ArtifactsList_JsonOrYaml_MoreArtifacts_LeavesStderrAlone(string format)
+    {
+        // JSON and YAML have totalItems
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-1", "fileSize": 1 }], "totalItems": 45 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Not.Contain("Showing"));
+        Assert.That(result.Stdout, Does.Contain("totalItems").And.Contain("45"));
+    }
+
+    [Test]
+    public async Task DeploymentsList_TsvOutput_MoreDeployments_SaysHowToGetTheNextPageOnStderr()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [{ "id": "d0000000-0000-0000-0000-000000000009", "state": "Completed" }], "totalItems": 3 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "--skip", "1", "--take", "1", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.TrimEnd('\n').Split('\n'), Has.Length.EqualTo(2));
+        Assert.That(result.Stderr, Does.Contain("Showing 2-2 of 3 deployments. Use --skip 2 --take 1 to see the next page."));
     }
 
     [Test]

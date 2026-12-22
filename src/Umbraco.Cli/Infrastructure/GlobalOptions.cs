@@ -13,7 +13,7 @@ internal sealed class GlobalOptions
         Description = "The format of the command result written to stdout.",
         DefaultValueFactory = _ => "text",
         Recursive = true,
-    }.AcceptOnlyFromAmong("text", "json");
+    }.AcceptOnlyFromAmong([.. OutputFormats.Names]);
 
     public Option<bool> NoProgress { get; } = new("--no-progress")
     {
@@ -38,7 +38,7 @@ internal sealed class GlobalOptions
         => parseResult.Errors.Count > 0
             ? new GlobalSettings(OutputFormat.Text, NoProgress: false, Verbose: false)
             : new GlobalSettings(
-            parseResult.GetValue(Output) == "json" ? OutputFormat.Json : OutputFormat.Text,
+            OutputFormats.Parse(parseResult.GetValue(Output)!),
             parseResult.GetValue(NoProgress),
             parseResult.GetValue(Verbose));
 }

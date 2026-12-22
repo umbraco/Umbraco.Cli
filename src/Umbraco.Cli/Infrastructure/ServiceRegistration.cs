@@ -40,7 +40,7 @@ internal static class ServiceRegistration
         services.AddSingleton(TimeProvider.System);
 
         // Output and progress
-        services.AddSingleton<IOutput>(new ConsoleOutput(settings, stdout));
+        services.AddSingleton<IOutput>(provider => new ConsoleOutput(settings, stdout, provider.GetRequiredService<IReporter>()));
         services.AddSingleton(_ => AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(stderr) }));
         services.AddSingleton<IReporter>(provider => TerminalDetection.UseLiveProgress(settings, environment)
             ? new LiveReporter(

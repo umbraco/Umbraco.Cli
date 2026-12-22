@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Text.Json.Serialization;
+using Umbraco.Cli.Infrastructure.Output;
 
 namespace Umbraco.Cli.Cloud.Api;
 
@@ -6,7 +8,7 @@ namespace Umbraco.Cli.Cloud.Api;
 /// The Environments of a project, as returned by <c>GET /v2/projects/{projectId}/environments</c> (mapped from the generated model, see <see cref="CloudApiMapping" />),
 /// and as written with <c>--output json</c>.
 /// </summary>
-internal sealed record ProjectEnvironmentList
+internal sealed record ProjectEnvironmentList : IListResult
 {
     public string? ProjectId { get; set; }
 
@@ -18,6 +20,10 @@ internal sealed record ProjectEnvironmentList
     /// </summary>
     [JsonIgnore]
     public string? DeploymentType { get; set; }
+
+    Type IListResult.ItemType => typeof(ProjectEnvironment);
+
+    IEnumerable IListResult.Items => Environments;
 }
 
 /// <summary>

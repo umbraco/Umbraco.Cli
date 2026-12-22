@@ -26,7 +26,11 @@ internal sealed class ArtifactsListCommandHandler
         CloudCredentials credentials = CloudCredentialsResolver.Resolve(settings.ProjectId, _environment);
         ArtifactPage page = await _cloudApiClient.ListArtifactsAsync(credentials, settings.Paging.Skip, settings.Paging.Take, cancellationToken);
 
-        _output.Write(page, CliJsonContext.Default.ArtifactPage, result => FormatText(result, settings.Paging));
+        _output.Write(
+            page,
+            CliJsonContext.Default.ArtifactPage,
+            result => FormatText(result, settings.Paging),
+            Paging.DescribeNextPage(settings.Paging, page.Artifacts.Count, page.TotalItems, "artifact", "artifacts"));
         return ExitCodes.Success;
     }
 

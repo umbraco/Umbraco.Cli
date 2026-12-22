@@ -27,7 +27,6 @@ internal static class CloudApiMapping
     {
         ArtifactId = artifact.ArtifactId ?? string.Empty,
         FileName = artifact.FileName,
-        BlobUrl = artifact.BlobUrl,
         FileSize = artifact.FileSize ?? 0,
         CreatedUtc = artifact.CreatedUtc,
         Description = artifact.Description,
@@ -115,8 +114,7 @@ internal static class CloudApiMapping
         TotalItems = page.TotalItems ?? 0,
         SkippedItems = page.SkippedItems ?? 0,
         TakenItems = page.TakenItems ?? 0,
-        // The blob URL is left out: the public API returns it without a SAS token, so it can't be used to download the Artifact
-        Artifacts = page.Data?.Select(artifact => ToArtifact(artifact) with { BlobUrl = null }).ToList() ?? [],
+        Artifacts = page.Data?.Select(artifact => ToArtifact(artifact)).ToList() ?? [],
     };
 
     public static DeploymentPage ToDeploymentPage(ProjectDeploymentSlimDeploymentDtoProjectDeploymentPagedResponse page) => new()
