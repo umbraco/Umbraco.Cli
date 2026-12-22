@@ -1370,6 +1370,59 @@ public class CloudCommandsTests
     }
 
     [Test]
+    public async Task ArtifactsList_TsvOutput_MoreArtifacts_SaysHowToGetTheNextPageOnStderr()
+    {
+        // TSV has no totalItems, so a script would otherwise take the first page for the whole list
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-1", "fileSize": 1 }, { "artifactId": "a-2", "fileSize": 1 }], "totalItems": 45 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.TrimEnd('\n').Split('\n'), Has.Length.EqualTo(3));
+        Assert.That(result.Stdout, Does.Not.Contain("Showing"));
+        Assert.That(result.Stderr, Does.Contain("Showing 1-2 of 45 artifacts. Use --skip 2 to see the next page."));
+    }
+
+    [TestCase("tsv")]
+    [TestCase("json")]
+    [TestCase("yaml")]
+    public async Task ArtifactsList_AllShown_WritesNoPagingNoteToStderr(string format)
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-1", "fileSize": 1 }], "totalItems": 1 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Not.Contain("Showing").And.Not.Contain("--skip"));
+    }
+
+    [TestCase("json")]
+    [TestCase("yaml")]
+    public async Task ArtifactsList_JsonOrYaml_MoreArtifacts_LeavesStderrAlone(string format)
+    {
+        // JSON and YAML have totalItems
+        _handler.Respond(HttpStatusCode.OK, """{ "data": [{ "artifactId": "a-1", "fileSize": 1 }], "totalItems": 45 }""");
+
+        CliResult result = await RunAsync("cloud", "artifacts", "list", "-o", format);
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stderr, Does.Not.Contain("Showing"));
+        Assert.That(result.Stdout, Does.Contain("totalItems").And.Contain("45"));
+    }
+
+    [Test]
+    public async Task DeploymentsList_TsvOutput_MoreDeployments_SaysHowToGetTheNextPageOnStderr()
+    {
+        _handler.Respond(HttpStatusCode.OK, """{ "projectId": "00000000-0000-0000-0000-000000000001", "data": [{ "id": "d0000000-0000-0000-0000-000000000009", "state": "Completed" }], "totalItems": 3 }""");
+
+        CliResult result = await RunAsync("cloud", "deployments", "list", "--skip", "1", "--take", "1", "-o", "tsv");
+
+        Assert.That(result.ExitCode, Is.EqualTo(ExitCodes.Success), result.ToString());
+        Assert.That(result.Stdout.TrimEnd('\n').Split('\n'), Has.Length.EqualTo(2));
+        Assert.That(result.Stderr, Does.Contain("Showing 2-2 of 3 deployments. Use --skip 2 --take 1 to see the next page."));
+    }
+
+    [Test]
     public async Task ArtifactsList_SkipAndTake_HintRepeatsTheTakeAndUsesTheGivenSkip()
     {
         // The server leaves skippedItems out, so the hint must use the --skip that was given

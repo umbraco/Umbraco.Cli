@@ -43,7 +43,11 @@ internal sealed class DeploymentsListCommandHandler
             && await DeploymentChanges.HasGitDeploymentsAsync(_cloudApiClient, credentials, _reporter, cancellationToken);
         bool?[] changes = [.. page.Deployments.Select(deployment => DeploymentChanges.Get(IsCompleted(deployment), deployment.CloudRepositoryUpdated, gitDeployments))];
 
-        _output.Write(page, CliJsonContext.Default.DeploymentPage, result => FormatText(result, changes, settings.Environment, settings.Paging));
+        _output.Write(
+            page,
+            CliJsonContext.Default.DeploymentPage,
+            result => FormatText(result, changes, settings.Environment, settings.Paging),
+            Paging.DescribeNextPage(settings.Paging, page.Deployments.Count, page.TotalItems, "deployment", "deployments"));
         return ExitCodes.Success;
     }
 

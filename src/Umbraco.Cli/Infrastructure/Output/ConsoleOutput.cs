@@ -11,14 +11,16 @@ internal sealed class ConsoleOutput : IOutput
 {
     private readonly GlobalSettings _settings;
     private readonly TextWriter _stdout;
+    private readonly IReporter _reporter;
 
-    public ConsoleOutput(GlobalSettings settings, TextWriter stdout)
+    public ConsoleOutput(GlobalSettings settings, TextWriter stdout, IReporter reporter)
     {
         _settings = settings;
         _stdout = stdout;
+        _reporter = reporter;
     }
 
-    public void Write<T>(T result, JsonTypeInfo<T> jsonTypeInfo, Func<T, string> formatText)
+    public void Write<T>(T result, JsonTypeInfo<T> jsonTypeInfo, Func<T, string> formatText, string? pagingNote = null)
     {
         switch (_settings.Output)
         {
@@ -32,6 +34,12 @@ internal sealed class ConsoleOutput : IOutput
                 break;
             case OutputFormat.Tsv:
                 _stdout.Write(TsvWriter.Write(result, jsonTypeInfo));
+                if (pagingNote is not null)
+                {
+                    _stdout.Flush();
+                    _reporter.Info(pagingNote);
+                }
+
                 break;
             default:
                 _stdout.WriteLine(formatText(result));
