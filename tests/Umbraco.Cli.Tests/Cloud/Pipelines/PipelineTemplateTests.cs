@@ -42,7 +42,7 @@ public class PipelineTemplateTests
             ["jobId"] = "deploy-live",
             ["alias"] = "live",
             ["needs"] = "build",
-            ["setupDotnetVersion"] = "v5",
+            ["setupDotnetVersion"] = "v6",
             ["dotnetVersion"] = "10.0.x",
         });
 

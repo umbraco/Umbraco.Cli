@@ -34,9 +34,9 @@ jobs:
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact_id }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
           dotnet-version: "10.0.x" # the Umbraco CLI runs on .NET 10 or later
@@ -74,7 +74,7 @@ jobs:
     # Add required reviewers to this GitHub environment to approve deployments before they start.
     environment: "dev"
     steps:
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
@@ -103,7 +103,7 @@ jobs:
     # Add required reviewers to this GitHub environment to approve deployments before they start.
     environment: "stage"
     steps:
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
@@ -132,7 +132,7 @@ jobs:
     # Add required reviewers to this GitHub environment to approve deployments before they start.
     environment: "live"
     steps:
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
