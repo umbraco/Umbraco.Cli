@@ -44,12 +44,12 @@ jobs:
       # The left-most mainline environment for main, the flexible environment for flexible
       TARGET_ENVIRONMENT_ALIAS: ${{ github.ref_name == 'flexible' && vars.FLEXIBLE_ENVIRONMENT_ALIAS || vars.TARGET_ENVIRONMENT_ALIAS }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # The commit with the changes from Umbraco Cloud, when the sync pushed one
           ref: ${{ needs.cloud-sync.outputs.newSha }}
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 

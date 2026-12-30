@@ -39,7 +39,7 @@ internal static class PipelineFiles
 /// </summary>
 internal static class PipelineVersions
 {
-    public const string Checkout = "v6";
+    public const string Checkout = "v7";
 
-    public const string SetupDotnet = "v5";
+    public const string SetupDotnet = "v6";
 }
